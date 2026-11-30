@@ -177,6 +177,7 @@ class TaskManager(
         requested_count: int,
         aspect_ratio: str,
         resolution: str,
+        conversation_id: str = "",
         model: str = "",
         preset: str | None = None,
         preset_label: str = "预设",
@@ -211,6 +212,7 @@ class TaskManager(
             task_id=task_id,
             source=source,
             unified_msg_origin=unified_msg_origin,
+            conversation_id=str(conversation_id or "").strip(),
             prompt_summary=safe_log_text(full_prompt, 80),
             prompt=full_prompt,
             reference_image_count=reference_image_count,
@@ -401,6 +403,7 @@ class TaskManager(
         recovery_records = [
             replace(
                 record,
+                conversation_id="",
                 prompt="",
                 prompt_summary="",
                 message="",
