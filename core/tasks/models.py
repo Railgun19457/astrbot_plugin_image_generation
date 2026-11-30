@@ -103,6 +103,7 @@ class GenerationTaskRecord:
     requested_count: int
     aspect_ratio: str
     resolution: str
+    conversation_id: str = ""
     model: str = ""
     prompt: str = ""
     preset: str | None = None

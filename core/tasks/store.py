@@ -125,6 +125,7 @@ class GenerationTaskStore:
             "task_id": record.task_id,
             "source": record.source,
             "unified_msg_origin": record.unified_msg_origin,
+            "conversation_id": record.conversation_id,
             "prompt_summary": record.prompt_summary,
             "prompt": record.prompt or "",
             "reference_image_count": record.reference_image_count,
@@ -209,6 +210,7 @@ class GenerationTaskStore:
             task_id=task_id,
             source=str(raw_record.get("source") or "历史记录"),
             unified_msg_origin=str(raw_record.get("unified_msg_origin") or ""),
+            conversation_id=str(raw_record.get("conversation_id") or "").strip(),
             prompt_summary=safe_log_text(raw_record.get("prompt_summary") or "", 80),
             prompt=str(raw_record.get("prompt") or ""),
             reference_image_count=self._safe_int(

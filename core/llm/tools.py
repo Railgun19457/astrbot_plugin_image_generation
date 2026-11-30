@@ -686,7 +686,28 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
                 include_finished=False,
                 limit=10,
             )
-            return plugin.format_task_list(records)
+            output = plugin.format_task_list(records)
+            unsent_lines: list[str] = []
+            for finished in plugin.task_manager.list_generation_tasks(
+                unified_msg_origin=unified_msg_origin,
+                include_finished=True,
+                limit=20,
+            ):
+                if finished.is_active or not finished.result_paths:
+                    continue
+                unsent_paths = plugin.llm_result_handler.get_unsent_delivery_paths(
+                    finished
+                )
+                if not unsent_paths:
+                    continue
+                unsent_lines.append(
+                    f"- {finished.task_id}（未发送 {len(unsent_paths)}/{len(finished.result_paths)} 张，可用 detail 获取路径）"
+                )
+                if len(unsent_lines) >= 5:
+                    break
+            if unsent_lines:
+                output += "\n\n📦 有未发送图片的近期任务:\n" + "\n".join(unsent_lines)
+            return output
 
         if action == "detail":
             if not task_ref:
@@ -702,7 +723,17 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
                         "❌ 未找到编号对应的进行中任务；已结束任务请使用完整任务ID查看"
                     )
                 return f"❌ 任务不存在或已被清理: {task_ref}"
-            return plugin.format_task_detail(record)
+            detail = plugin.format_task_detail(record)
+            if not record.is_active and record.result_paths:
+                unsent_paths = plugin.llm_result_handler.get_unsent_delivery_paths(
+                    record
+                )
+                if unsent_paths:
+                    detail += (
+                        "\n\n📎 未发送图片路径（仅在需要发送给用户时通过 send_message_to_user 发送）:\n"
+                        + "\n".join(f"- {path}" for path in unsent_paths)
+                    )
+            return detail
 
         if action == "cancel":
             if not task_ref:
@@ -760,6 +791,7 @@ class DeliverySendMessageToUserTool(SendMessageToUserTool):
     failed_task_paths: set[str] = Field(default_factory=set)
     result_paths_by_reference: dict[str, str] = Field(default_factory=dict)
     delivered_paths: list[str] = Field(default_factory=list)
+    delivered_texts: list[str] = Field(default_factory=list)
     sent_signatures: set[str] = Field(default_factory=set)
     sent_image_keys: set[str] = Field(default_factory=set)
 
@@ -788,6 +820,7 @@ class DeliverySendMessageToUserTool(SendMessageToUserTool):
         remaining = []
         image_keys: set[str] = set()
         task_paths: list[str] = []
+        plain_texts: list[str] = []
         for item in messages:
             if isinstance(item, dict) and str(item.get("type", "")).lower() == "image":
                 reference = item.get("path") or item.get("url")
@@ -801,6 +834,12 @@ class DeliverySendMessageToUserTool(SendMessageToUserTool):
                     image_keys.add(key)
                     if task_path:
                         task_paths.append(task_path)
+            elif (
+                isinstance(item, dict) and str(item.get("type", "")).lower() == "plain"
+            ):
+                text = str(item.get("text", "") or "").strip()
+                if text:
+                    plain_texts.append(text)
             remaining.append(item)
         if not remaining:
             return "These images were already sent. Do not send them again."
@@ -823,6 +862,7 @@ class DeliverySendMessageToUserTool(SendMessageToUserTool):
         self.failed_notification = False
         self.delivered = True
         self.delivered_paths.extend(task_paths)
+        self.delivered_texts.extend(plain_texts)
         return result
 
 

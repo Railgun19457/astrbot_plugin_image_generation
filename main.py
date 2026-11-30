@@ -254,6 +254,28 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             f"图片={len(images)}张"
         )
 
+    @filter.on_llm_request(priority=-20)
+    async def inject_recent_image_tasks(
+        self,
+        event: AstrMessageEvent,
+        req: ProviderRequest,
+    ) -> None:
+        """Inject ephemeral recent LLM image task state without persisting to history."""
+        self.llm_result_handler.inject_recent_task_context(event, req)
+
+    @filter.on_llm_tool_respond()
+    async def track_external_image_delivery(
+        self,
+        event: AstrMessageEvent,
+        tool: Any,
+        tool_args: dict[str, Any] | None,
+        tool_result: Any,
+    ) -> None:
+        """Settle unsent task images delivered via the core send_message_to_user tool."""
+        self.llm_result_handler.record_external_tool_delivery(
+            event, tool, tool_args, tool_result
+        )
+
     def _register_llm_tools(self) -> None:
         """Register enabled LLM tools."""
         tools = []
@@ -389,6 +411,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             )
         image_count = self.normalize_image_count(image_count)
         message_type = None
+        conversation_id = ""
         if source_event is not None:
             if source_event.unified_msg_origin != unified_msg_origin:
                 raise GenerationTaskCreationError(
@@ -397,6 +420,14 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             sender_id = source_event.get_sender_id()
             message_type = source_event.get_message_type()
             group_id = source_event.get_group_id()
+            source_request = source_event.get_extra("provider_request")
+            conversation_id = str(
+                getattr(
+                    getattr(source_event, "agent_session", None), "session_id", None
+                )
+                or getattr(getattr(source_request, "conversation", None), "cid", None)
+                or ""
+            ).strip()
             caller_type = (
                 "user"
                 if sender_id
@@ -461,6 +492,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 task_id=task_id,
                 source=source,
                 unified_msg_origin=unified_msg_origin,
+                conversation_id=conversation_id,
                 prompt=prompt,
                 reference_image_count=len(images_data or []),
                 requested_count=image_count,
