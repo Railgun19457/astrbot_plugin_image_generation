@@ -1,115 +1,130 @@
 <template>
-  <v-card variant="outlined" class="rounded-lg">
-    <div class="card-title-row">
+  <div>
+    <div class="section-toolbar">
       <div>
-        <div class="section-caption">{{ t("gallery.eyebrow", "Gallery") }}</div>
-        <div class="card-title-text mt-1">{{ t("gallery.title", "生成图库") }}</div>
+        <h2 class="section-title">{{ t("gallery.title", "生成图库") }}</h2>
+        <div class="section-subtitle">
+          {{ t("gallery.count", "共 {total} 张，可用 {available} 张", countText) }}
+          <template v-if="hiddenCount > 0">
+            ·
+            {{
+              t("gallery.hiddenCount", "已隐藏 {count} 张已清理", {
+                count: hiddenCount,
+              })
+            }}
+          </template>
+        </div>
+      </div>
+
+      <div class="range-switch" role="group">
+        <button
+          v-for="option in dayOptions"
+          :key="option.value"
+          type="button"
+          class="range-chip"
+          :class="{ active: filters.days === option.value }"
+          @click="selectDays(option.value)"
+        >
+          {{ option.title }}
+        </button>
       </div>
     </div>
-    <v-divider />
 
-    <div class="filter-bar pa-4 pb-2">
-      <v-text-field
-        v-model="filters.keyword"
-        :placeholder="t('gallery.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 模型')"
-        density="compact"
-        variant="outlined"
-        hide-details
-        clearable
-        style="min-width: 200px; flex: 1 1 240px"
-        @update:model-value="debouncedReload"
-      />
-      <v-select
-        v-model="filters.model"
-        :items="modelOptions"
-        density="compact"
-        variant="outlined"
-        hide-details
-        style="width: 170px"
-        @update:model-value="reload(true)"
-      />
-      <v-select
-        v-model="filters.days"
-        :items="dayOptions"
-        density="compact"
-        variant="outlined"
-        hide-details
-        style="width: 124px"
-        @update:model-value="reload(true)"
-      />
-      <v-select
-        v-model="filters.limit"
-        :items="[24, 48, 96, 150]"
-        density="compact"
-        variant="outlined"
-        hide-details
-        style="width: 96px"
-        @update:model-value="reload(true)"
-      />
-      <v-switch
-        v-model="filters.hideUnavailable"
-        :label="t('gallery.hideUnavailable', '隐藏已清理')"
-        color="primary"
-        density="compact"
-        hide-details
-        inset
-        class="gallery-switch"
-        @update:model-value="reload(true)"
-      />
-    </div>
+    <section class="stat-card panel-card">
+      <div class="filter-bar">
+        <v-text-field
+          v-model="filters.keyword"
+          :placeholder="t('gallery.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 模型')"
+          density="compact"
+          variant="outlined"
+          hide-details
+          clearable
+          prepend-inner-icon="$search"
+          class="filter-bar__keyword"
+          @update:model-value="debouncedReload"
+        />
+        <v-select
+          v-model="filters.model"
+          :items="modelOptions"
+          density="compact"
+          variant="outlined"
+          hide-details
+          class="filter-bar__model"
+          @update:model-value="reload(true)"
+        />
+        <v-select
+          v-model="filters.limit"
+          :items="[24, 48, 96, 150]"
+          density="compact"
+          variant="outlined"
+          hide-details
+          class="filter-bar__limit"
+          @update:model-value="reload(true)"
+        />
+        <v-switch
+          v-model="filters.hideUnavailable"
+          :label="t('gallery.hideUnavailable', '隐藏已清理')"
+          color="primary"
+          density="compact"
+          hide-details
+          inset
+          class="gallery-switch"
+          @update:model-value="reload(true)"
+        />
+      </div>
 
-    <div class="section-caption px-4 pb-2">
-      {{ t("gallery.count", "共 {total} 张，可用 {available} 张", countText) }}
-      <template v-if="hiddenCount > 0">
-        · {{ t("gallery.hiddenCount", "已隐藏 {count} 张已清理", { count: hiddenCount }) }}
-      </template>
-    </div>
-
-    <v-divider />
-
-    <v-card-text class="pa-4">
       <div v-if="!items.length" class="gallery-empty">
         <span class="gallery-empty__icon">
-          <v-icon icon="$images" size="22" />
+          <v-icon icon="$images" size="24" />
         </span>
-        <div class="section-caption">{{ t("gallery.empty", "暂无生成图片") }}</div>
+        <div class="gallery-empty__text">
+          {{ t("gallery.empty", "暂无生成图片") }}
+        </div>
       </div>
 
       <div v-else class="gallery-grid">
-        <v-card
+        <article
           v-for="item in items"
           :key="item.id"
-          variant="outlined"
-          class="gallery-card rounded-lg"
+          class="gallery-card"
         >
           <div
+            v-lazy-preview="item"
             class="thumb gallery-thumb"
             :class="{ 'thumb--empty': !item.available }"
-            @click="item.available && openImage(item)"
+            @click="handleThumbClick(item)"
           >
             <img
               v-if="previewSrc(item.task_id, item.image_index)"
               :src="previewSrc(item.task_id, item.image_index)"
               alt=""
+              loading="lazy"
+              decoding="async"
+              class="gallery-thumb__img"
             />
-            <span v-else class="section-caption text-center pa-2">
-              {{
-                item.available
-                  ? t("detail.previewFailed", "预览失败")
-                  : t("gallery.unavailable", "文件已清理")
-              }}
+            <span v-else-if="!item.available" class="gallery-thumb__empty">
+              {{ t("gallery.unavailable", "文件已清理") }}
             </span>
+            <span
+              v-else-if="previewError(item.task_id, item.image_index)"
+              class="gallery-thumb__empty"
+            >
+              {{ t("detail.previewFailed", "预览失败") }}
+            </span>
+            <div v-else class="gallery-thumb__skeleton" aria-hidden="true" />
           </div>
 
           <div class="gallery-body">
             <div class="gallery-meta">
-              <span class="gallery-model">{{ item.model || "--" }}</span>
-              <span class="section-caption">#{{ item.image_index }}</span>
+              <span class="gallery-model" :title="item.model || '--'">
+                {{ item.model || "--" }}
+              </span>
+              <span class="gallery-index">#{{ item.image_index }}</span>
             </div>
             <div class="gallery-prompt prompt-clamp">
               {{ item.prompt_summary || item.task_id }}
             </div>
-            <div class="section-caption">{{ formatDateTime(item.generated_at) }}</div>
+            <div class="gallery-time">{{ formatDateTime(item.generated_at) }}</div>
           </div>
 
           <div class="gallery-actions">
@@ -130,35 +145,32 @@
               @click="downloadItem(item)"
             />
           </div>
-        </v-card>
+        </article>
       </div>
-    </v-card-text>
 
-    <v-divider />
-    <div class="d-flex align-center px-3 py-1">
-      <v-btn
-        variant="text"
-        size="small"
-        :disabled="offset <= 0"
-        @click="reload(false, -1)"
-      >
-        {{ t("gallery.prevPage", "上一页") }}
-      </v-btn>
-      <v-spacer />
-      <span class="section-caption">
-        {{ t("gallery.pageInfo", "第 {page} / {pages} 页", pageText) }}
-      </span>
-      <v-spacer />
-      <v-btn
-        variant="text"
-        size="small"
-        :disabled="offset + filters.limit >= total"
-        @click="reload(false, 1)"
-      >
-        {{ t("gallery.nextPage", "下一页") }}
-      </v-btn>
-    </div>
-  </v-card>
+      <div class="pager-bar">
+        <v-btn
+          variant="text"
+          size="small"
+          :disabled="offset <= 0"
+          @click="reload(false, -1)"
+        >
+          {{ t("gallery.prevPage", "上一页") }}
+        </v-btn>
+        <span class="pager-info">
+          {{ t("gallery.pageInfo", "第 {page} / {pages} 页", pageText) }}
+        </span>
+        <v-btn
+          variant="text"
+          size="small"
+          :disabled="offset + filters.limit >= total"
+          @click="reload(false, 1)"
+        >
+          {{ t("gallery.nextPage", "下一页") }}
+        </v-btn>
+      </div>
+    </section>
+  </div>
 
   <ImageLightbox
     v-model="lightbox.open"
@@ -194,7 +206,76 @@ const props = defineProps({
 
 const emit = defineEmits(["openTask"]);
 const notify = inject("notify", () => {});
-const { cache, loadPreview } = usePreview();
+const { cache, loadPreview, cancelPendingPreview } = usePreview();
+
+const observedThumbs = new WeakMap();
+let lazyObserver = null;
+
+function ensureLazyObserver() {
+  if (lazyObserver || typeof window === "undefined" || !("IntersectionObserver" in window)) {
+    return lazyObserver;
+  }
+  lazyObserver = new window.IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) {
+          continue;
+        }
+        const target = observedThumbs.get(entry.target);
+        lazyObserver.unobserve(entry.target);
+        observedThumbs.delete(entry.target);
+        if (target) {
+          loadPreview(target.taskId, target.index);
+        }
+      }
+    },
+    { rootMargin: "220px 0px", threshold: 0.01 },
+  );
+  return lazyObserver;
+}
+
+function observeThumb(el, item) {
+  const prev = observedThumbs.get(el);
+  if (prev) {
+    if (item && prev.taskId === item.task_id && prev.index === item.image_index) {
+      return;
+    }
+    lazyObserver?.unobserve(el);
+    observedThumbs.delete(el);
+    cancelPendingPreview(prev.taskId, prev.index);
+  }
+  if (!item?.available) {
+    return;
+  }
+  const key = previewKey(item.task_id, item.image_index);
+  if (cache[key]?.data_url || cache[key]?.error || cache[key]?.loading) {
+    return;
+  }
+  const observer = ensureLazyObserver();
+  if (!observer) {
+    loadPreview(item.task_id, item.image_index);
+    return;
+  }
+  observedThumbs.set(el, { taskId: item.task_id, index: item.image_index });
+  observer.observe(el);
+}
+
+const vLazyPreview = {
+  mounted(el, binding) {
+    observeThumb(el, binding.value);
+  },
+  updated(el, binding) {
+    observeThumb(el, binding.value);
+  },
+  unmounted(el) {
+    const prev = observedThumbs.get(el);
+    lazyObserver?.unobserve(el);
+    observedThumbs.delete(el);
+    if (prev) {
+      cancelPendingPreview(prev.taskId, prev.index);
+    }
+  },
+};
 
 const filters = reactive({
   keyword: "",
@@ -247,6 +328,17 @@ const pageText = computed(() => ({
 const previewSrc = (taskId, index) =>
   cache[previewKey(taskId, index)]?.data_url || "";
 
+const previewError = (taskId, index) =>
+  Boolean(cache[previewKey(taskId, index)]?.error);
+
+function selectDays(nextDays) {
+  if (filters.days === nextDays) {
+    return;
+  }
+  filters.days = nextDays;
+  reload(true);
+}
+
 function debouncedReload() {
   if (searchTimer) {
     window.clearTimeout(searchTimer);
@@ -279,7 +371,9 @@ async function reload(resetOffset = false, pageDelta = 0) {
     availableCount.value = result?.available_count || 0;
     hiddenCount.value = result?.hidden_count || 0;
     availableModels.value = result?.models || [];
-    items.value.forEach((item) => loadPreview(item.task_id, item.image_index));
+    if (pageDelta) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
   } catch (error) {
     notify(error?.message || t("error.generic", "操作失败"), "error");
   } finally {
@@ -292,13 +386,29 @@ async function reload(resetOffset = false, pageDelta = 0) {
   }
 }
 
+function handleThumbClick(item) {
+  if (!item?.available) {
+    return;
+  }
+  if (previewError(item.task_id, item.image_index)) {
+    loadPreview(item.task_id, item.image_index, {
+      priority: true,
+      force: true,
+    });
+    return;
+  }
+  openImage(item);
+}
+
 async function openImage(item) {
   lightbox.title = `${item.task_id} #${item.image_index}`;
   lightbox.downloadEndpoint = item.download_endpoint;
   lightbox.filename = item.filename || "image.png";
   lightbox.src = previewSrc(item.task_id, item.image_index);
   lightbox.open = true;
-  const preview = await loadPreview(item.task_id, item.image_index);
+  const preview = await loadPreview(item.task_id, item.image_index, {
+    priority: true,
+  });
   if (preview?.data_url) {
     lightbox.src = preview.data_url;
   }
@@ -325,6 +435,10 @@ onBeforeUnmount(() => {
   if (searchTimer) {
     window.clearTimeout(searchTimer);
   }
+  if (lazyObserver) {
+    lazyObserver.disconnect();
+    lazyObserver = null;
+  }
 });
 </script>
 
@@ -332,17 +446,36 @@ onBeforeUnmount(() => {
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--stats-border);
+}
+
+.filter-bar__keyword {
+  min-width: 200px;
+  flex: 1 1 260px;
+}
+
+.filter-bar__model {
+  flex: 0 1 190px;
+  min-width: 150px;
+}
+
+.filter-bar__limit {
+  flex: 0 0 104px;
 }
 
 .gallery-switch {
   flex: none;
+  margin-left: 4px;
 }
 
 .gallery-switch :deep(.v-label) {
-  font-size: 0.82rem;
-  opacity: 0.75;
+  font-size: 13px;
+  color: var(--stats-muted);
+  opacity: 1;
 }
 
 .gallery-grid {
@@ -355,6 +488,17 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--stats-border);
+  background: var(--stats-surface);
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.gallery-card:hover {
+  border-color: var(--stats-border-strong);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
 }
 
 .gallery-thumb {
@@ -362,11 +506,58 @@ onBeforeUnmount(() => {
   aspect-ratio: 1;
 }
 
+.gallery-thumb__img {
+  animation: gallery-fade-in 0.2s ease;
+  transition: transform 0.25s ease;
+}
+
+.gallery-card:hover .gallery-thumb__img {
+  transform: scale(1.02);
+}
+
+.gallery-thumb__skeleton {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--v-theme-on-surface), 0.04) 25%,
+    rgba(var(--v-theme-on-surface), 0.09) 50%,
+    rgba(var(--v-theme-on-surface), 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: gallery-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes gallery-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes gallery-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.gallery-thumb__empty {
+  padding: 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--stats-subtle);
+}
+
 .gallery-body {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 12px 14px 10px;
 }
 
 .gallery-meta {
@@ -377,23 +568,33 @@ onBeforeUnmount(() => {
 }
 
 .gallery-model {
-  font-size: 0.75rem;
-  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--stats-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.gallery-index,
+.gallery-time {
+  font-size: 12px;
+  color: var(--stats-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
 .gallery-prompt {
-  font-size: 0.82rem;
+  font-size: 13px;
   line-height: 1.5;
+  color: var(--stats-text);
 }
 
 .gallery-actions {
   display: flex;
   align-items: center;
-  padding: 0 4px 4px;
+  padding: 6px 6px 6px 8px;
   margin-top: auto;
+  border-top: 1px solid var(--stats-border);
 }
 
 .gallery-empty {
@@ -401,16 +602,37 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 64px 16px;
+  padding: 68px 16px;
 }
 
 .gallery-empty__icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-primary), 0.12);
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--stats-soft);
   color: rgb(var(--v-theme-primary));
+}
+
+.gallery-empty__text {
+  font-size: 14px;
+  color: var(--stats-muted);
+}
+
+.pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--stats-border);
+}
+
+.pager-info {
+  font-size: 12px;
+  color: var(--stats-subtle);
+  font-variant-numeric: tabular-nums;
 }
 </style>

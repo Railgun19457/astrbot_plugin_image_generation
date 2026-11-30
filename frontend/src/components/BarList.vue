@@ -5,10 +5,10 @@
     </div>
     <div v-for="item in items" :key="item.name" class="bar-row">
       <div class="bar-head">
-        <span class="bar-name">{{ item.name }}</span>
+        <span class="bar-name" :title="item.name">{{ item.name }}</span>
         <span class="bar-value">
-          {{ item.count }}
-          <template v-if="item.meta"> · {{ item.meta }}</template>
+          <strong class="bar-count">{{ item.count }}</strong>
+          <span v-if="item.meta" class="bar-meta"> · {{ item.meta }}</span>
         </span>
       </div>
       <div class="bar-track">
@@ -36,7 +36,7 @@ const percent = (count) =>
 
 <style scoped>
 .bar-row + .bar-row {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .bar-head {
@@ -44,26 +44,38 @@ const percent = (count) =>
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .bar-name {
-  font-size: 0.82rem;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--stats-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .bar-value {
-  font-size: 0.75rem;
-  color: rgba(var(--v-theme-on-surface), 0.55);
+  font-size: 12px;
+  color: var(--stats-muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-count {
+  color: var(--stats-text);
+  font-weight: 600;
+}
+
+.bar-meta {
+  color: var(--stats-subtle);
 }
 
 .bar-track {
-  height: 6px;
+  height: 7px;
   border-radius: 999px;
-  background: rgba(var(--v-theme-on-surface), 0.08);
+  background: var(--stats-border);
   overflow: hidden;
 }
 
@@ -72,12 +84,13 @@ const percent = (count) =>
   height: 100%;
   border-radius: 999px;
   background: rgb(var(--v-theme-primary));
+  transition: width 0.25s ease;
 }
 
 .empty-line {
-  padding: 32px 0;
+  padding: 40px 0;
   text-align: center;
-  font-size: 0.8rem;
-  color: rgba(var(--v-theme-on-surface), 0.45);
+  font-size: 14px;
+  color: var(--stats-muted);
 }
 </style>

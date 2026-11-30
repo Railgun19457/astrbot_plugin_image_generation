@@ -1,128 +1,131 @@
 <template>
   <div>
-    <div class="section-head">
+    <div class="section-toolbar">
       <div>
         <h2 class="section-title">{{ t("overview.statsTitle", "使用统计") }}</h2>
-        <div class="section-caption mt-1">{{ rangeCaption }}</div>
+        <div class="section-subtitle">{{ rangeCaption }}</div>
       </div>
-      <v-select
-        v-model="days"
-        :items="dayOptions"
-        density="compact"
-        variant="outlined"
-        hide-details
-        style="max-width: 168px"
-        :loading="loading"
-        @update:model-value="load"
+      <div class="range-switch" role="group">
+        <button
+          v-for="option in dayOptions"
+          :key="option.value"
+          type="button"
+          class="range-chip"
+          :class="{ active: days === option.value }"
+          :disabled="loading"
+          @click="selectDays(option.value)"
+        >
+          {{ option.title }}
+        </button>
+      </div>
+    </div>
+
+    <div class="overview-grid">
+      <StatCard
+        :label="t('overview.totalTasks', '总任务')"
+        :value="summary.total_tasks ?? '--'"
+        :meta="avgDurationText"
+        icon="$images"
+      />
+      <StatCard
+        :label="t('overview.successRate', '成功率')"
+        :value="`${summary.success_rate ?? 0}%`"
+        :meta="successMeta"
+        icon="$success"
+      />
+      <StatCard
+        :label="t('overview.totalImages', '生成图片')"
+        :value="summary.total_images ?? '--'"
+        :meta="imageMeta"
+        icon="$image"
+      />
+      <StatCard
+        :label="t('overview.uniqueUsers', '用户数')"
+        :value="summary.unique_users ?? '--'"
+        :meta="modelMeta"
+        icon="$users"
       />
     </div>
 
-    <v-row dense>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.totalTasks', '总任务')"
-          :value="summary.total_tasks ?? '--'"
-          :meta="avgDurationText"
-          icon="$images"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.successRate', '成功率')"
-          :value="`${summary.success_rate ?? 0}%`"
-          :meta="successMeta"
-          icon="$success"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.totalImages', '生成图片')"
-          :value="summary.total_images ?? '--'"
-          :meta="imageMeta"
-          icon="$image"
-        />
-      </v-col>
-      <v-col cols="12" sm="6" md="3">
-        <StatCard
-          :label="t('overview.uniqueUsers', '用户数')"
-          :value="summary.unique_users ?? '--'"
-          :meta="modelMeta"
-          icon="$dashboard"
-        />
-      </v-col>
-    </v-row>
-
-    <v-card variant="outlined" class="rounded-lg mt-4">
-      <div class="card-title-row">
-        <span class="card-title-text">{{ t("overview.dailyTrend", "每日任务量") }}</span>
-        <span class="section-caption">{{ trendCaption }}</span>
+    <section class="stat-card panel-card trend-panel">
+      <div class="card-head">
+        <div>
+          <div class="section-title">
+            {{ t("overview.dailyTrend", "每日任务量") }}
+          </div>
+          <div class="section-subtitle">{{ trendCaption }}</div>
+        </div>
+        <div class="section-metric">
+          <span class="metric-label">{{ t("overview.totalTasks", "总任务") }}</span>
+          <span class="metric-value">{{ trendTotal }}</span>
+        </div>
       </div>
-      <v-divider />
-      <v-card-text class="pa-4">
-        <TrendLineChart
-          :points="stats?.trend || []"
+
+      <div v-if="loading && !stats" class="loading-wrap">
+        <v-progress-circular indeterminate color="grey-darken-1" />
+      </div>
+      <TrendLineChart
+        v-else
+        :points="stats?.trend || []"
+        :height="248"
+        :value-label="t('overview.totalTasks', '总任务')"
+        :empty-text="t('overview.noData', '暂无统计数据')"
+      />
+    </section>
+
+    <div class="panel-grid panel-grid--equal">
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">
+            {{ t("overview.statusChart", "任务状态") }}
+          </div>
+        </div>
+        <DonutChart
+          :items="statusItems"
+          :total-label="t('overview.totalTasks', '总任务')"
           :empty-text="t('overview.noData', '暂无统计数据')"
         />
-      </v-card-text>
-    </v-card>
+      </section>
 
-    <v-row dense class="mt-1">
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.statusChart", "任务状态") }}</span>
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">
+            {{ t("overview.sourceChart", "任务来源") }}
           </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <DonutChart
-              :items="statusItems"
-              :total-label="t('overview.totalTasks', '总任务')"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.sourceChart", "任务来源") }}</span>
+        </div>
+        <DonutChart
+          :items="stats?.source_distribution || []"
+          :total-label="t('overview.totalTasks', '总任务')"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+    </div>
+
+    <div class="panel-grid panel-grid--equal">
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">
+            {{ t("overview.modelChart", "模型使用") }}
           </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <DonutChart
-              :items="stats?.source_distribution || []"
-              :total-label="t('overview.totalTasks', '总任务')"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.modelChart", "模型使用") }}</span>
+        </div>
+        <BarList
+          :items="modelItems"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+
+      <section class="stat-card panel-card">
+        <div class="card-head compact">
+          <div class="section-title">
+            {{ t("overview.userChart", "活跃用户") }}
           </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <BarList :items="modelItems" :empty-text="t('overview.noData', '暂无统计数据')" />
-          </v-card-text>
-        </v-card>
-      </v-col>
-      <v-col cols="12" md="6">
-        <v-card variant="outlined" class="rounded-lg h-100">
-          <div class="card-title-row">
-            <span class="card-title-text">{{ t("overview.userChart", "活跃用户") }}</span>
-          </div>
-          <v-divider />
-          <v-card-text class="pa-4">
-            <BarList
-              :items="stats?.user_distribution || []"
-              :empty-text="t('overview.noData', '暂无统计数据')"
-            />
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
+        </div>
+        <BarList
+          :items="stats?.user_distribution || []"
+          :empty-text="t('overview.noData', '暂无统计数据')"
+        />
+      </section>
+    </div>
   </div>
 </template>
 
@@ -222,6 +225,14 @@ const statusItems = computed(() =>
   })),
 );
 
+function selectDays(nextDays) {
+  if (days.value === nextDays) {
+    return;
+  }
+  days.value = nextDays;
+  load();
+}
+
 async function load() {
   loading.value = true;
   try {
@@ -240,3 +251,9 @@ watch(
 
 onMounted(load);
 </script>
+
+<style scoped>
+.trend-panel {
+  margin-bottom: 20px;
+}
+</style>

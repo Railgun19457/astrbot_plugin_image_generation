@@ -1,95 +1,101 @@
 <template>
   <v-app :theme="themeName">
-    <v-main class="page-main">
-      <div class="page-shell">
-        <header class="page-header">
-          <div class="page-header__text">
-            <h1 class="page-title">{{ t("title", "通用生图控制台") }}</h1>
+    <v-main class="stats-page" :class="{ 'is-dark': isDark }">
+      <div class="stats-shell">
+        <header class="page-topbar">
+          <div class="page-topbar__left">
+            <nav class="plugin-tabs" role="tablist">
+              <button
+                v-for="item in navTabs"
+                :key="item.value"
+                type="button"
+                role="tab"
+                class="plugin-tab"
+                :class="{ 'plugin-tab--active': tab === item.value }"
+                :aria-selected="tab === item.value"
+                @click="tab = item.value"
+              >
+                <v-icon :icon="item.icon" size="16" />
+                <span>{{ item.label }}</span>
+              </button>
+            </nav>
           </div>
 
-          <div class="page-header__actions">
+          <div class="page-topbar__right">
+            <span
+              v-if="pluginState && pluginState.initialized === false"
+              class="status-pill status-pill--warning"
+            >
+              {{ t("status.notReady", "未初始化") }}
+            </span>
+
             <v-select
               v-if="modelOptions.length"
               v-model="selectedModel"
               :items="modelOptions"
-              :label="t('status.model', '当前模型')"
+              :placeholder="t('status.model', '当前模型')"
+              :aria-label="t('status.model', '当前模型')"
               :disabled="switchingModel"
+              :loading="switchingModel"
               density="compact"
               variant="outlined"
               hide-details
-              class="page-model-select"
+              prepend-inner-icon="$image"
+              class="topbar-model-select"
               @update:model-value="switchModel"
             />
-            <v-chip
+            <span
               v-else-if="pluginState?.current_model"
-              size="small"
-              variant="tonal"
-              color="primary"
-              prepend-icon="$image"
+              class="status-pill status-pill--primary"
             >
-              {{ pluginState.current_model }}
-            </v-chip>
-            <v-chip
-              v-if="pluginState && pluginState.initialized === false"
-              size="small"
-              variant="tonal"
-              color="warning"
-            >
-              {{ t("status.notReady", "未初始化") }}
-            </v-chip>
-            <v-btn
-              variant="tonal"
-              prepend-icon="$refresh"
-              :loading="loadingState"
+              <v-icon icon="$image" size="14" />
+              <span>{{ pluginState.current_model }}</span>
+            </span>
+
+            <button
+              type="button"
+              class="action-btn"
+              :disabled="loadingState"
               @click="reloadAll"
             >
-              {{ t("refresh", "刷新") }}
-            </v-btn>
+              <v-icon
+                icon="$refresh"
+                size="16"
+                :class="{ 'spin-icon': loadingState }"
+              />
+              <span>{{ t("refresh", "刷新") }}</span>
+            </button>
           </div>
         </header>
-
-        <v-tabs v-model="tab" color="primary" density="comfortable" class="page-tabs">
-          <v-tab value="overview" :prepend-icon="'$dashboard'">
-            {{ t("nav.overview", "概览") }}
-          </v-tab>
-          <v-tab value="generate" :prepend-icon="'$plus'">
-            {{ t("nav.generate", "生成") }}
-          </v-tab>
-          <v-tab value="tasks" :prepend-icon="'$list'">
-            {{ t("nav.tasks", "任务") }}
-          </v-tab>
-          <v-tab value="gallery" :prepend-icon="'$images'">
-            {{ t("nav.gallery", "图库") }}
-          </v-tab>
-        </v-tabs>
 
         <v-alert
           v-if="loadError"
           type="error"
           variant="tonal"
           density="comfortable"
-          class="mt-4"
+          rounded="lg"
+          class="mb-4"
           :text="loadError"
         />
 
-        <v-window v-model="tab" class="page-window">
-          <v-window-item value="overview">
-            <OverviewView :refresh-key="refreshKey" />
-          </v-window-item>
-          <v-window-item value="generate">
-            <GenerateView
-              :plugin-state="pluginState"
-              :refresh-key="refreshKey"
-              @open-task="openTask"
-            />
-          </v-window-item>
-          <v-window-item value="tasks">
-            <TasksView :refresh-key="refreshKey" />
-          </v-window-item>
-          <v-window-item value="gallery">
-            <GalleryView :refresh-key="refreshKey" @open-task="openTask" />
-          </v-window-item>
-        </v-window>
+        <OverviewView v-if="tab === 'overview'" :refresh-key="refreshKey" />
+        <GenerateView
+          v-else-if="tab === 'generate'"
+          :plugin-state="pluginState"
+          :refresh-key="refreshKey"
+          @open-task="openTask"
+        />
+        <TasksView
+          v-else-if="tab === 'tasks'"
+          :refresh-key="refreshKey"
+          :pending-task-id="pendingTaskId"
+          @consume-pending-task="pendingTaskId = ''"
+        />
+        <GalleryView
+          v-else
+          :refresh-key="refreshKey"
+          @open-task="openTask"
+        />
       </div>
     </v-main>
 
@@ -117,11 +123,19 @@ const loadError = ref("");
 const refreshKey = ref(0);
 const selectedModel = ref("");
 const switchingModel = ref(false);
+const pendingTaskId = ref("");
 
 const snackbar = reactive({ show: false, text: "", color: "success" });
 
 const themeName = computed(() => (isDark.value ? THEME_DARK : THEME_LIGHT));
 const modelOptions = computed(() => pluginState.value?.available_models || []);
+
+const navTabs = computed(() => [
+  { value: "overview", label: t("nav.overview", "概览"), icon: "$dashboard" },
+  { value: "generate", label: t("nav.generate", "生成"), icon: "$plus" },
+  { value: "tasks", label: t("nav.tasks", "任务"), icon: "$list" },
+  { value: "gallery", label: t("nav.gallery", "图库"), icon: "$images" },
+]);
 
 watch(
   () => pluginState.value?.current_model,
@@ -180,14 +194,12 @@ async function reloadAll() {
 }
 
 function openTask(taskId) {
+  const targetId = taskId ? String(taskId) : "";
+  const alreadyOnTasks = tab.value === "tasks";
+  pendingTaskId.value = targetId;
   tab.value = "tasks";
-  refreshKey.value += 1;
-  if (taskId) {
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent("image-generation:open-task", { detail: taskId }),
-      );
-    }, 0);
+  if (alreadyOnTasks) {
+    refreshKey.value += 1;
   }
 }
 
@@ -202,108 +214,569 @@ onMounted(async () => {
 </script>
 
 <style>
+:root {
+  --astrbot-radius-control: 12px;
+  --astrbot-radius-menu: 16px;
+  --astrbot-radius-card: 16px;
+  --astrbot-radius-pill: 999px;
+  --astrbot-menu-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   background: rgb(var(--v-theme-background));
-  color: rgb(var(--v-theme-on-background));
+  color: rgb(var(--v-theme-on-surface));
   font-family:
-    "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system,
-    "Segoe UI", Roboto, sans-serif;
+    "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
+    "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .v-application {
   background: rgb(var(--v-theme-background));
 }
 
-.page-main {
-  background: rgb(var(--v-theme-background));
+/* Three-tier light elevation (#f2f2f7 chrome -> #f8f9fb canvas -> #ffffff cards) */
+.stats-page {
+  --stats-bg: rgb(var(--v-theme-background));
+  --stats-surface: rgb(var(--v-theme-surface));
+  --stats-card: #ffffff;
+  --stats-card-border: rgba(15, 23, 42, 0.06);
+  --stats-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  --stats-text: rgb(var(--v-theme-on-surface));
+  --stats-muted: rgba(var(--v-theme-on-surface), 0.68);
+  --stats-subtle: rgba(var(--v-theme-on-surface), 0.56);
+  --stats-border: rgba(var(--v-theme-on-surface), 0.08);
+  --stats-border-strong: rgba(var(--v-theme-on-surface), 0.14);
+  --stats-soft: rgba(var(--v-theme-primary), 0.1);
+  --stats-soft-strong: rgba(var(--v-theme-primary), 0.16);
+  --stats-success-soft: rgba(var(--v-theme-success), 0.12);
+  --stats-warning-soft: rgba(var(--v-theme-warning), 0.16);
+  --stats-error-soft: rgba(var(--v-theme-error), 0.12);
+  min-height: 100vh;
+  background: var(--stats-bg);
 }
 
-.page-shell {
-  width: 100%;
-  padding: 16px 16px 32px;
+.stats-page.is-dark {
+  --stats-card: rgba(var(--v-theme-on-surface), 0.06);
+  --stats-card-border: transparent;
+  --stats-card-shadow: none;
+  --stats-border: rgba(var(--v-theme-on-surface), 0.14);
+  --stats-border-strong: rgba(var(--v-theme-on-surface), 0.18);
+  --stats-soft: rgba(var(--v-theme-primary), 0.12);
+  --stats-soft-strong: rgba(var(--v-theme-primary), 0.2);
+  --stats-success-soft: rgba(var(--v-theme-success), 0.18);
+  --stats-warning-soft: rgba(var(--v-theme-warning), 0.2);
+  --stats-error-soft: rgba(var(--v-theme-error), 0.18);
 }
 
-/* Vuetify 3.7 renders outlined cards with `currentColor`, which is far too
-   heavy next to AstrBot's soft borders. */
-.v-card--variant-outlined {
-  border-color: rgba(var(--v-theme-on-surface), 0.12) !important;
+.stats-shell {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 16px 20px 32px;
+  color: var(--stats-text);
+  font-family:
+    "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
+    "Microsoft YaHei", sans-serif;
 }
 
-.page-header {
+.loading-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 64px 0;
+}
+
+/* Topbar & AstrBot 4.30 PluginWorkspace-style tabs */
+.page-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 20px;
 }
 
-.page-title {
-  font-size: 1.65rem;
-  font-weight: 700;
-  letter-spacing: 0;
-  line-height: 1.25;
-  margin: 0;
+.page-topbar__left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
-/* The header actions block is content-sized, so a flex basis wider than the
-   select's own content leaves no room for the refresh button and wraps it onto
-   a second row. Let the select size itself and only clamp its width. */
-.page-model-select {
-  flex: 1 1 auto;
-  min-width: 200px;
-  max-width: 320px;
-}
-
-.page-header__actions {
+.page-topbar__right {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.page-tabs {
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.24);
+.plugin-tabs {
+  align-items: center;
+  display: inline-flex;
+  gap: 2px;
+  flex-wrap: wrap;
 }
 
-.page-window {
-  padding-top: 16px;
+.plugin-tab {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--astrbot-radius-control);
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  cursor: pointer;
+  display: inline-flex;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.plugin-tab:hover {
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  color: rgba(var(--v-theme-on-surface), 0.8);
+}
+
+.plugin-tab--active {
+  background: var(--stats-card);
+  border-color: var(--stats-card-border);
+  box-shadow: var(--stats-card-shadow);
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-weight: 600;
+}
+
+.plugin-tab--active:hover {
+  background: var(--stats-card);
+  color: rgba(var(--v-theme-on-surface), 0.95);
+}
+
+.topbar-model-select {
+  flex: 1 1 auto;
+  min-width: 196px;
+  max-width: 300px;
+}
+
+.topbar-model-select .v-field {
+  min-height: 34px !important;
+  border-radius: var(--astrbot-radius-control) !important;
+  background: var(--stats-card);
+  box-shadow: var(--stats-card-shadow);
+  font-size: 13px;
+}
+
+.topbar-model-select .v-field__input {
+  min-height: 34px !important;
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.topbar-model-select .v-field__outline__start,
+.topbar-model-select .v-field__outline__end,
+.topbar-model-select .v-field__outline__notch::before,
+.topbar-model-select .v-field__outline__notch::after {
+  border-color: var(--stats-border) !important;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--astrbot-radius-pill);
+  border: 1px solid var(--stats-card-border);
+  background: var(--stats-card);
+  box-shadow: var(--stats-card-shadow);
+  color: var(--stats-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-pill--primary {
+  background: var(--stats-soft);
+  border-color: transparent;
+  box-shadow: none;
+  color: rgb(var(--v-theme-primary));
+}
+
+.status-pill--warning {
+  background: var(--stats-warning-soft);
+  border-color: transparent;
+  box-shadow: none;
+  color: rgb(var(--v-theme-warning));
+}
+
+.status-pill--muted {
+  color: var(--stats-subtle);
+}
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--astrbot-radius-control);
+  background: var(--stats-soft);
+  color: rgb(var(--v-theme-primary));
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.action-btn:hover:not(:disabled) {
+  background: var(--stats-soft-strong);
+}
+
+.action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Shared StatsPage card & grid primitives */
+.stat-card {
+  border: 1px solid var(--stats-card-border);
+  border-radius: var(--astrbot-radius-card);
+  background: var(--stats-card);
+  box-shadow: var(--stats-card-shadow);
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.panel-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 0.9fr;
+  gap: 20px;
+  margin-bottom: 20px;
+  align-items: stretch;
+}
+
+.panel-grid--equal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.panel-grid > * {
+  min-width: 0;
+  width: 100%;
+}
+
+.overview-card {
+  isolation: isolate;
+  overflow: hidden;
+  padding: 20px 20px 18px;
+  position: relative;
+}
+
+.card-icon {
+  align-items: center;
+  bottom: -20px;
+  color: rgb(var(--v-theme-primary));
+  display: inline-flex;
+  height: 96px;
+  justify-content: center;
+  opacity: 0.09;
+  pointer-events: none;
+  position: absolute;
+  right: -18px;
+  width: 96px;
+  z-index: -1;
+}
+
+.stats-page.is-dark .card-icon {
+  opacity: 0.14;
+}
+
+.overview-card .card-label,
+.overview-card .card-value,
+.overview-card .card-note {
+  position: relative;
+  z-index: 1;
+}
+
+.card-label {
+  color: var(--stats-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.card-value {
+  margin-top: 8px;
+  font-size: clamp(24px, 2vw, 34px);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-note {
+  margin-top: 8px;
+  color: var(--stats-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.panel-card {
+  padding: 22px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.card-head.compact {
+  margin-bottom: 14px;
+  align-items: center;
+}
+
+.section-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
 .section-title {
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.section-head {
+.section-subtitle {
+  margin-top: 4px;
+  color: var(--stats-muted);
+  font-size: 13px;
+}
+
+.section-metric {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.metric-label {
+  color: var(--stats-subtle);
+  font-size: 12px;
+}
+
+.metric-value {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pill segmented switch from StatsPage */
+.range-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--stats-border);
+  border-radius: var(--astrbot-radius-pill);
+  background: var(--stats-surface);
   flex-wrap: wrap;
-  margin-bottom: 12px;
 }
 
-.section-caption {
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.55);
+.stats-page.is-dark .range-switch {
+  border-color: var(--stats-border-strong);
 }
 
-.card-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-}
-
-.card-title-text {
-  font-size: 0.98rem;
+.range-chip {
+  border: 0;
+  border-radius: var(--astrbot-radius-pill);
+  background: transparent;
+  color: var(--stats-muted);
+  padding: 7px 14px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.range-chip:hover:not(.active) {
+  color: var(--stats-text);
+}
+
+.range-chip.active {
+  background: var(--stats-soft);
+  color: rgb(var(--v-theme-primary));
+}
+
+.stats-page.is-dark .range-chip.active {
+  background: var(--stats-soft-strong);
+}
+
+.empty-state {
+  color: var(--stats-muted);
+  font-size: 14px;
+  padding: 20px 0;
+}
+
+.empty-state.centered {
+  text-align: center;
+  padding: 48px 0;
+}
+
+/* Soft Vuetify field borders & AstrBot 4.30 menu styling */
+.stats-page .v-field--variant-outlined {
+  border-radius: var(--astrbot-radius-control) !important;
+  font-size: 13.5px;
+}
+
+.stats-page .v-field--variant-outlined .v-field__outline__start {
+  border-radius: var(--astrbot-radius-control) 0 0 var(--astrbot-radius-control) !important;
+}
+
+.stats-page .v-field--variant-outlined .v-field__outline__end {
+  border-radius: 0 var(--astrbot-radius-control) var(--astrbot-radius-control) 0 !important;
+}
+
+.stats-page .v-field--variant-outlined .v-field__outline__start,
+.stats-page .v-field--variant-outlined .v-field__outline__end,
+.stats-page .v-field--variant-outlined .v-field__outline__notch::before,
+.stats-page .v-field--variant-outlined .v-field__outline__notch::after {
+  border-color: var(--stats-border-strong);
+  opacity: 1;
+}
+
+.stats-page .v-field--focused .v-field__outline__start,
+.stats-page .v-field--focused .v-field__outline__end,
+.stats-page .v-field--focused .v-field__outline__notch::before,
+.stats-page .v-field--focused .v-field__outline__notch::after {
+  border-color: rgb(var(--v-theme-primary)) !important;
+}
+
+.v-overlay.v-menu > .v-overlay__content {
+  border-radius: var(--astrbot-radius-menu) !important;
+  box-shadow: var(--astrbot-menu-shadow) !important;
+}
+
+.v-overlay.v-menu > .v-overlay__content > .v-list,
+.v-overlay.v-menu > .v-overlay__content > .v-card {
+  padding: 6px !important;
+  border-radius: var(--astrbot-radius-menu) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  background: rgb(var(--v-theme-surface)) !important;
+  box-shadow: none !important;
+}
+
+.v-overlay.v-menu .v-list-item {
+  min-height: 36px !important;
+  padding: 6px 12px !important;
+  margin: 2px 0;
+  border-radius: 10px !important;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.v-overlay.v-menu .v-list-item:hover {
+  background: rgba(var(--v-theme-on-surface), 0.045);
+}
+
+.v-overlay.v-menu .v-list-item-title {
+  font-size: 13px !important;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.v-overlay.v-menu .v-list-item--active {
+  background: rgba(var(--v-theme-primary), 0.1) !important;
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.v-overlay.v-menu .v-list-item--active .v-list-item-title {
+  font-weight: 600;
+}
+
+.v-overlay.v-menu .v-list-item--active > .v-list-item__overlay,
+.v-overlay.v-menu .v-list-item:hover > .v-list-item__overlay {
+  opacity: 0 !important;
+}
+
+.v-theme--PurpleThemeDark.v-overlay.v-menu > .v-overlay__content,
+.v-theme--PurpleThemeDark .v-overlay.v-menu > .v-overlay__content {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42) !important;
+}
+
+.v-theme--PurpleThemeDark.v-overlay.v-menu > .v-overlay__content > .v-list,
+.v-theme--PurpleThemeDark.v-overlay.v-menu > .v-overlay__content > .v-card {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.v-theme--PurpleThemeDark.v-overlay.v-menu .v-list-item--active {
+  background: rgba(var(--v-theme-primary), 0.18) !important;
+}
+
+/* Subtle custom scrollbar for internal panels */
+.stats-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.18) transparent;
+}
+
+.stats-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.stats-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.stats-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.16);
+}
+
+.stats-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--v-theme-on-surface), 0.28);
 }
 
 .prompt-clamp {
@@ -320,8 +793,8 @@ body {
   width: 100%;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  border-radius: 12px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
   cursor: pointer;
 }
 
@@ -340,11 +813,41 @@ body {
   max-width: 100%;
   max-height: 72vh;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1080px) {
+  .overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel-grid,
+  .panel-grid--equal {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .stats-shell {
+    padding: 12px 10px 24px;
+  }
+
+  .overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .panel-card {
+    padding: 18px;
+    border-radius: 14px;
+  }
+
+  .section-metric {
+    align-items: flex-start;
+  }
 }
 </style>

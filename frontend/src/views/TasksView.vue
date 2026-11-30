@@ -1,149 +1,151 @@
 <template>
-  <v-row dense>
-    <v-col cols="12" lg="5">
-      <v-card variant="outlined" class="rounded-lg d-flex flex-column h-100">
-        <div class="card-title-row">
-          <div>
-            <div class="section-caption">{{ t("tasks.eyebrow", "Queue") }}</div>
-            <div class="card-title-text mt-1">{{ t("tasks.title", "任务队列") }}</div>
-          </div>
+  <div>
+    <div class="section-toolbar">
+      <div>
+        <h2 class="section-title">{{ t("tasks.title", "任务队列") }}</h2>
+        <div class="section-subtitle">
+          {{ t("tasks.count", "共 {total} 条，当前第 {page}/{pages} 页", countText) }}
         </div>
-        <v-divider />
+      </div>
+      <div class="range-switch" role="group">
+        <button
+          v-for="option in statusOptions"
+          :key="option.value"
+          type="button"
+          class="range-chip"
+          :class="{ active: filters.status === option.value }"
+          @click="selectStatus(option.value)"
+        >
+          {{ option.title }}
+        </button>
+      </div>
+    </div>
 
-        <div class="filter-grid pa-4 pb-2">
-          <v-text-field
-            v-model="filters.keyword"
-            :placeholder="t('tasks.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO')"
-            density="compact"
-            variant="outlined"
-            hide-details
-            clearable
-            prepend-inner-icon="$image"
-            class="filter-keyword"
-            @update:model-value="debouncedReload"
-          />
-          <v-select
-            v-model="filters.status"
-            :items="statusOptions"
-            density="compact"
-            variant="outlined"
-            hide-details
-            @update:model-value="reload(true)"
-          />
-          <v-select
-            v-model="filters.source"
-            :items="sourceOptions"
-            density="compact"
-            variant="outlined"
-            hide-details
-            @update:model-value="reload(true)"
-          />
-          <v-select
-            v-model="filters.model"
-            :items="modelOptions"
-            density="compact"
-            variant="outlined"
-            hide-details
-            @update:model-value="reload(true)"
-          />
-          <v-select
-            v-model="filters.days"
-            :items="dayOptions"
-            density="compact"
-            variant="outlined"
-            hide-details
-            @update:model-value="reload(true)"
-          />
-          <v-select
-            v-model="filters.limit"
-            :items="[10, 30, 50, 100]"
-            density="compact"
-            variant="outlined"
-            hide-details
-            @update:model-value="reload(true)"
-          />
-          <div class="filter-count">
-            {{ t("tasks.count", "共 {total} 条，当前第 {page}/{pages} 页", countText) }}
+    <div class="tasks-grid">
+      <div class="tasks-list-slot">
+        <section class="stat-card panel-card tasks-list-panel">
+          <div class="filter-grid">
+            <v-text-field
+              v-model="filters.keyword"
+              :placeholder="t('tasks.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO')"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              prepend-inner-icon="$search"
+              class="filter-keyword"
+              @update:model-value="debouncedReload"
+            />
+            <v-select
+              v-model="filters.source"
+              :items="sourceOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="reload(true)"
+            />
+            <v-select
+              v-model="filters.model"
+              :items="modelOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="reload(true)"
+            />
+            <v-select
+              v-model="filters.days"
+              :items="dayOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="reload(true)"
+            />
+            <v-select
+              v-model="filters.limit"
+              :items="[10, 30, 50, 100]"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="reload(true)"
+            />
           </div>
-        </div>
 
-        <v-card-text class="flex-grow-1 pa-0 task-list">
-          <div v-if="!tasks.length" class="list-empty">
-            {{ t("tasks.empty", "暂无任务") }}
-          </div>
-          <div v-else class="task-rows">
-            <button
-              v-for="task in tasks"
-              :key="task.task_id"
-              type="button"
-              class="task-row"
-              :class="{ 'task-row--active': task.task_id === selectedId }"
-              @click="selectTask(task.task_id)"
-            >
-              <span
-                class="task-dot"
-                :style="{ background: statusCssColor(task.status) }"
-              />
-              <span class="task-row__main">
-                <span class="task-row__title">
-                  {{ task.prompt_summary || task.task_id }}
-                </span>
-                <span class="task-row__meta">
-                  <span class="mono">{{ task.task_id }}</span>
-                  <span class="dot-sep">·</span>
-                  <span>{{ task.model || "--" }}</span>
-                  <span class="dot-sep">·</span>
-                  <span>{{ formatDateTime(task.created_at) }}</span>
-                </span>
-              </span>
-              <span class="task-row__side">
-                <span class="task-row__count">
-                  {{ task.result_count || 0 }}/{{ task.requested_count || 0 }}
-                </span>
+          <div class="task-list stats-scroll">
+            <div v-if="!tasks.length" class="empty-state centered">
+              {{ t("tasks.empty", "暂无任务") }}
+            </div>
+            <div v-else class="task-rows">
+              <button
+                v-for="task in tasks"
+                :key="task.task_id"
+                type="button"
+                class="task-row"
+                :class="{ 'task-row--active': task.task_id === selectedId }"
+                @click="selectTask(task.task_id)"
+              >
                 <span
-                  class="task-row__status"
-                  :style="{ color: statusCssColor(task.status) }"
-                >
-                  {{ statusLabel(task.status) }}
+                  class="task-dot"
+                  :style="{ background: statusCssColor(task.status) }"
+                />
+                <span class="task-row__main">
+                  <span class="task-row__title">
+                    {{ task.prompt_summary || task.task_id }}
+                  </span>
+                  <span class="task-row__meta">
+                    <span class="mono">{{ task.task_id }}</span>
+                    <span class="dot-sep">·</span>
+                    <span>{{ task.model || "--" }}</span>
+                    <span class="dot-sep">·</span>
+                    <span>{{ formatDateTime(task.created_at) }}</span>
+                  </span>
                 </span>
-              </span>
-            </button>
+                <span class="task-row__side">
+                  <span class="task-row__count">
+                    {{ task.result_count || 0 }}/{{ task.requested_count || 0 }}
+                  </span>
+                  <span
+                    class="task-row__status"
+                    :style="{ color: statusCssColor(task.status) }"
+                  >
+                    {{ statusLabel(task.status) }}
+                  </span>
+                </span>
+              </button>
+            </div>
           </div>
-        </v-card-text>
 
-        <v-divider />
-        <div class="d-flex align-center px-2 py-1">
-          <v-btn
-            variant="text"
-            size="small"
-            :disabled="offset <= 0"
-            @click="reload(false, -1)"
-          >
-            {{ t("tasks.prevPage", "上一页") }}
-          </v-btn>
-          <v-spacer />
-          <span class="section-caption">
-            {{ t("tasks.pageInfo", "第 {page} / {pages} 页", countText) }}
-          </span>
-          <v-spacer />
-          <v-btn
-            variant="text"
-            size="small"
-            :disabled="offset + filters.limit >= total"
-            @click="reload(false, 1)"
-          >
-            {{ t("tasks.nextPage", "下一页") }}
-          </v-btn>
-        </div>
-      </v-card>
-    </v-col>
+          <div class="pager-bar">
+            <v-btn
+              variant="text"
+              size="small"
+              :disabled="offset <= 0"
+              @click="reload(false, -1)"
+            >
+              {{ t("tasks.prevPage", "上一页") }}
+            </v-btn>
+            <span class="pager-info">
+              {{ t("tasks.pageInfo", "第 {page} / {pages} 页", countText) }}
+            </span>
+            <v-btn
+              variant="text"
+              size="small"
+              :disabled="offset + filters.limit >= total"
+              @click="reload(false, 1)"
+            >
+              {{ t("tasks.nextPage", "下一页") }}
+            </v-btn>
+          </div>
+        </section>
+      </div>
 
-    <v-col cols="12" lg="7">
-      <v-card variant="outlined" class="rounded-lg h-100">
-        <div class="card-title-row">
-          <span class="card-title-text">{{ t("detail.title", "任务详情") }}</span>
-          <div v-if="detail" class="d-flex align-center ga-2">
-            <span class="status-chip" :style="{ color: statusCssColor(detail.status) }">
+      <section class="stat-card panel-card tasks-detail-panel">
+        <div class="card-head compact">
+          <div class="section-title">{{ t("detail.title", "任务详情") }}</div>
+          <div v-if="detail" class="detail-head-actions">
+            <span
+              class="status-chip"
+              :style="{ color: statusCssColor(detail.status) }"
+            >
               <span
                 class="task-dot"
                 :style="{ background: statusCssColor(detail.status) }"
@@ -162,135 +164,143 @@
             </v-btn>
           </div>
         </div>
-        <v-divider />
 
-        <v-card-text class="pa-4">
-          <div v-if="!detail" class="detail-empty">
-            <span class="detail-empty__icon">
-              <v-icon icon="$image" size="22" />
-            </span>
-            <div class="detail-empty__title">
-              {{ t("detail.emptyTitle", "选择一个任务查看详情") }}
+        <div v-if="!detail" class="detail-empty">
+          <span class="detail-empty__icon">
+            <v-icon icon="$image" size="24" />
+          </span>
+          <div class="detail-empty__title">
+            {{ t("detail.emptyTitle", "选择一个任务查看详情") }}
+          </div>
+          <div class="detail-empty__desc">
+            {{ t("detail.emptyDescription", "任务结果、错误信息和下载入口会显示在这里。") }}
+          </div>
+        </div>
+
+        <div v-else class="detail-body">
+          <div class="detail-head">
+            <span class="mono detail-id">{{ detail.task_id }}</span>
+            <span class="detail-time">{{ formatDateTime(detail.created_at) }}</span>
+          </div>
+
+          <div class="prompt-block">
+            <div class="prompt-label">{{ t("form.prompt", "提示词") }}</div>
+            <div class="prompt-text">
+              {{ promptExpanded ? promptText : promptPreview }}
             </div>
-            <div class="section-caption text-center">
-              {{ t("detail.emptyDescription", "任务结果、错误信息和下载入口会显示在这里。") }}
+            <v-btn
+              v-if="hasMorePrompt"
+              variant="text"
+              size="x-small"
+              color="primary"
+              class="px-0 mt-1"
+              @click="promptExpanded = !promptExpanded"
+            >
+              {{
+                promptExpanded
+                  ? t("detail.collapsePrompt", "收起提示词")
+                  : t("detail.expandPrompt", "展开完整提示词")
+              }}
+            </v-btn>
+            <div v-if="promptSummaryOnly" class="detail-note mt-1">
+              {{ t("detail.promptNotStored", "历史记录未保存完整提示词，仅能显示摘要") }}
             </div>
           </div>
 
-          <div v-else>
-            <div class="detail-head">
-              <span class="mono detail-id">{{ detail.task_id }}</span>
-              <span class="section-caption">{{ formatDateTime(detail.created_at) }}</span>
-            </div>
+          <v-progress-linear
+            v-if="detail.active"
+            :model-value="detail.progress_percent || 0"
+            color="primary"
+            height="5"
+            rounded
+            class="my-4"
+          />
 
-            <div class="prompt-block">
-              <div class="prompt-label">{{ t("form.prompt", "提示词") }}</div>
-              <div class="prompt-text">{{ promptExpanded ? promptText : promptPreview }}</div>
-              <v-btn
-                v-if="hasMorePrompt"
-                variant="text"
-                size="x-small"
-                color="primary"
-                class="px-0 mt-1"
-                @click="promptExpanded = !promptExpanded"
-              >
-                {{
-                  promptExpanded
-                    ? t("detail.collapsePrompt", "收起提示词")
-                    : t("detail.expandPrompt", "展开完整提示词")
-                }}
-              </v-btn>
-              <div v-if="promptSummaryOnly" class="section-caption mt-1">
-                {{ t("detail.promptNotStored", "历史记录未保存完整提示词，仅能显示摘要") }}
+          <div class="detail-meta-grid">
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.model", "模型") }}</div>
+              <div class="detail-meta__value">{{ detail.model || "--" }}</div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.source", "任务来源") }}</div>
+              <div class="detail-meta__value">{{ detail.source || "--" }}</div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.duration", "耗时") }}</div>
+              <div class="detail-meta__value">
+                {{ formatDuration(detail.duration_seconds) }}
               </div>
             </div>
-
-            <v-progress-linear
-              v-if="detail.active"
-              :model-value="detail.progress_percent || 0"
-              color="primary"
-              height="5"
-              rounded
-              class="my-4"
-            />
-
-            <div class="stat-grid">
-              <div class="stat">
-                <div class="stat-label">{{ t("detail.model", "模型") }}</div>
-                <div class="stat-value">{{ detail.model || "--" }}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("detail.source", "任务来源") }}</div>
-                <div class="stat-value">{{ detail.source || "--" }}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("detail.duration", "耗时") }}</div>
-                <div class="stat-value">{{ formatDuration(detail.duration_seconds) }}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("form.aspectRatio", "宽高比") }}</div>
-                <div class="stat-value">{{ detail.aspect_ratio || "--" }}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("form.resolution", "分辨率") }}</div>
-                <div class="stat-value">{{ detail.resolution || "--" }}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("detail.requested", "请求数量") }}</div>
-                <div class="stat-value">
-                  {{ detail.result_count || 0 }} / {{ detail.requested_count || 0 }}
-                </div>
-              </div>
-              <div class="stat">
-                <div class="stat-label">{{ t("detail.references", "参考图") }}</div>
-                <div class="stat-value">{{ detail.reference_image_count || 0 }}</div>
-              </div>
-              <div class="stat stat--wide">
-                <div class="stat-label">{{ t("detail.userOrigin", "用户 UMO") }}</div>
-                <div class="stat-value">{{ detail.unified_msg_origin || "--" }}</div>
-              </div>
-              <div v-if="detail.template_summary" class="stat stat--wide">
-                <div class="stat-label">{{ t("detail.template", "模板") }}</div>
-                <div class="stat-value">{{ detail.template_summary }}</div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("form.aspectRatio", "宽高比") }}</div>
+              <div class="detail-meta__value">{{ detail.aspect_ratio || "--" }}</div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("form.resolution", "分辨率") }}</div>
+              <div class="detail-meta__value">{{ detail.resolution || "--" }}</div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.requested", "请求数量") }}</div>
+              <div class="detail-meta__value">
+                {{ detail.result_count || 0 }} / {{ detail.requested_count || 0 }}
               </div>
             </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.references", "参考图") }}</div>
+              <div class="detail-meta__value">{{ detail.reference_image_count || 0 }}</div>
+            </div>
+            <div class="detail-meta detail-meta--wide">
+              <div class="detail-meta__label">{{ t("detail.userOrigin", "用户 UMO") }}</div>
+              <div class="detail-meta__value mono">
+                {{ detail.unified_msg_origin || "--" }}
+              </div>
+            </div>
+            <div v-if="detail.template_summary" class="detail-meta detail-meta--wide">
+              <div class="detail-meta__label">{{ t("detail.template", "模板") }}</div>
+              <div class="detail-meta__value">{{ detail.template_summary }}</div>
+            </div>
+          </div>
 
-            <v-alert
-              v-if="detail.error"
-              type="error"
-              variant="tonal"
-              density="comfortable"
-              class="mt-4"
+          <v-alert
+            v-if="detail.error"
+            type="error"
+            variant="tonal"
+            density="comfortable"
+            rounded="lg"
+            class="mt-4"
+          >
+            <div
+              class="error-text"
+              :class="{ 'error-text--clamped': !errorExpanded }"
             >
-              <div
-                class="error-text"
-                :class="{ 'error-text--clamped': !errorExpanded }"
-              >
-                {{ detail.error }}
-              </div>
-              <v-btn
-                v-if="isLongError(detail.error)"
-                variant="text"
-                size="x-small"
-                color="error"
-                class="px-0 mt-1"
-                @click="errorExpanded = !errorExpanded"
-              >
-                {{
-                  errorExpanded
-                    ? t("detail.collapseError", "收起错误")
-                    : t("detail.viewError", "查看完整错误")
-                }}
-              </v-btn>
-            </v-alert>
+              {{ detail.error }}
+            </div>
+            <v-btn
+              v-if="isLongError(detail.error)"
+              variant="text"
+              size="x-small"
+              color="error"
+              class="px-0 mt-1"
+              @click="errorExpanded = !errorExpanded"
+            >
+              {{
+                errorExpanded
+                  ? t("detail.collapseError", "收起错误")
+                  : t("detail.viewError", "查看完整错误")
+              }}
+            </v-btn>
+          </v-alert>
 
-            <div class="section-head mt-5 mb-2">
-              <span class="card-title-text">{{ t("detail.results", "生成结果") }}</span>
-              <span class="section-caption">
+          <div class="sub-section">
+            <div class="sub-section__head">
+              <span class="sub-section__title">
+                {{ t("detail.results", "生成结果") }}
+              </span>
+              <span class="sub-section__count">
                 {{ detail.result_images?.length || 0 }}
               </span>
             </div>
-            <div v-if="!detail.result_images?.length" class="section-caption">
+            <div v-if="!detail.result_images?.length" class="detail-note">
               {{ t("detail.noResults", "暂无生成结果") }}
             </div>
             <div v-else class="result-grid">
@@ -309,12 +319,12 @@
                     :src="previewSrc(detail.task_id, image.index)"
                     alt=""
                   />
-                  <span v-else class="section-caption text-center pa-1">
+                  <span v-else class="detail-note text-center pa-1">
                     {{ t("detail.previewUnavailable", "暂无预览") }}
                   </span>
                 </div>
                 <div class="result-cell__bar">
-                  <span class="section-caption">#{{ image.index }}</span>
+                  <span class="detail-note">#{{ image.index }}</span>
                   <v-btn
                     icon="$download"
                     size="x-small"
@@ -325,71 +335,77 @@
                 </div>
               </div>
             </div>
+          </div>
 
-            <div class="section-head mt-5 mb-2">
-              <span class="card-title-text">{{ t("detail.items", "子任务") }}</span>
+          <div class="sub-section">
+            <div class="sub-section__head">
+              <span class="sub-section__title">
+                {{ t("detail.items", "子任务") }}
+              </span>
             </div>
-            <div v-if="!detail.items?.length" class="section-caption">
+            <div v-if="!detail.items?.length" class="detail-note">
               {{ t("detail.noItems", "暂无子任务详情") }}
             </div>
-            <v-table v-else density="compact">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>{{ t("detail.items", "子任务") }}</th>
-                  <th>{{ t("detail.results", "生成结果") }}</th>
-                  <th>{{ t("detail.error", "错误") }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in detail.items" :key="item.index">
-                  <td>{{ item.index }}</td>
-                  <td>
-                    <span
-                      class="status-chip"
-                      :style="{ color: statusCssColor(item.status) }"
-                    >
+            <div v-else class="table-wrap">
+              <table class="subtask-table">
+                <thead>
+                  <tr>
+                    <th class="text-left">#</th>
+                    <th class="text-left">{{ t("detail.items", "子任务") }}</th>
+                    <th class="text-left">{{ t("detail.results", "生成结果") }}</th>
+                    <th class="text-left">{{ t("detail.error", "错误") }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in detail.items" :key="item.index">
+                    <td class="mono">{{ item.index }}</td>
+                    <td>
                       <span
-                        class="task-dot"
-                        :style="{ background: statusCssColor(item.status) }"
-                      />
-                      {{ statusLabel(item.status) }}
-                    </span>
-                  </td>
-                  <td>{{ item.result_count }}</td>
-                  <td class="section-caption">
-                    <span v-if="!item.error">--</span>
-                    <template v-else>
-                      <span
-                        class="error-text"
-                        :class="{ 'error-text--clamped': !itemExpanded[item.index] }"
+                        class="status-chip status-chip--inline"
+                        :style="{ color: statusCssColor(item.status) }"
                       >
-                        {{ item.error }}
+                        <span
+                          class="task-dot"
+                          :style="{ background: statusCssColor(item.status) }"
+                        />
+                        {{ statusLabel(item.status) }}
                       </span>
-                      <v-btn
-                        v-if="isLongError(item.error)"
-                        variant="text"
-                        size="x-small"
-                        color="primary"
-                        class="px-1"
-                        @click="itemExpanded[item.index] = !itemExpanded[item.index]"
-                      >
-                        {{
-                          itemExpanded[item.index]
-                            ? t("detail.collapseError", "收起错误")
-                            : t("detail.viewError", "查看完整错误")
-                        }}
-                      </v-btn>
-                    </template>
-                  </td>
-                </tr>
-              </tbody>
-            </v-table>
+                    </td>
+                    <td class="mono">{{ item.result_count }}</td>
+                    <td class="error-cell">
+                      <span v-if="!item.error" class="detail-note">--</span>
+                      <template v-else>
+                        <span
+                          class="error-text"
+                          :class="{ 'error-text--clamped': !itemExpanded[item.index] }"
+                        >
+                          {{ item.error }}
+                        </span>
+                        <v-btn
+                          v-if="isLongError(item.error)"
+                          variant="text"
+                          size="x-small"
+                          color="primary"
+                          class="px-1"
+                          @click="itemExpanded[item.index] = !itemExpanded[item.index]"
+                        >
+                          {{
+                            itemExpanded[item.index]
+                              ? t("detail.collapseError", "收起错误")
+                              : t("detail.viewError", "查看完整错误")
+                          }}
+                        </v-btn>
+                      </template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-        </v-card-text>
-      </v-card>
-    </v-col>
-  </v-row>
+        </div>
+      </section>
+    </div>
+  </div>
 
   <ImageLightbox
     v-model="lightbox.open"
@@ -426,8 +442,10 @@ import ImageLightbox from "../components/ImageLightbox.vue";
 
 const props = defineProps({
   refreshKey: { type: Number, default: 0 },
+  pendingTaskId: { type: String, default: "" },
 });
 
+const emit = defineEmits(["consumePendingTask"]);
 const notify = inject("notify", () => {});
 const { cache, loadPreview } = usePreview();
 
@@ -534,6 +552,14 @@ function isLongError(text) {
   return String(text || "").trim().length > ERROR_PREVIEW_CHARS;
 }
 
+function selectStatus(nextStatus) {
+  if (filters.status === nextStatus) {
+    return;
+  }
+  filters.status = nextStatus;
+  reload(true);
+}
+
 function debouncedReload() {
   if (searchTimer) {
     window.clearTimeout(searchTimer);
@@ -621,7 +647,8 @@ async function selectTask(taskId, { silent = false } = {}) {
 }
 
 function syncPolling() {
-  const hasActive = detail.value?.active || tasks.value.some((task) => task.active);
+  const hasActive =
+    detail.value?.active || tasks.value.some((task) => task.active);
   if (hasActive && !pollTimer) {
     pollTimer = window.setInterval(pollActive, 4000);
   }
@@ -661,7 +688,10 @@ async function cancelSelected() {
     return;
   }
   try {
-    await apiPost(`page/tasks/${encodeURIComponent(detail.value.task_id)}/cancel`, {});
+    await apiPost(
+      `page/tasks/${encodeURIComponent(detail.value.task_id)}/cancel`,
+      {},
+    );
     notify(t("message.cancelled", "已请求取消任务"));
     await selectTask(detail.value.task_id, { silent: true });
   } catch (error) {
@@ -675,7 +705,9 @@ async function openImage(image) {
   lightbox.filename = image.filename || "image.png";
   lightbox.src = previewSrc(detail.value?.task_id, image.index);
   lightbox.open = true;
-  const preview = await loadPreview(detail.value.task_id, image.index);
+  const preview = await loadPreview(detail.value.task_id, image.index, {
+    priority: true,
+  });
   if (preview?.data_url) {
     lightbox.src = preview.data_url;
   }
@@ -700,12 +732,28 @@ function handleOpenTask(event) {
 }
 
 watch(
+  () => props.pendingTaskId,
+  (taskId) => {
+    if (taskId) {
+      preserveSelection = true;
+      selectTask(taskId);
+      emit("consumePendingTask");
+    }
+  },
+);
+
+watch(
   () => props.refreshKey,
   () => reload(true),
 );
 
 onMounted(() => {
   window.addEventListener("image-generation:open-task", handleOpenTask);
+  if (props.pendingTaskId) {
+    preserveSelection = true;
+    selectedId.value = props.pendingTaskId;
+    emit("consumePendingTask");
+  }
   reload(true);
 });
 
@@ -721,35 +769,62 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.filter-grid {
+.tasks-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(360px, 0.94fr) minmax(0, 1.36fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+.tasks-list-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 580px;
+}
+
+.tasks-list-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  overflow: hidden;
+}
+
+.tasks-detail-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 580px;
+}
+
+.detail-body {
+  min-width: 0;
+}
+
+.filter-grid {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--stats-border);
 }
 
 .filter-keyword {
   grid-column: 1 / -1;
 }
 
-.filter-count {
-  grid-column: 1 / -1;
-  font-size: 0.75rem;
-  color: rgba(var(--v-theme-on-surface), 0.55);
-}
-
-/* The list keeps a 54vh floor but grows to fill the panel (which matches the
-   detail column), scrolling internally: it must not expand the whole page with
-   every task, nor leave a gap between the last row and the pager. */
 .task-list {
-  flex-basis: 0;
-  min-height: 54vh;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
+  padding: 14px 4px 14px 0;
 }
 
 .task-rows {
   display: flex;
   flex-direction: column;
-  padding: 6px 10px 12px;
   gap: 8px;
 }
 
@@ -757,14 +832,15 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  padding: 12px 14px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
+  padding: 14px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: rgba(var(--v-theme-on-surface), 0.02);
   text-align: left;
   color: inherit;
+  font-family: inherit;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -772,26 +848,26 @@ onBeforeUnmount(() => {
 }
 
 .task-row:hover {
-  background: rgba(var(--v-theme-on-surface), 0.05);
-  border-color: rgba(var(--v-theme-on-surface), 0.16);
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  border-color: var(--stats-border);
 }
 
 .task-row--active {
-  background: rgba(var(--v-theme-primary), 0.08);
-  border-color: rgba(var(--v-theme-primary), 0.38);
+  background: var(--stats-soft) !important;
+  border-color: rgba(var(--v-theme-primary), 0.3) !important;
 }
 
 .task-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
   flex: none;
 }
 
 .task-row__main {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 7px;
   min-width: 0;
   flex: 1;
 }
@@ -801,78 +877,115 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 0.875rem;
+  font-size: 13.5px;
+  font-weight: 500;
   line-height: 1.55;
+  color: var(--stats-text);
 }
 
 .task-row__meta {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.75rem;
-  color: rgba(var(--v-theme-on-surface), 0.5);
+  gap: 6px;
+  font-size: 12px;
+  color: var(--stats-subtle);
   overflow: hidden;
   white-space: nowrap;
 }
 
 .dot-sep {
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 .task-row__side {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 6px;
   flex: none;
 }
 
 .task-row__count {
-  font-size: 0.8rem;
-  color: rgba(var(--v-theme-on-surface), 0.65);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--stats-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .task-row__status {
-  font-size: 0.75rem;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pager-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--stats-border);
+}
+
+.pager-info {
+  font-size: 12px;
+  color: var(--stats-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .status-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.78rem;
+  padding: 4px 11px;
+  border-radius: var(--astrbot-radius-pill);
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.list-empty {
-  padding: 48px 16px;
-  text-align: center;
-  font-size: 0.8rem;
-  color: rgba(var(--v-theme-on-surface), 0.45);
+.status-chip--inline {
+  padding: 2px 9px;
 }
 
 .detail-empty {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 72px 16px;
+  padding: 48px 16px;
 }
 
 .detail-empty__icon {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-primary), 0.12);
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--stats-soft);
   color: rgb(var(--v-theme-primary));
   margin-bottom: 4px;
 }
 
 .detail-empty__title {
-  font-size: 0.95rem;
+  font-size: 15px;
   font-weight: 600;
+  color: var(--stats-text);
+}
+
+.detail-empty__desc {
+  font-size: 13px;
+  color: var(--stats-muted);
+  text-align: center;
 }
 
 .detail-head {
@@ -880,59 +993,71 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
 .detail-id {
-  color: rgba(var(--v-theme-on-surface), 0.6);
-  font-size: 12px;
+  color: var(--stats-muted);
+}
+
+.detail-time,
+.detail-note {
+  font-size: 12.5px;
+  color: var(--stats-subtle);
 }
 
 .prompt-block {
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(var(--v-theme-on-surface), 0.035);
+  border: 1px solid var(--stats-border);
 }
 
 .prompt-label {
-  font-size: 0.78rem;
+  font-size: 12px;
   font-weight: 600;
-  color: rgba(var(--v-theme-on-surface), 0.55);
-  margin-bottom: 4px;
+  color: var(--stats-subtle);
+  margin-bottom: 6px;
 }
 
 .prompt-text {
-  font-size: 0.95rem;
-  line-height: 1.7;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--stats-text);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.stat-grid {
+.detail-meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px 20px;
-  margin-top: 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--stats-border);
 }
 
-.stat--wide {
+.detail-meta--wide {
   grid-column: span 3;
 }
 
-.stat-label {
-  font-size: 0.78rem;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  margin-bottom: 2px;
+.detail-meta__label {
+  font-size: 12px;
+  color: var(--stats-subtle);
+  margin-bottom: 3px;
 }
 
-.stat-value {
-  font-size: 0.95rem;
-  line-height: 1.5;
+.detail-meta__value {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--stats-text);
   word-break: break-word;
 }
 
 .error-text {
-  font-size: 0.87rem;
+  font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
@@ -945,6 +1070,33 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.sub-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--stats-border);
+}
+
+.sub-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sub-section__title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--stats-text);
+}
+
+.sub-section__count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--stats-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
 .result-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
@@ -955,15 +1107,81 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 2px 0;
+  padding: 4px 2px 0;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.subtask-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.subtask-table th {
+  padding: 9px 10px;
+  color: var(--stats-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--stats-border);
+  white-space: nowrap;
+}
+
+.subtask-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--stats-border);
+  color: var(--stats-text);
+  vertical-align: top;
+}
+
+.subtask-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.subtask-table tbody tr:hover td {
+  background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.error-cell {
+  color: var(--stats-muted);
+}
+
+@media (max-width: 1080px) {
+  .tasks-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tasks-list-slot {
+    position: static;
+    min-height: 0;
+  }
+
+  .tasks-list-panel {
+    position: static;
+    inset: auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .tasks-detail-panel {
+    min-height: 0;
+  }
+
+  .task-list {
+    min-height: 280px;
+    max-height: 460px;
+  }
 }
 
 @media (max-width: 600px) {
-  .stat-grid {
+  .detail-meta-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .stat--wide {
+  .detail-meta--wide {
     grid-column: span 2;
   }
 }
