@@ -214,10 +214,7 @@ class PageSettingsStore:
         has_legacy_data = False
         for key in PAGE_CONFIG_KEYS:
             value = legacy_config.get(key)
-            if isinstance(value, dict) and value:
-                migrated_source[key] = copy.deepcopy(value)
-                has_legacy_data = True
-            elif isinstance(value, list) and value:
+            if isinstance(value, (dict, list)) and value:
                 migrated_source[key] = copy.deepcopy(value)
                 has_legacy_data = True
 

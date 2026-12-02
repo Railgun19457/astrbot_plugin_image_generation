@@ -1042,18 +1042,6 @@ async function resetAllSessions() {
 </script>
 
 <style scoped>
-.cfg-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.cfg-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 20px;
-}
-
 .cfg-actions {
   display: flex;
   align-items: center;
@@ -1155,28 +1143,6 @@ async function resetAllSessions() {
   max-width: 440px;
 }
 
-.select-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
-  margin-bottom: 12px;
-}
-
-.select-bar__left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.select-bar__text {
-  font-size: 13.5px;
-  color: var(--stats-muted);
-}
-
 .batch-bar {
   display: flex;
   align-items: center;
@@ -1189,13 +1155,6 @@ async function resetAllSessions() {
   margin-bottom: 16px;
 }
 
-.batch-bar__group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .batch-bar__label {
   font-size: 13px;
   font-weight: 600;
@@ -1206,12 +1165,6 @@ async function resetAllSessions() {
 .batch-bar__select {
   min-width: 210px;
   max-width: 280px;
-}
-
-.batch-bar__divider {
-  width: 1px;
-  height: 26px;
-  background: var(--stats-border-strong);
 }
 
 .session-list {
@@ -1481,35 +1434,5 @@ async function resetAllSessions() {
 
 .session-badge--muted {
   opacity: 0.85;
-}
-
-.quota-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 18px;
-}
-
-.quota-card {
-  padding: 20px;
-  border-radius: 16px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-}
-
-.quota-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.quota-card__subswitch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--stats-border);
 }
 </style>

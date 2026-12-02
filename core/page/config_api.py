@@ -115,9 +115,8 @@ class PageConfigMixin:
         db_helper = db_getter() if callable(db_getter) else None
         if db_helper is not None:
             with suppress(Exception):
-                from sqlmodel import col, func, select
-
                 from astrbot.core.db.po import ConversationV3, UmoAlias, UmoSender
+                from sqlmodel import col, func, select
 
                 sources = (
                     select(

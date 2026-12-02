@@ -617,13 +617,12 @@ class UsageManager:
                 session_touched = False
 
                 for key in list(group_day.keys()):
-                    if key == umo or key == group_scope:
+                    if key in (umo, group_scope):
                         del group_day[key]
                         session_touched = True
                 for key in list(usage_day.keys()):
                     if (
-                        key == umo
-                        or key == group_scope
+                        key in (umo, group_scope)
                         or self._group_scope(key) == group_scope
                     ):
                         del usage_day[key]

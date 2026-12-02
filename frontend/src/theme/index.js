@@ -34,7 +34,6 @@ import {
   mdiRefresh,
   mdiRestore,
   mdiSend,
-  mdiServerNetwork,
   mdiShieldCheckOutline,
   mdiStar,
   mdiStarOutline,
@@ -132,7 +131,7 @@ const PurpleThemeDark = {
   },
 };
 
-export const aliases = {
+const aliases = {
   ...baseAliases,
   refresh: mdiRefresh,
   download: mdiDownload,
@@ -176,7 +175,6 @@ export const aliases = {
   fallback: mdiCallSplit,
   star: mdiStar,
   starOutline: mdiStarOutline,
-  server: mdiServerNetwork,
 };
 
 export const vuetify = createVuetify({

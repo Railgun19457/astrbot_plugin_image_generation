@@ -51,7 +51,6 @@
         "clearResult": "Dismiss result"
       },
       "tasks": {
-        "eyebrow": "Queue",
         "title": "Task queue",
         "empty": "No tasks yet",
         "keywordPlaceholder": "Task ID / prompt / preset / persona / model / UMO",
@@ -161,15 +160,10 @@
           "resetAllConfirm": "Clear all {count} per-session model overrides so every session follows the global default?",
           "resetAllSuccess": "All sessions reset to global default",
           "searchPlaceholder": "Search name / platform / UMO / model",
-          "filterAll": "All",
-          "filterOverride": "Overridden",
-          "filterDefault": "Global default",
           "noMatch": "No matching sessions",
           "empty": "No known sessions yet. Click Add session binding to enter a UMO manually.",
           "group": "Group",
           "private": "Private",
-          "overridden": "Custom",
-          "invalidModel": "Stale model, using global default",
           "invalidShort": "Stale",
           "followGlobal": "Follow global default",
           "followGlobalWithName": "Follow global default ({model})",
@@ -193,9 +187,6 @@
           "modelsUnit": "model(s)",
           "keysUnit": "key(s)",
           "pickTemplate": "Choose provider type",
-          "editTitle": "Edit provider · {type}",
-          "createTitle": "Add provider · {type}",
-          "basicSection": "Connection & Models",
           "extraSection": "Adapter-Specific Settings",
           "showKeys": "Show keys",
           "hideKeys": "Hide keys",
@@ -208,11 +199,9 @@
         "templates": {
           "matchTitle": "Prompt body matching",
           "matchHint": "By default, preset/persona names are only matched at the start of the prompt. Enable options to also match inside the prompt body.",
-          "presetsTitle": "Preset templates",
           "presetsHint": "Reusable style presets with prompts, optional aspect ratio/resolution, and reference image.",
           "addPreset": "Add preset",
           "noPresets": "No preset templates yet",
-          "personasTitle": "Persona templates",
           "personasHint": "Fixed character descriptions and reference images for selfies, avatars, and recurring characters.",
           "addPersona": "Add persona",
           "noPersonas": "No persona templates yet"
@@ -241,7 +230,6 @@
         "avgDuration": "Avg duration {duration}"
       },
       "gallery": {
-        "eyebrow": "Gallery",
         "title": "Generated gallery",
         "empty": "No generated images yet",
         "unavailable": "File cleaned up",

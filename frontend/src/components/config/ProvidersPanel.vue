@@ -1209,12 +1209,6 @@ function saveEditor() {
 </script>
 
 <style scoped>
-.cfg-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
 .provider-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
@@ -1469,35 +1463,6 @@ function saveEditor() {
 .selected-model-tag__remove:hover {
   background: var(--stats-error-soft);
   color: rgb(var(--v-theme-error));
-}
-
-.hint-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: rgba(var(--v-theme-on-surface), 0.035);
-  border: 1px dashed var(--stats-border-strong);
-  color: var(--stats-muted);
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-
-.count-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 26px;
-  height: 24px;
-  padding: 0 9px;
-  margin-left: 8px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 650;
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-  vertical-align: middle;
 }
 
 /* Remote Model Picker */

@@ -51,7 +51,6 @@
         "clearResult": "关闭结果"
       },
       "tasks": {
-        "eyebrow": "Queue",
         "title": "任务队列",
         "empty": "暂无任务",
         "keywordPlaceholder": "任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO",
@@ -161,15 +160,10 @@
           "resetAllConfirm": "确定清除全部 {count} 个会话的独立模型绑定，让它们统一跟随全局默认模型吗？",
           "resetAllSuccess": "全部会话已恢复跟随全局默认",
           "searchPlaceholder": "搜索群名 / 昵称 / 平台 / UMO / 模型",
-          "filterAll": "全部",
-          "filterOverride": "已独立配置",
-          "filterDefault": "跟随全局",
           "noMatch": "没有匹配的会话",
           "empty": "暂无已知会话记录，可点击右上角“添加会话绑定”手动填写 UMO。",
           "group": "群聊",
           "private": "私聊",
-          "overridden": "独立配置",
-          "invalidModel": "原模型已失效，已回退全局",
           "invalidShort": "已失效",
           "followGlobal": "跟随全局默认",
           "followGlobalWithName": "跟随全局默认 ({model})",
@@ -193,9 +187,6 @@
           "modelsUnit": "个模型",
           "keysUnit": "个密钥",
           "pickTemplate": "选择供应商类型",
-          "editTitle": "编辑供应商 · {type}",
-          "createTitle": "添加供应商 · {type}",
-          "basicSection": "基础连接与模型",
           "extraSection": "适配器专属参数",
           "showKeys": "显示明文",
           "hideKeys": "隐藏密钥",
@@ -208,11 +199,9 @@
         "templates": {
           "matchTitle": "提示词正文匹配",
           "matchHint": "默认仅在提示词开头连续匹配预设/人设名称；勾选后会额外扫描正文中的名称。",
-          "presetsTitle": "预设模板",
           "presetsHint": "可复用的风格/画风预设，支持预设提示词、默认比例/分辨率和参考图。",
           "addPreset": "新增预设",
           "noPresets": "暂无预设模板",
-          "personasTitle": "人设模板",
           "personasHint": "配置固定人物外观描述与角色参考图，方便自拍、头像或角色出镜场景直接调用。",
           "addPersona": "新增人设",
           "noPersonas": "暂无人设模板"
@@ -241,7 +230,6 @@
         "avgDuration": "平均耗时 {duration}"
       },
       "gallery": {
-        "eyebrow": "Gallery",
         "title": "生成图库",
         "empty": "暂无生成图片",
         "unavailable": "文件已清理",

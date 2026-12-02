@@ -342,10 +342,6 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 + ", ".join(tool.name for tool in tools_to_add)
             )
 
-    def _register_llm_tools(self) -> None:
-        """Backward-compatible alias for synchronizing enabled LLM tools."""
-        self._sync_llm_tools()
-
     def _combined_provider_capabilities(self) -> ImageCapability:
         """Return the union of capabilities across all configured providers."""
         combined = ImageCapability.NONE
@@ -474,20 +470,6 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         """Remove a session's model override so it follows the global default."""
         return self.session_model_store.delete(unified_msg_origin)
 
-    def current_adapter_requires_api_key(
-        self,
-        unified_msg_origin: str | None = None,
-        *,
-        explicit_model: str | None = None,
-    ) -> bool:
-        """Return whether the resolved adapter requires an API key."""
-        generator, _ = self.get_generator_for_session(
-            unified_msg_origin,
-            explicit_model=explicit_model,
-        )
-        adapter = generator.adapter if generator else None
-        return bool(getattr(adapter, "requires_api_key", True))
-
     def has_required_api_key(
         self,
         unified_msg_origin: str | None = None,
@@ -495,15 +477,14 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         explicit_model: str | None = None,
     ) -> bool:
         """Return whether the resolved adapter has all required credentials."""
-        _, adapter_config = self.resolve_session_model(
+        generator, _ = self.get_generator_for_session(
             unified_msg_origin,
             explicit_model=explicit_model,
         )
-        if not self.current_adapter_requires_api_key(
-            unified_msg_origin,
-            explicit_model=explicit_model,
-        ):
+        adapter = generator.adapter if generator else None
+        if not bool(getattr(adapter, "requires_api_key", True)):
             return True
+        adapter_config = generator.adapter_config if generator else None
         return bool(adapter_config and adapter_config.api_keys)
 
     def reload_runtime_settings(self) -> None:

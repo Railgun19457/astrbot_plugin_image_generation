@@ -33,19 +33,15 @@ from ..config.templates import (
     extract_templates_from_prompt,
     find_named_entry,
     format_template_summary,
+    normalize_name_items,
     resolve_named_templates,
-)
-from ..config.templates import (
-    normalize_name_items as _normalize_name_items,
 )
 from ..generation.options import is_explicit_size, split_gif_prompt_option
 from ..generation.reference_collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
     extract_latest_user_context_images,
-)
-from ..generation.reference_collector import (
-    normalize_string_items as _normalize_string_items,
+    normalize_string_items,
 )
 from ..shared.logging import (
     log_prefix,
@@ -80,16 +76,6 @@ def extract_event(context: ContextWrapper[AstrAgentContext] | dict[str, Any]) ->
     if isinstance(context, dict):
         return context.get("event")
     return None
-
-
-def normalize_string_items(raw: Any) -> list[str]:
-    """Normalize one or many string-like values from tool arguments."""
-    return _normalize_string_items(raw)
-
-
-def normalize_name_items(raw: Any) -> list[str]:
-    """Normalize one or many preset/persona names from tool arguments."""
-    return _normalize_name_items(raw)
 
 
 async def _start_generation_task(

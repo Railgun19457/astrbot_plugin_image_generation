@@ -549,18 +549,17 @@
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiGet, uploadFile } from "../../api";
 import { t } from "../../i18n";
+import { ASPECT_RATIOS, RESOLUTIONS } from "../../utils";
 import ConfigField from "./ConfigField.vue";
 
 const ASPECT_RATIO_OPTIONS = [
   { value: "", title: "不覆盖" },
-  ...["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"].map(
-    (v) => ({ value: v, title: v }),
-  ),
+  ...ASPECT_RATIOS.filter((v) => v !== "不指定").map((v) => ({ value: v, title: v })),
 ];
 
 const RESOLUTION_OPTIONS = [
   { value: "", title: "不覆盖" },
-  ...["1K", "1.5K", "2K", "4K"].map((v) => ({ value: v, title: v })),
+  ...RESOLUTIONS.filter((v) => v !== "不指定").map((v) => ({ value: v, title: v })),
 ];
 
 const PAGE_SIZE_OPTIONS = [
@@ -995,12 +994,6 @@ function removeItem(kind, index) {
 </script>
 
 <style scoped>
-.cfg-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
 .match-pills {
   display: flex;
   align-items: center;
@@ -1060,28 +1053,6 @@ function removeItem(kind, index) {
   width: 132px;
 }
 
-.select-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
-  margin-bottom: 12px;
-}
-
-.select-bar__left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.select-bar__text {
-  font-size: 13.5px;
-  color: var(--stats-muted);
-}
-
 .batch-bar {
   display: flex;
   align-items: center;
@@ -1094,13 +1065,6 @@ function removeItem(kind, index) {
   margin-bottom: 16px;
 }
 
-.batch-bar__group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .batch-bar__label {
   font-size: 13px;
   font-weight: 600;
@@ -1109,12 +1073,6 @@ function removeItem(kind, index) {
 
 .batch-bar__select {
   width: 164px;
-}
-
-.batch-bar__divider {
-  width: 1px;
-  height: 26px;
-  background: var(--stats-border-strong);
 }
 
 .tpl-grid {

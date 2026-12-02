@@ -135,16 +135,6 @@ class ImageGenerator:
             )
             return GenerationResult(images=None, error=str(exc))
 
-    async def update_adapter(self, adapter_config: AdapterConfig) -> None:
-        """Update adapter configuration and recreate the adapter.
-
-        The previous adapter is closed to release resources.
-        """
-        if self.adapter:
-            await self.adapter.close()
-        self.adapter_config = adapter_config
-        self.adapter = create_adapter(adapter_config)
-
     async def close(self) -> None:
         """Close the active adapter."""
         if self.adapter:

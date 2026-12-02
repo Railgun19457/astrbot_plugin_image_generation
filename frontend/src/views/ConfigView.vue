@@ -308,10 +308,6 @@ const draftAvailableModels = computed(() => {
   return ordered;
 });
 
-const sessionOverrideCount = computed(
-  () => knownSessions.value.filter((item) => item.is_override).length,
-);
-
 const templateCount = computed(
   () =>
     (draft.value.prompt_templates?.preset_templates?.length || 0) +

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -76,10 +77,8 @@ class SessionModelStore:
         except Exception as exc:
             logger.error(f"{LOG} 保存会话模型配置失败: {exc}", exc_info=True)
             if temp_file.exists():
-                try:
+                with suppress(OSError):
                     temp_file.unlink()
-                except OSError:
-                    pass
             raise
 
     def get(self, unified_msg_origin: str | None) -> str:

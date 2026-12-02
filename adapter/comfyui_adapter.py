@@ -565,7 +565,7 @@ class ComfyUIAdapter(BaseImageAdapter):
                 f"（{self.WORKFLOW_ERROR_PREFIX}），请配置 image_node_id"
             )
 
-        for node_id, image in zip(node_ids, request.images):
+        for node_id, image in zip(node_ids, request.images, strict=False):
             node = workflow.get(node_id)
             if not node:
                 return f"工作流节点 {node_id} 不存在（{self.WORKFLOW_ERROR_PREFIX}）"

@@ -910,23 +910,9 @@
 
 <script setup>
 import { computed } from "vue";
+import { ASPECT_RATIOS as ASPECT_RATIO_OPTIONS, RESOLUTIONS as RESOLUTION_OPTIONS } from "../../utils";
 import ConfigField from "./ConfigField.vue";
 
-const ASPECT_RATIO_OPTIONS = [
-  "不指定",
-  "1:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-];
-
-const RESOLUTION_OPTIONS = ["不指定", "1K", "1.5K", "2K", "4K"];
 const RESULT_INFO_OPTIONS = ["耗时", "模型", "生成数量", "用量", "任务ID"];
 const LLM_TOOL_OPTIONS = ["生图工具", "预设查询工具", "生图任务工具", "预设编辑工具"];
 const START_PLACEHOLDERS = [
@@ -1037,12 +1023,6 @@ function insertPlaceholder(placeholder) {
 </script>
 
 <style scoped>
-.cfg-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
 .cfg-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
