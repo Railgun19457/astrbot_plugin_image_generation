@@ -20,57 +20,73 @@
       </div>
 
       <div class="form-stack">
-        <v-textarea
-          v-model="form.prompt"
-          :label="t('form.prompt', '提示词')"
-          :placeholder="t('form.promptPlaceholder', '描述你想生成的画面，也可以只选择预设或人设。')"
-          rows="6"
-          auto-grow
-          variant="outlined"
-          hide-details
-        />
+        <ConfigField :label="t('form.prompt', '提示词')">
+          <v-textarea
+            v-model="form.prompt"
+            :placeholder="t('form.promptPlaceholder', '描述你想生成的画面，也可以只选择预设或人设。')"
+            rows="6"
+            auto-grow
+            variant="outlined"
+            hide-details
+          />
+        </ConfigField>
 
         <div class="params-grid">
-          <v-select
-            v-model="form.model"
-            :items="modelOptions"
+          <ConfigField
             :label="t('form.model', '模型')"
-            :hint="modelHint"
-            :persistent-hint="Boolean(modelHint)"
-            :hide-details="!modelHint"
-            variant="outlined"
-            density="comfortable"
-            prepend-inner-icon="$image"
+            :description="modelHint"
             class="params-grid__model"
-          />
-          <v-text-field
-            v-model.number="form.imageCount"
-            type="number"
-            :min="1"
-            :max="maxImageCount"
-            :label="t('form.imageCount', '生成数量')"
-            variant="outlined"
-            density="comfortable"
-            hide-details
-          />
-          <v-select
-            v-model="form.aspectRatio"
-            :items="aspectRatioOptions"
-            :disabled="!supportsAspectRatio"
+          >
+            <v-select
+              v-model="form.model"
+              :items="modelOptions"
+              placeholder="选择生图模型"
+              variant="outlined"
+              density="comfortable"
+              prepend-inner-icon="$image"
+              hide-details
+            />
+          </ConfigField>
+
+          <ConfigField :label="t('form.imageCount', '生成数量')">
+            <v-text-field
+              v-model.number="form.imageCount"
+              type="number"
+              :min="1"
+              :max="maxImageCount"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+          </ConfigField>
+
+          <ConfigField
             :label="t('form.aspectRatio', '宽高比')"
-            variant="outlined"
-            density="comfortable"
-            hide-details
-          />
-          <v-select
-            v-model="form.resolution"
-            :items="resolutionOptions"
-            :disabled="!supportsResolution"
+            :disabled="!supportsAspectRatio"
+          >
+            <v-select
+              v-model="form.aspectRatio"
+              :items="aspectRatioOptions"
+              :disabled="!supportsAspectRatio"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+          </ConfigField>
+
+          <ConfigField
             :label="t('form.resolution', '分辨率')"
-            variant="outlined"
-            density="comfortable"
-            hide-details
-          />
+            :disabled="!supportsResolution"
+          >
+            <v-select
+              v-model="form.resolution"
+              :items="resolutionOptions"
+              :disabled="!supportsResolution"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+          </ConfigField>
         </div>
 
         <div class="tags-grid">
@@ -328,6 +344,7 @@ import {
   watch,
 } from "vue";
 import { apiGet, apiPost, downloadFile, uploadFile } from "../api";
+import ConfigField from "../components/config/ConfigField.vue";
 import { t } from "../i18n";
 import {
   ASPECT_RATIOS,

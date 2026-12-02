@@ -201,22 +201,73 @@ class ConfigProviderParserMixin:
             return value.strip()
         return value
 
+    def _match_adapter_config(
+        self,
+        provider_configs: list[AdapterConfig],
+        model_setting: str,
+        *,
+        require_listed_model: bool = False,
+        model_order: list[str] | None = None,
+    ) -> AdapterConfig | None:
+        """Resolve one explicit `provider/model` setting against provider configs."""
+        if "/" not in model_setting:
+            return None
+        target_provider_name, target_model = model_setting.split("/", 1)
+        target_provider_name = target_provider_name.strip()
+        target_model = target_model.strip()
+        if not target_model:
+            return None
+        for cfg in provider_configs:
+            if cfg.name != target_provider_name:
+                continue
+            if (
+                require_listed_model
+                and cfg.available_models
+                and target_model not in cfg.available_models
+            ):
+                continue
+            return replace(
+                cfg,
+                model=target_model,
+                available_models=self._build_model_choices(
+                    provider_configs,
+                    model_order=model_order,
+                ),
+            )
+        return None
+
     def _select_adapter_config(
-        self, provider_configs: list[AdapterConfig], model_setting: str
+        self,
+        provider_configs: list[AdapterConfig],
+        model_setting: str,
+        *,
+        model_order: list[str] | None = None,
     ) -> AdapterConfig | None:
         """Select active provider config and attach full model choices."""
-        matched_config: AdapterConfig | None = None
-        current_model = ""
+        if matched := self._match_adapter_config(
+            provider_configs,
+            model_setting,
+            model_order=model_order,
+        ):
+            return matched
 
-        if "/" in model_setting:
-            target_provider_name, target_model = model_setting.split("/", 1)
-            for cfg in provider_configs:
-                if cfg.name == target_provider_name:
-                    matched_config = cfg
-                    current_model = target_model
-                    break
+        ordered_choices = self._build_model_choices(
+            provider_configs,
+            model_order=model_order,
+        )
+        if ordered_choices:
+            first_choice = ordered_choices[0]
+            if matched := self._match_adapter_config(
+                provider_configs,
+                first_choice,
+                model_order=model_order,
+            ):
+                logger.info(
+                    f"{LOG} 未匹配到当前模型配置，默认使用: {safe_log_text(first_choice)}"
+                )
+                return matched
 
-        if not matched_config and provider_configs:
+        if provider_configs:
             matched_config = provider_configs[0]
             current_model = (
                 matched_config.available_models[0]
@@ -226,23 +277,45 @@ class ConfigProviderParserMixin:
             logger.info(
                 f"{LOG} 未匹配到当前模型配置，默认使用: {safe_log_text(matched_config.name)}/{safe_log_text(current_model)}"
             )
+            return replace(
+                matched_config,
+                model=current_model,
+                available_models=ordered_choices,
+            )
 
-        if not matched_config:
-            logger.error(f"{LOG} 未找到任何有效的生图模型配置")
-            return None
+        logger.error(f"{LOG} 未找到任何有效的生图模型配置")
+        return None
 
-        return replace(
-            matched_config,
-            model=current_model,
-            available_models=self._build_model_choices(provider_configs),
-        )
-
-    def _build_model_choices(self, provider_configs: list[AdapterConfig]) -> list[str]:
-        """Build display model choices in provider/model format."""
-        choices: list[str] = []
+    def _build_model_choices(
+        self,
+        provider_configs: list[AdapterConfig],
+        *,
+        model_order: list[str] | None = None,
+    ) -> list[str]:
+        """Build display model choices in provider/model format respecting `model_order`."""
+        natural: list[str] = []
+        seen: set[str] = set()
         for cfg in provider_configs:
-            choices.extend(f"{cfg.name}/{model}" for model in cfg.available_models)
-        return choices
+            provider_name = cfg.name.strip()
+            for model in cfg.available_models:
+                key = f"{provider_name}/{model}" if provider_name else model
+                if key not in seen:
+                    seen.add(key)
+                    natural.append(key)
+
+        if not model_order:
+            return natural
+
+        ordered: list[str] = []
+        placed: set[str] = set()
+        for key in model_order:
+            if key in seen and key not in placed:
+                placed.add(key)
+                ordered.append(key)
+        for key in natural:
+            if key not in placed:
+                ordered.append(key)
+        return ordered
 
     def _parse_capability_options(
         self, provider_item: dict[str, Any]

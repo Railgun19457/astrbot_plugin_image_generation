@@ -1,0 +1,1333 @@
+{
+  "gemini": {
+    "name": "Gemini 接口",
+    "hint": "调用 Gemini 原生 generateContent 图像接口。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": ""
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "可选。留空使用适配器默认地址；也可填写兼容接口地址。",
+        "type": "string",
+        "default": ""
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "gemini-3-pro-image-preview",
+          "gemini-2.5-flash-image",
+          "gemini-2.5-flash-image-preview"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
+  "openai_chat": {
+    "name": "OpenAI Chat 兼容接口",
+    "hint": "调用 OpenAI 兼容 Chat Completions 图像接口 /v1/chat/completions。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "填写 OpenAI Chat Completions 兼容接口地址。",
+        "type": "string",
+        "default": ""
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换。",
+        "type": "list",
+        "default": [
+          "gpt-4o-image",
+          "gemini-3-pro-image",
+          "gemini-2.5-flash-image"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "prompt_prefix": {
+        "description": "提示词前缀",
+        "hint": "发送到 Chat Completions 的文本前缀；留空则直接发送用户提示词。",
+        "type": "string",
+        "default": "Generate an image: "
+      },
+      "modalities": {
+        "description": "输出模态",
+        "hint": "发送到请求体的 modalities 字段；部分兼容接口需要 image、text，留空则不发送。",
+        "type": "list",
+        "default": [
+          "image",
+          "text"
+        ]
+      },
+      "extra_body_json": {
+        "description": "额外请求体 JSON",
+        "hint": "可选。填写 JSON 对象，会合并到 Chat Completions 请求体顶层。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": ""
+      }
+    }
+  },
+  "openai": {
+    "name": "OpenAI 接口",
+    "hint": "调用 OpenAI Images API：/v1/images/generations、/v1/images/edits。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": ""
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "可选。留空使用适配器默认地址；也可填写兼容接口地址。",
+        "type": "string",
+        "default": ""
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "gpt-image-2.5-sunburst",
+          "gpt-image-2.5-flare",
+          "gpt-image-2",
+          "gpt-image-2.6-sunburst",
+          "gpt-image-2.6-flare"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "enable_streaming": {
+        "description": "使用 SSE 流式请求",
+        "hint": "文生图默认开启 SSE。部分兼容站点不支持流式时可关闭，改为普通 JSON 响应。GIF 输出始终禁用 SSE。",
+        "type": "bool",
+        "default": true
+      },
+      "output_format": {
+        "description": "GPT Image 输出格式",
+        "hint": "文生图和图生图均生效。PNG 无损，JPEG 响应更小；GIF 为动图，需模型与账号支持 GIF 预览（如 GPT Image 2.6），并自动禁用 SSE。",
+        "type": "string",
+        "options": [
+          "png",
+          "jpeg",
+          "webp",
+          "gif"
+        ],
+        "default": "png"
+      },
+      "auto_gif": {
+        "description": "自动识别 GIF",
+        "hint": "开启后，可用空格分隔的 gif 参数请求动图，例如 /生图 小猫摇尾巴 gif。大小写均可，需要模型和账号支持 GIF。",
+        "type": "bool",
+        "default": false
+      },
+      "send_gif_storyboard": {
+        "description": "发送 GIF 分镜",
+        "hint": "部分供应商会附带静态分镜。开启时随动图返回分镜，分镜不占生成张数和每日额度。",
+        "type": "bool",
+        "default": true
+      },
+      "frame_count": {
+        "description": "GIF 帧数",
+        "hint": "仅 GIF 输出生效，2～16 帧。帧数与帧尺寸共同受模型像素预算限制。",
+        "type": "int",
+        "slider": {
+          "min": 2,
+          "max": 16,
+          "step": 1
+        },
+        "default": 9
+      },
+      "frame_duration_ms": {
+        "description": "GIF 每帧时长（毫秒）",
+        "hint": "仅 GIF 输出生效，20～2000 毫秒；接口按 10 毫秒取整。默认 9 帧 × 200 毫秒约为 1.8 秒。",
+        "type": "int",
+        "slider": {
+          "min": 20,
+          "max": 2000,
+          "step": 10
+        },
+        "default": 200
+      },
+      "gif_size": {
+        "description": "GIF 帧尺寸",
+        "hint": "仅 GIF 输出生效，替代普通宽高比和分辨率设置。默认 auto，由接口选择尺寸；也可填 512x512 等正整数宽x高，两边均须为 16 的倍数。超出模型像素预算时请减小尺寸或帧数。",
+        "type": "string",
+        "default": "auto"
+      }
+    }
+  },
+  "volcengine_ark": {
+    "name": "火山方舟接口",
+    "hint": "调用火山方舟图像接口，可选择标准 API 或 Agent Plan。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "火山方舟"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "默认 https://ark.cn-beijing.volces.com；插件会按接口模式自动补全路径。",
+        "type": "string",
+        "default": "https://ark.cn-beijing.volces.com"
+      },
+      "api_mode": {
+        "description": "接口模式",
+        "hint": "api 为标准 API；agent_plan 为 Agent Plan 专属接口，需专属 API Key 和套餐支持的模型。",
+        "type": "string",
+        "options": [
+          "api",
+          "agent_plan"
+        ],
+        "default": "api"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写火山方舟 API Key；请求时会按 Bearer Token 发送。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；Agent Plan 请填写套餐支持的模型，如 doubao-seedream-5.0-pro。",
+        "type": "list",
+        "default": [
+          "doubao-seedream-5-0-pro-260628",
+          "doubao-seedream-5-0-flash-260915",
+          "doubao-seedream-5.0-pro"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；Seedream 系列通常支持文生图、图生图、宽高比和分辨率。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "watermark": {
+        "description": "添加水印",
+        "hint": "开启后在图片右下角添加“AI 生成”水印。",
+        "type": "bool",
+        "default": false
+      },
+      "output_format": {
+        "description": "输出格式",
+        "hint": "留空由接口默认使用 jpeg。",
+        "type": "string",
+        "options": [
+          "",
+          "png",
+          "jpeg"
+        ],
+        "default": ""
+      },
+      "optimize_prompt_mode": {
+        "description": "提示词优化模式",
+        "hint": "standard 质量更高；fast 更快，仅 Pro 支持，Flash 会按 standard 发送；留空不发送。",
+        "type": "string",
+        "options": [
+          "",
+          "standard",
+          "fast"
+        ],
+        "default": ""
+      }
+    }
+  },
+  "siliconflow_adapter": {
+    "name": "硅基流动接口",
+    "hint": "调用 SiliconFlow 图像接口 /v1/images/generations。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "硅基流动"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "默认使用 https://api.siliconflow.cn；也可填写包含 /v1 的地址，插件会自动规范化。",
+        "type": "string",
+        "default": "https://api.siliconflow.cn"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写 SiliconFlow API Key；请求时会按 Bearer Token 发送。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "Kwai-Kolors/Kolors",
+          "Qwen/Qwen-Image",
+          "Qwen/Qwen-Image-Edit",
+          "Qwen/Qwen-Image-Edit-2509"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "negative_prompt": {
+        "description": "反向提示词",
+        "hint": "可选；填写后随请求发送为 negative_prompt。",
+        "type": "string",
+        "default": ""
+      },
+      "num_inference_steps": {
+        "description": "推理步数",
+        "hint": "范围 1–100；填 0 表示不发送该字段。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 100,
+          "step": 1
+        },
+        "default": 20
+      },
+      "guidance_scale": {
+        "description": "提示词遵循强度",
+        "hint": "范围 0–20；留空表示不发送该字段。",
+        "type": "string",
+        "default": "7.5"
+      }
+    }
+  },
+  "gitee_ai": {
+    "name": "Gitee AI 接口",
+    "hint": "调用 Gitee AI 图像接口 /v1/images/generations、/v1/images/edits。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": ""
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "默认使用 https://ai.gitee.com；也可填写兼容接口地址。",
+        "type": "string",
+        "default": "https://ai.gitee.com"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写 Gitee AI Access Token；请求时会按 Bearer Token 发送。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。自动接口模式会按模型与参考图选择生成或编辑接口。",
+        "type": "list",
+        "default": [
+          "FLUX.1-dev",
+          "FLUX.2-klein-4B",
+          "Kolors",
+          "DreamO",
+          "LongCat-Image-Edit",
+          "Qwen-Image-Edit",
+          "FLUX.2-dev",
+          "AnimeSharp",
+          "FLUX.2-klein-9B",
+          "FLUX.1-Kontext-dev",
+          "GLM-Image",
+          "z-image-turbo",
+          "stable-diffusion-3.5-large-turbo",
+          "LongCat-Image",
+          "flux-1-schnell",
+          "Qwen-Image-2512",
+          "stable-diffusion-xl-base-1.0",
+          "Qwen-Image",
+          "HiDream-I1-Full",
+          "CogView4_6B",
+          "stable-diffusion-3-medium",
+          "Z-Image",
+          "FLUX_1-Krea-dev"
+        ]
+      },
+      "image_endpoint": {
+        "description": "图像接口模式",
+        "hint": "auto 自动选择生成或编辑接口；generations、edits 可手动固定接口。",
+        "type": "string",
+        "options": [
+          "auto",
+          "generations",
+          "edits"
+        ],
+        "default": "auto"
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
+  "agnes_ai": {
+    "name": "Agnes AI 接口",
+    "hint": "调用 Agnes AI 图像接口 /v1/images/generations。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": ""
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "可选。留空时按接口区域使用默认地址；填写后优先使用此处地址。",
+        "type": "string",
+        "default": ""
+      },
+      "api_region": {
+        "description": "接口区域",
+        "hint": "international 使用 https://apihub.agnes-ai.com；china 使用 https://api.agnes-ai.cn。API Key 按区域区分。",
+        "type": "string",
+        "options": [
+          "international",
+          "china"
+        ],
+        "default": "international"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "agnes-image-2.0-flash",
+          "agnes-image-2.1-flash",
+          "agnes-image-2.5-flash"
+        ]
+      },
+      "response_format": {
+        "description": "响应格式",
+        "hint": "base64 直接返回图片；url 返回远端链接。",
+        "type": "string",
+        "default": "base64",
+        "options": [
+          "base64",
+          "url"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按模型实际能力勾选。2.1/2.5 使用 size 档位 + ratio；2.0 将宽高比映射为像素 size。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
+  "grok": {
+    "name": "Grok (xAI) 接口",
+    "hint": "调用 xAI Images API：/v1/images/generations、/v1/images/edits。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": ""
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "可选。留空使用适配器默认地址；也可填写兼容接口地址。",
+        "type": "string",
+        "default": ""
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "grok-imagine-image",
+          "grok-imagine-image-quality"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
+  "modelscope": {
+    "name": "ModelScope 异步接口",
+    "hint": "调用 ModelScope 异步图像接口 /v1/images/generations 与任务轮询。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "ModelScope"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "默认使用 https://api-inference.modelscope.cn。可填写服务根地址或带 /v1 的地址，插件会自动拼接图像生成和任务查询路径。",
+        "type": "string",
+        "default": "https://api-inference.modelscope.cn"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写 ModelScope Access Token；一个远端任务会固定使用提交时选中的 Token。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按 API-Inference 实际可用模型维护。",
+        "type": "list",
+        "default": [
+          "Qwen/Qwen-Image"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "默认 Qwen/Qwen-Image 仅声明文生图。只有确认当前模型支持图片编辑时，才勾选图生图；宽高比和分辨率会通过配置的尺寸映射转为 size。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "单次提交或轮询 HTTP 请求的超时；填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "仅在远端任务尚未确认创建时适用；收到 task_id 后只会对同一任务轮询或下载，不会重新提交。填 0 使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "async_poll_interval": {
+        "description": "异步轮询间隔（秒）",
+        "hint": "远端任务未结束时两次状态查询之间的等待时间。",
+        "type": "int",
+        "slider": {
+          "min": 1,
+          "max": 60,
+          "step": 1
+        },
+        "default": 5
+      },
+      "async_poll_timeout": {
+        "description": "异步总等待时间（秒）",
+        "hint": "从获得 task_id 后开始计算的状态查询和结果下载总预算；超时不会重新提交任务。",
+        "type": "int",
+        "slider": {
+          "min": 1,
+          "max": 1800,
+          "step": 10
+        },
+        "default": 600
+      },
+      "negative_prompt": {
+        "description": "反向提示词",
+        "hint": "可选。发送到支持 negative_prompt 的 ModelScope 图像模型。",
+        "type": "text",
+        "default": ""
+      },
+      "default_size": {
+        "description": "默认尺寸",
+        "hint": "默认固定发送的尺寸，格式为 WxH，例如 1024x1024。清空后会按插件的宽高比和分辨率映射为 size。",
+        "type": "string",
+        "default": "1024x1024"
+      },
+      "size_map_json": {
+        "description": "尺寸映射 JSON",
+        "hint": "可选 JSON 对象。键可为“分辨率:宽高比”（如 1K:1:1）、分辨率、宽高比或 default，值必须为 WxH，例如 {\"1K:1:1\":\"1024x1024\",\"default\":\"1024x1024\"}。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": "{}"
+      }
+    }
+  },
+  "codex_responses": {
+    "name": "Codex Responses 接口",
+    "hint": "调用 Codex / OpenAI Responses 图像接口；接口路径默认为 /codex/responses，也可填写 /v1/responses。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "Codex Responses"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "填写服务根地址，例如 https://baobao-ai.com 或 https://api.example.com；不要填写查询参数。实际请求地址由该地址与下方接口路径拼接。",
+        "type": "string",
+        "default": ""
+      },
+      "endpoint": {
+        "description": "接口路径",
+        "hint": "相对接口地址拼接。默认 /codex/responses；标准 OpenAI Responses 可填 /v1/responses。",
+        "type": "string",
+        "default": "/codex/responses"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "使用 Authorization: Bearer <API Key> 发送；可配置多个用于失败重试时轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；请按接口实际支持的 Codex 模型填写。",
+        "type": "list",
+        "default": []
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "支持文生图和图生图：有参考图时会使用 Responses 多模态 input 发送图片；宽高比和分辨率不会发送到 Codex Responses 请求。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图"
+        ],
+        "default": [
+          "文生图",
+          "图生图"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数；重试时会自动轮换 API Key。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
+  "comfyui": {
+    "name": "ComfyUI 工作流",
+    "hint": "调用本机或远程 ComfyUI，通过 /prompt 提交 API 格式工作流并轮询结果。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "ComfyUI"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "ComfyUI 服务地址，默认 http://127.0.0.1:8188；远程部署时填写实际地址。",
+        "type": "string",
+        "default": "http://127.0.0.1:8188"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。本机 ComfyUI 通常不需要。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "可选。填写后以 Bearer 方式发送，适用于带鉴权的反向代理；ComfyUI 本体通常不需要。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表（仅显示）",
+        "hint": "可填任意显示文本，仅用于 /生图模型 列表、页面选择和日志展示，不会发送给 ComfyUI；实际模型由工作流中的加载节点决定，切换该列表不会改变工作流。",
+        "type": "list",
+        "default": [
+          "comfyui-workflow"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "默认仅声明文生图。需要图生图时勾选并配置图片节点；尺寸能力需要在下方映射到工作流节点。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间（秒）",
+        "hint": "总生成等待时间；超时视为任务失败并尝试取消 ComfyUI 任务。填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。工作流校验失败不会重试。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "workflow_file": {
+        "description": "工作流文件",
+        "hint": "上传 ComfyUI「导出（API）」得到的 JSON 文件。仅支持 API 格式，不是界面工作流；重新上传后下次生图自动生效。",
+        "type": "file",
+        "file_types": [
+          "json"
+        ]
+      },
+      "prompt_node_id": {
+        "description": "提示词节点 ID",
+        "hint": "可选。多个节点用逗号分隔；留空时从采样器的 positive 输入向上自动查找文本节点。",
+        "type": "string",
+        "default": ""
+      },
+      "prompt_input": {
+        "description": "提示词输入名",
+        "hint": "可选。指定提示词节点中的输入字段名，留空时自动选择 prompt 或 text。",
+        "type": "string",
+        "default": ""
+      },
+      "image_node_id": {
+        "description": "图片节点 ID",
+        "hint": "图生图时接收上传图片的 LoadImage 节点 ID；多个节点按参考图顺序用逗号分隔。留空自动查找 LoadImage。",
+        "type": "string",
+        "default": ""
+      },
+      "aspect_ratio_node_id": {
+        "description": "宽高比节点 ID",
+        "hint": "可选。留空自动查找带 aspect_ratio 文本输入的节点；枚举值会从 ComfyUI 节点定义中匹配。",
+        "type": "string",
+        "default": ""
+      },
+      "width_node_id": {
+        "description": "尺寸节点 ID",
+        "hint": "可选。留空自动查找同时带 width 和 height 数值输入的节点，例如 EmptyLatentImage。",
+        "type": "string",
+        "default": ""
+      },
+      "size_map_json": {
+        "description": "尺寸映射",
+        "hint": "可选。把分辨率/宽高比映射为 WxH，默认预置 1K 常用比例。示例：{\"1K:16:9\":\"1024x576\",\"1K:1:1\":\"1024x1024\"}。2K/4K 显存占用更高，可按需补充。匹配顺序：分辨率:宽高比 → 分辨率 → 宽高比 → default。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": "{\n  \"1K:1:1\": \"1024x1024\",\n  \"1K:4:3\": \"1024x768\",\n  \"1K:3:4\": \"768x1024\",\n  \"1K:16:9\": \"1024x576\",\n  \"1K:9:16\": \"576x1024\"\n}"
+      },
+      "poll_interval": {
+        "description": "轮询间隔（秒）",
+        "hint": "查询 /history 的间隔。通常建议 1～2 秒。",
+        "type": "int",
+        "slider": {
+          "min": 1,
+          "max": 30,
+          "step": 1
+        },
+        "default": 2
+      },
+      "cancel_on_timeout": {
+        "description": "超时后取消任务",
+        "hint": "开启后，超时会尝试取消该 ComfyUI 任务：优先调用 /api/jobs/{id}/cancel，失败时仅尝试移出排队。不会中断其他任务。",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "custom_http": {
+    "name": "自定义 HTTP 接口(Beta)",
+    "hint": "自定义 HTTP JSON 图像接口。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "自定义HTTP"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "接口基础地址。自定义 HTTP 不会自动移除 /v1 路径。",
+        "type": "string",
+        "default": ""
+      },
+      "endpoint": {
+        "description": "接口路径",
+        "hint": "可选。与接口地址拼接，例如 /v1/images/generations；如果填写完整 http(s) 地址则直接使用。",
+        "type": "string",
+        "default": "/v1/images/generations"
+      },
+      "request_method": {
+        "description": "请求方法",
+        "hint": "推荐使用 POST；仅在目标接口明确要求时选择其他方法。",
+        "type": "string",
+        "options": [
+          "GET",
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE"
+        ],
+        "default": "POST"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "可选；可在 JSON 模板中用 {api_key} 引用，多个 Key 会自动轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；可在 JSON 模板中用 {model} 引用。",
+        "type": "list",
+        "default": [
+          "custom-image-model"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按接口实际能力勾选；未勾选的能力不会在请求中使用。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      },
+      "headers_json": {
+        "description": "请求头 JSON",
+        "hint": "JSON 对象，支持占位符：{api_key}、{model}、{prompt}、{task_id} 等。Authorization 为 Bearer 空值时会自动忽略。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": "{\n  \"Authorization\": \"Bearer {api_key}\",\n  \"Content-Type\": \"application/json\"\n}"
+      },
+      "query_params_json": {
+        "description": "查询参数 JSON",
+        "hint": "JSON 对象，会作为 URL 查询参数发送；支持占位符：{api_key}、{model}、{prompt}、{task_id} 等。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": "{}"
+      },
+      "payload_json": {
+        "description": "请求体 JSON",
+        "hint": "JSON 对象，支持占位符：{prompt}、{model}、{aspect_ratio}、{resolution}、{reference_images_data_url}、{reference_images_base64}、{reference_image_0}、{task_id}。如果字段值完全等于某个数组占位符，会作为数组写入而不是字符串。",
+        "type": "string",
+        "editor_mode": true,
+        "editor_language": "json",
+        "default": "{\n  \"model\": \"{model}\",\n  \"prompt\": \"{prompt}\",\n  \"response_format\": \"b64_json\"\n}"
+      },
+      "image_result_path": {
+        "description": "图片结果路径",
+        "hint": "从 JSON 响应中提取图片数据的路径，支持点号和 * 通配，例如 data.*.b64_json、data.*.url；多个路径可用换行或逗号分隔。",
+        "type": "text",
+        "default": "data.*.b64_json"
+      },
+      "image_result_type": {
+        "description": "图片结果类型",
+        "hint": "auto 会按内容自动识别 base64、data URL 和 HTTP 图片 URL。",
+        "type": "string",
+        "options": [
+          "auto",
+          "base64",
+          "data_url",
+          "url"
+        ],
+        "default": "auto"
+      },
+      "error_result_path": {
+        "description": "错误信息路径",
+        "hint": "可选。从 JSON 响应中提取错误信息的路径；留空时会尝试 error.message 和 error。",
+        "type": "string",
+        "default": "error.message"
+      },
+      "success_status_codes": {
+        "description": "成功 HTTP 状态码",
+        "hint": "接口返回这些状态码时视为成功。",
+        "type": "list",
+        "items_type": "int",
+        "default": [
+          200
+        ]
+      }
+    }
+  }
+}

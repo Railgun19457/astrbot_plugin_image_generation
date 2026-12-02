@@ -7,7 +7,7 @@ from astrbot.api import logger
 from astrbot.api.event import MessageChain
 from astrbot.api.star import Context
 
-from ..adapters.generator import ImageGenerator
+from ..adapters.generator import ImageGenerator, ImageGeneratorPool
 from ..audit.safety import SafetyAuditor
 from ..config.manager import ConfigManager
 from ..formatting.result import (
@@ -16,7 +16,12 @@ from ..formatting.result import (
 )
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
-from ..shared.types import GenerationRequest, ImageCapability, ImageData
+from ..shared.types import (
+    GenerationRequest,
+    GenerationResult,
+    ImageCapability,
+    ImageData,
+)
 from ..tasks.ids import new_task_id
 from ..tasks.manager import TaskManager
 from ..tasks.usage import UsageManager
@@ -39,6 +44,7 @@ class GenerationExecutor:
         task_manager: TaskManager,
         usage_manager: UsageManager,
         safety_auditor: SafetyAuditor,
+        generator_pool: ImageGeneratorPool | None = None,
     ):
         """Initialize the generation executor.
 
@@ -49,6 +55,8 @@ class GenerationExecutor:
             task_manager: Generation task state manager.
             usage_manager: Usage accounting manager.
             safety_auditor: Prompt and generated image auditor.
+            generator_pool: Optional pooled generator registry used for
+                cross-channel retry and fallback model failover.
         """
         self.context = context
         self.config_manager = config_manager
@@ -56,6 +64,7 @@ class GenerationExecutor:
         self.task_manager = task_manager
         self.usage_manager = usage_manager
         self.safety_auditor = safety_auditor
+        self.generator_pool = generator_pool
         self.generator: ImageGenerator | None = None
         self.request_semaphore: asyncio.Semaphore | None = None
 
@@ -86,6 +95,9 @@ class GenerationExecutor:
         deliver_via_ai: bool = False,
         auto_send: bool = True,
         gif_requested: bool = False,
+        generator: ImageGenerator | None = None,
+        existing_result_paths: list[str] | None = None,
+        existing_result_count: int = 0,
     ) -> None:
         """Generate images and optionally send them to the user.
 
@@ -101,8 +113,15 @@ class GenerationExecutor:
             deliver_via_ai: Whether results are handed back to the AI tool flow.
             auto_send: Whether to send generated images to the user directly.
             gif_requested: Whether the original input explicitly requested GIF.
+            generator: Optional per-task generator; defaults to the executor's
+                global generator.
+            existing_result_paths: Existing output paths preserved across a
+                plugin reload for a partially completed task.
+            existing_result_count: Number of primary generated images already
+                produced before reload.
         """
-        if not self.generator or not self.generator.adapter:
+        active_generator = generator or self.generator
+        if not active_generator or not active_generator.adapter:
             if task_id:
                 self.task_manager.mark_generation_task_failed(
                     task_id, "生图生成器未初始化"
@@ -115,7 +134,7 @@ class GenerationExecutor:
         if not task_id:
             task_id = new_task_id()
 
-        capabilities = self.generator.adapter.get_capabilities()
+        capabilities = active_generator.adapter.get_capabilities()
         task_log = log_prefix("Task", task_id)
         logger.debug(
             f"{task_log} 请求尺寸: 宽高比={safe_log_text(aspect_ratio)}，"
@@ -185,6 +204,9 @@ class GenerationExecutor:
                 deliver_via_ai,
                 auto_send,
                 gif_requested=gif_requested,
+                generator=active_generator,
+                existing_result_paths=existing_result_paths,
+                existing_result_count=existing_result_count,
             )
         except Exception:
             self.settle_generation_task_quota_once(task_id)
@@ -229,12 +251,16 @@ class GenerationExecutor:
         auto_send: bool = True,
         *,
         gif_requested: bool = False,
+        generator: ImageGenerator | None = None,
+        existing_result_paths: list[str] | None = None,
+        existing_result_count: int = 0,
     ) -> None:
         """Execute generation logic and deliver results."""
         start_time = time.time()
         task_log = log_prefix("Task", task_id)
         skip_direct_delivery = deliver_via_ai or not auto_send or not unified_msg_origin
-        if not self.generator:
+        active_generator = generator or self.generator
+        if not active_generator:
             logger.warning(f"{task_log} 生成器未初始化，跳过生成请求")
             self.task_manager.mark_generation_task_failed(task_id, "生图生成器未初始化")
             return
@@ -244,22 +270,37 @@ class GenerationExecutor:
             f"分辨率={safe_log_text(resolution or UNSPECIFIED_OPTION)}"
         )
 
-        converted_images = await self.generator.convert_reference_images(images)
+        preserved_paths = list(existing_result_paths or [])
+        preserved_count = max(0, existing_result_count)
+        remaining_count = max(0, image_count - preserved_count)
 
-        (
-            generated_file_paths,
-            generated_count,
-            errors,
-        ) = await self._generate_image_requests_concurrently(
-            task_id=task_id,
-            task_log=task_log,
-            prompt=prompt,
-            images=converted_images,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            image_count=image_count,
-            gif_requested=gif_requested,
-        )
+        used_models: list[str] = []
+        if remaining_count > 0:
+            converted_images = await active_generator.convert_reference_images(images)
+            (
+                new_file_paths,
+                new_count,
+                errors,
+                used_models,
+            ) = await self._generate_image_requests_concurrently(
+                task_id=task_id,
+                task_log=task_log,
+                prompt=prompt,
+                images=converted_images,
+                aspect_ratio=aspect_ratio,
+                resolution=resolution,
+                image_count=image_count,
+                gif_requested=gif_requested,
+                generator=active_generator,
+                start_index=preserved_count + 1,
+                initial_generated_count=preserved_count,
+            )
+            generated_file_paths = [*preserved_paths, *new_file_paths]
+            generated_count = preserved_count + new_count
+        else:
+            generated_file_paths = preserved_paths
+            generated_count = preserved_count
+            errors = []
 
         duration = time.time() - start_time
 
@@ -314,6 +355,17 @@ class GenerationExecutor:
             actual_count=generated_count,
         )
 
+        model_label = ""
+        if used_models:
+            model_label = ", ".join(used_models)
+        elif active_generator.adapter_config:
+            cfg = active_generator.adapter_config
+            model_label = f"{cfg.name}/{cfg.model}" if cfg.name else cfg.model
+
+        task_record = self.task_manager.get_generation_task(task_id)
+        if task_record and model_label and model_label != task_record.model:
+            task_record.model = model_label
+
         if skip_direct_delivery:
             self.task_manager.mark_generation_task_succeeded(
                 task_id,
@@ -331,7 +383,8 @@ class GenerationExecutor:
             duration=duration,
             result_count=generated_count,
             task_id=task_id,
-            quota_record=self.task_manager.get_generation_task(task_id),
+            quota_record=task_record,
+            model=model_label,
         )
 
         sent_batches, send_errors = await self._send_generated_images(
@@ -406,15 +459,21 @@ class GenerationExecutor:
         resolution: str | None,
         image_count: int,
         gif_requested: bool = False,
-    ) -> tuple[list[str], int, list[str]]:
+        generator: ImageGenerator | None = None,
+        start_index: int = 1,
+        initial_generated_count: int = 0,
+    ) -> tuple[list[str], int, list[str], list[str]]:
         """Generate all requested images concurrently under request-level limits."""
         generated_file_paths: list[str] = []
         generated_count = 0
+        total_generated_count = max(0, initial_generated_count)
         errors: list[str] = []
+        used_models: list[str] = []
         pending_tasks: dict[asyncio.Task, int] = {}
-        next_index = 1
+        next_index = max(1, start_index)
+        remaining_requests = max(0, image_count - next_index + 1)
         max_pending_requests = min(
-            image_count,
+            remaining_requests,
             max(1, self.config_manager.max_concurrent_tasks),
         )
 
@@ -432,10 +491,10 @@ class GenerationExecutor:
             self.task_manager.update_generation_task_progress(
                 task_id,
                 current_index=current_index,
-                result_count=generated_count,
+                result_count=total_generated_count,
                 message=(
                     f"子请求 {current_index}/{image_count} 已调度，"
-                    f"结果图片 {generated_count} 张"
+                    f"结果图片 {total_generated_count} 张"
                 ),
             )
             task = asyncio.create_task(
@@ -457,7 +516,8 @@ class GenerationExecutor:
                                 max_retry_attempts=max_retry_attempts,
                             )
                         ),
-                    )
+                    ),
+                    generator=generator,
                 ),
                 name=f"image_generation_request:{task_id}:{current_index}",
             )
@@ -475,8 +535,13 @@ class GenerationExecutor:
 
                 for done_task in done_tasks:
                     current_index = pending_tasks.pop(done_task)
+                    used_model = ""
                     try:
-                        result = done_task.result()
+                        outcome = done_task.result()
+                        if isinstance(outcome, tuple):
+                            result, used_model = outcome
+                        else:
+                            result = outcome
                     except Exception as exc:
                         result = None
                         error_message = (
@@ -530,7 +595,7 @@ class GenerationExecutor:
                         for img_bytes in result.images:
                             # Adapters can return more than one image per request.
                             # Never save/charge more images than were admitted.
-                            if generated_count >= image_count:
+                            if total_generated_count >= image_count:
                                 self.task_manager.update_generation_task_item_result(
                                     task_id,
                                     index=current_index,
@@ -544,6 +609,7 @@ class GenerationExecutor:
                             if file_path:
                                 generated_file_paths.append(file_path)
                                 generated_count += 1
+                                total_generated_count += 1
                                 saved_count += 1
                                 self.task_manager.record_generation_task_output(
                                     task_id, file_path
@@ -573,6 +639,8 @@ class GenerationExecutor:
                                 result_count=saved_count,
                             )
                         if saved_count:
+                            if used_model and used_model not in used_models:
+                                used_models.append(used_model)
                             for image in result.auxiliary_images:
                                 if path := self.image_processor.save_generated_image(
                                     task_id, image
@@ -585,20 +653,21 @@ class GenerationExecutor:
                     self.task_manager.update_generation_task_progress(
                         task_id,
                         current_index=min(next_index, image_count),
-                        result_count=generated_count,
+                        result_count=total_generated_count,
                         message=(
                             f"子请求 {min(next_index - 1, image_count)}/{image_count} 已完成，"
-                            f"结果图片 {generated_count} 张"
+                            f"结果图片 {total_generated_count} 张"
                         ),
                     )
 
                     if next_index <= image_count:
                         await schedule_next_request()
         except asyncio.CancelledError:
-            self.task_manager.mark_unfinished_generation_task_items_cancelled(
-                task_id,
-                reason="任务已取消",
-            )
+            if not self.task_manager.is_preserving_active_tasks_for_reload():
+                self.task_manager.mark_unfinished_generation_task_items_cancelled(
+                    task_id,
+                    reason="任务已取消",
+                )
             raise
         finally:
             for pending_task in pending_tasks:
@@ -606,22 +675,127 @@ class GenerationExecutor:
             if pending_tasks:
                 await asyncio.gather(*pending_tasks, return_exceptions=True)
 
-        return generated_file_paths, generated_count, errors
+        return generated_file_paths, generated_count, errors, used_models
 
-    async def _generate_one_image_request(
+    async def _run_generator_request(
         self,
+        active_generator: ImageGenerator,
         request: GenerationRequest,
-    ):
-        """Run one adapter generation request under the request-level semaphore."""
-        if not self.generator:
-            return None
+    ) -> GenerationResult:
+        """Execute one generation call on `active_generator` under the semaphore."""
         if self.request_semaphore is None:
-            return await self.generator.generate_preconverted(
+            return await active_generator.generate_preconverted(
                 request,
                 images=request.images,
             )
         async with self.request_semaphore:
-            return await self.generator.generate_preconverted(
+            return await active_generator.generate_preconverted(
                 request,
                 images=request.images,
             )
+
+    async def _generate_one_image_request(
+        self,
+        request: GenerationRequest,
+        *,
+        generator: ImageGenerator | None = None,
+    ) -> tuple[GenerationResult | None, str]:
+        """Run one adapter generation request with optional cross-channel/fallback retry."""
+        active_generator = generator or self.generator
+        if not active_generator:
+            return None, ""
+
+        primary_key = (
+            ImageGeneratorPool.model_key(active_generator.adapter_config)
+            if active_generator.adapter_config
+            else ""
+        )
+        primary_result = await self._run_generator_request(active_generator, request)
+        if primary_result and not primary_result.error and primary_result.images:
+            return primary_result, primary_key
+
+        if not self.generator_pool or not primary_key:
+            return primary_result, primary_key
+
+        candidates = self.config_manager.resolve_failover_candidates(primary_key)
+        if not candidates:
+            return primary_result, primary_key
+
+        task_log = log_prefix("Task", request.task_id)
+        primary_error = (
+            primary_result.error
+            if primary_result and primary_result.error
+            else "模型未返回图片"
+        )
+        attempt_errors = [f"{primary_key}: {primary_error}"]
+
+        for cand_key, reason, cand_cfg in candidates:
+            cand_gen = self.generator_pool.get_or_create(cand_cfg)
+            if not cand_gen.adapter:
+                continue
+            if (
+                getattr(cand_gen.adapter, "requires_api_key", True)
+                and not cand_cfg.api_keys
+            ):
+                logger.debug(
+                    f"{task_log} 跳过未配置 API Key 的候选模型: {safe_log_text(cand_key)}"
+                )
+                continue
+            cand_caps = cand_gen.adapter.get_capabilities()
+            if request.images and not (cand_caps & ImageCapability.IMAGE_TO_IMAGE):
+                logger.debug(
+                    f"{task_log} 跳过不支持图生图的候选模型: {safe_log_text(cand_key)}"
+                )
+                continue
+
+            reason_label = (
+                "同模型跨渠道重试" if reason == "cross_channel" else "回退模型"
+            )
+            logger.warning(
+                f"{task_log} 模型 {safe_log_text(primary_key)} 生成失败，"
+                f"尝试{reason_label} -> {safe_log_text(cand_key)}"
+            )
+            if request.task_id:
+                existing_record = self.task_manager.get_generation_task(request.task_id)
+                self.task_manager.update_generation_task_progress(
+                    request.task_id,
+                    current_index=request.batch_index,
+                    result_count=existing_record.result_count if existing_record else 0,
+                    message=f"主模型失败，正在尝试{reason_label}: {cand_key}",
+                )
+
+            cand_request = GenerationRequest(
+                prompt=request.prompt,
+                images=request.images,
+                aspect_ratio=(
+                    request.aspect_ratio
+                    if (cand_caps & ImageCapability.ASPECT_RATIO)
+                    else None
+                ),
+                resolution=(
+                    request.resolution
+                    if (cand_caps & ImageCapability.RESOLUTION)
+                    else None
+                ),
+                task_id=request.task_id,
+                batch_index=request.batch_index,
+                batch_count=request.batch_count,
+                retry_status_callback=request.retry_status_callback,
+                gif_requested=request.gif_requested,
+            )
+            cand_result = await self._run_generator_request(cand_gen, cand_request)
+            if cand_result and not cand_result.error and cand_result.images:
+                logger.info(f"{task_log} {reason_label}成功: {safe_log_text(cand_key)}")
+                return cand_result, cand_key
+
+            cand_err = (
+                cand_result.error
+                if cand_result and cand_result.error
+                else "模型未返回图片"
+            )
+            attempt_errors.append(f"{cand_key}: {cand_err}")
+
+        return (
+            GenerationResult(images=None, error="；".join(attempt_errors)),
+            primary_key,
+        )

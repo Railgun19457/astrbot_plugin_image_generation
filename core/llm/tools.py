@@ -33,19 +33,15 @@ from ..config.templates import (
     extract_templates_from_prompt,
     find_named_entry,
     format_template_summary,
+    normalize_name_items,
     resolve_named_templates,
-)
-from ..config.templates import (
-    normalize_name_items as _normalize_name_items,
 )
 from ..generation.options import is_explicit_size, split_gif_prompt_option
 from ..generation.reference_collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
     extract_latest_user_context_images,
-)
-from ..generation.reference_collector import (
-    normalize_string_items as _normalize_string_items,
+    normalize_string_items,
 )
 from ..shared.logging import (
     log_prefix,
@@ -82,16 +78,6 @@ def extract_event(context: ContextWrapper[AstrAgentContext] | dict[str, Any]) ->
     return None
 
 
-def normalize_string_items(raw: Any) -> list[str]:
-    """Normalize one or many string-like values from tool arguments."""
-    return _normalize_string_items(raw)
-
-
-def normalize_name_items(raw: Any) -> list[str]:
-    """Normalize one or many preset/persona names from tool arguments."""
-    return _normalize_name_items(raw)
-
-
 async def _start_generation_task(
     plugin: Any,
     event: Any,
@@ -113,16 +99,17 @@ async def _start_generation_task(
     image_count: int = 1,
 ) -> ToolExecResult:
     """Validate request, collect references, and schedule image generation."""
-    if not plugin.generator or not plugin.generator.adapter:
+    generator, model_key = plugin.get_generator_for_session(event.unified_msg_origin)
+    if not generator or not generator.adapter:
         return "❌ 生图生成器未初始化"
 
-    capabilities = plugin.generator.adapter.get_capabilities()
+    capabilities = generator.adapter.get_capabilities()
     if use_context_images and not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
         return "❌ 当前模型不支持图生图，无法按要求修改图片"
 
     image_count = plugin.normalize_image_count(image_count)
     is_usage_limit_admin = plugin.is_usage_limit_admin(event)
-    if not plugin.has_required_api_key():
+    if not plugin.has_required_api_key(event.unified_msg_origin):
         masked_uid = mask_sensitive(event.unified_msg_origin)
         logger.debug(f"{LOG} 工具调用失败: 未配置 API Key (用户: {masked_uid})")
         return "❌ 未配置 API Key，无法生成图片"
@@ -196,6 +183,7 @@ async def _start_generation_task(
             personas=personas,
             source_event=event,
             gif_requested=gif_requested,
+            model=model_key,
         )
     except GenerationTaskCreationError as exc:
         return f"❌ 生图任务提交失败: {exc.message} ({exc.code})"
@@ -219,6 +207,7 @@ async def _start_generation_task(
         resolution=resolution,
         image_count=image_count,
         task_id=task_id,
+        model=model_key,
     )
 
 

@@ -71,23 +71,31 @@ class ImageGenerationPublicAPI:
         sender_id: str | None = None,
         group_id: str | None = None,
         caller_type: str = "auto",
+        model: str | None = None,
     ) -> ImageGenerationSubmitResult:
         """Submit a background image generation task and return its task id."""
         plugin = self._plugin
-        if not plugin.generator or not plugin.generator.adapter:
+        scope = str(unified_msg_origin or "").strip()
+        explicit_model = str(model or "").strip() or None
+        generator, resolved_model = plugin.get_generator_for_session(
+            scope or None,
+            explicit_model=explicit_model,
+        )
+        if not generator or not generator.adapter:
             return self._submit_error(
                 PublicAPIResultCode.GENERATOR_NOT_INITIALIZED,
                 "生图生成器未初始化",
             )
 
-        if not plugin.has_required_api_key():
+        if not plugin.has_required_api_key(
+            scope or None, explicit_model=explicit_model
+        ):
             return self._submit_error(
                 PublicAPIResultCode.API_KEY_MISSING,
                 "未配置 API Key，无法生成图片",
             )
 
         request_source = str(source or DEFAULT_SOURCE).strip() or DEFAULT_SOURCE
-        scope = str(unified_msg_origin or "").strip()
         use_usage_scope = bool(scope)
         safe_is_admin = bool(is_admin) if use_usage_scope else False
         task_id = new_task_id()
@@ -183,6 +191,7 @@ class ImageGenerationPublicAPI:
                 task_id=task_id,
                 unified_msg_origin=scope,
                 request_source=request_source,
+                generator=generator,
             )
 
             preset_summary, preset_label = format_template_summary(
@@ -208,6 +217,7 @@ class ImageGenerationPublicAPI:
                 presets=matched_presets,
                 personas=matched_personas,
                 auto_send=False,
+                model=resolved_model,
             )
             logger.debug(
                 f"{log_prefix('PublicAPI', task_id)} "
@@ -385,6 +395,7 @@ class ImageGenerationPublicAPI:
         sender_id: str | None = None,
         group_id: str | None = None,
         caller_type: str = "auto",
+        model: str | None = None,
         timeout_seconds: float | None = None,
         poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
@@ -404,6 +415,7 @@ class ImageGenerationPublicAPI:
             sender_id=sender_id,
             group_id=group_id,
             caller_type=caller_type,
+            model=model,
         )
         if not submit_result.ok or not submit_result.task_id:
             return ImageGenerationResult(
@@ -583,11 +595,13 @@ class ImageGenerationPublicAPI:
         task_id: str,
         unified_msg_origin: str | None = None,
         request_source: str = DEFAULT_SOURCE,
+        generator: Any = None,
     ) -> list[ImageData]:
         plugin = self._plugin
-        if not plugin.generator or not plugin.generator.adapter:
+        active_generator = generator or plugin.generator
+        if not active_generator or not active_generator.adapter:
             return []
-        capabilities = plugin.generator.adapter.get_capabilities()
+        capabilities = active_generator.adapter.get_capabilities()
         has_references = bool(
             template_images or reference_image_sources or reference_image_data
         )

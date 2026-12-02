@@ -135,6 +135,10 @@ class GenerationTaskRecord:
     is_usage_limit_admin: bool = False
     quota_released: bool = False
     quota_settled: bool = False
+    auto_send: bool = True
+    gif_requested: bool = False
+    reference_image_paths: list[str] = field(default_factory=list)
+    wakeup_meta: dict[str, Any] = field(default_factory=dict)
     task: asyncio.Task | None = field(default=None, repr=False, compare=False)
 
     @property

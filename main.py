@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.core.star.star_tools import StarTools
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 
-from .core.adapters.generator import ImageGenerator
+from .core.adapters.generator import ImageGenerator, ImageGeneratorPool, create_adapter
 from .core.api.public import ImageGenerationPublicAPI
 from .core.audit.safety import SafetyAuditor
 from .core.commands import CommandHandlerMixin
@@ -26,17 +27,24 @@ from .core.config.manager import (
     LLM_TOOL_TASK_MANAGEMENT,
     ConfigManager,
 )
+from .core.config.session_models import SessionModelStore
 from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
 from .core.generation.executor import GenerationExecutor
-from .core.generation.image_processor import ImageProcessor
+from .core.generation.image_processor import (
+    GENERATED_IMAGE_EXTENSIONS,
+    ImageProcessor,
+)
 from .core.generation.options import (
     is_explicit_size,
     parse_generation_options,
     split_gif_prompt_option,
 )
 from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
-from .core.generation.reference_collector import collect_command_reference_images
+from .core.generation.reference_collector import (
+    collect_command_reference_images,
+    ensure_image_data,
+)
 from .core.llm.result_handler import LLMResultHandler
 from .core.llm.tools import (
     ImageGenerationTool,
@@ -52,7 +60,7 @@ from .core.shared.logging import (
     safe_log_error_body,
     safe_log_text,
 )
-from .core.shared.types import ImageCapability, ImageData
+from .core.shared.types import AdapterConfig, ImageCapability, ImageData
 from .core.tasks.ids import new_task_id
 from .core.tasks.manager import TaskManager
 from .core.tasks.models import (
@@ -77,11 +85,19 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         self.image_temp_dir = self.astrbot_temp_dir / "astrbot_plugin_image_generation"
         self.image_temp_dir.mkdir(parents=True, exist_ok=True)
         self.persisted_image_dir = self.data_dir / "generated_images"
+        self.pending_task_refs_dir = self.data_dir / "pending_task_refs"
         self.page_upload_dir = self.image_temp_dir / "page_uploads"
         self.page_upload_dir.mkdir(parents=True, exist_ok=True)
 
-        # Initialize configuration management.
-        self.config_manager = ConfigManager(config)
+        # Initialize configuration management and per-session model bindings.
+        self.config_manager = ConfigManager(
+            config,
+            settings_file=self.data_dir / "settings.json",
+        )
+        self.session_model_store = SessionModelStore(
+            self.data_dir / "session_models.json"
+        )
+        self.generator_pool = ImageGeneratorPool()
 
         # Initialize usage accounting.
         self.usage_manager = UsageManager(
@@ -131,6 +147,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             task_manager=self.task_manager,
             usage_manager=self.usage_manager,
             safety_auditor=self.safety_auditor,
+            generator_pool=self.generator_pool,
         )
 
         # Initialize the public API exposed to other plugins.
@@ -148,7 +165,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
     async def initialize(self):
         """Run when the plugin is loaded."""
         if self.config_manager.adapter_config:
-            self.generator = ImageGenerator(self.config_manager.adapter_config)
+            self.generator = self.generator_pool.get_or_create(
+                self.config_manager.adapter_config
+            )
             self.generation_executor.update_generator(self.generator)
             self.generation_executor.refresh_request_semaphore()
             logger.info(
@@ -162,7 +181,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         else:
             logger.error(f"{LOG} 适配器配置加载失败，插件未初始化")
 
-        self.task_manager.load_generation_history(self.usage_manager)
+        resumable_records = self.task_manager.load_generation_history(
+            self.usage_manager,
+            resume_tasks_on_reload=self.config_manager.resume_tasks_on_reload,
+            resume_max_age_minutes=self.config_manager.resume_task_max_age_minutes,
+        )
         self.task_manager.create_task(
             self.generation_executor.retry_quota_settlements(),
             name="image_generation_quota_retry",
@@ -173,9 +196,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         self.task_manager.start_generation_workers(
             self.config_manager.max_running_generation_tasks
         )
+        self._resume_persisted_tasks(resumable_records)
+        self._cleanup_orphan_reference_dirs()
 
         # Register LLM tools.
-        self._register_llm_tools()
+        self._sync_llm_tools()
 
         logger.info(
             f"{LOG} 插件加载完成，模型: {safe_log_text(self.config_manager.adapter_config.model if self.config_manager.adapter_config else '未知')}"
@@ -185,9 +210,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         """Run when the plugin is unloaded."""
         try:
             self.recent_context_image_cache.clear()
-            await self.task_manager.cancel_all()
-            if self.generator:
-                await self.generator.close()
+            await self.task_manager.cancel_all(
+                preserve_active_tasks=self.config_manager.resume_tasks_on_reload
+            )
+            await self.generator_pool.close_all()
+            self.generator = None
             logger.info(f"{LOG} 插件已卸载")
         except Exception as exc:
             logger.error(f"{LOG} 卸载清理出错: {exc}", exc_info=True)
@@ -276,37 +303,66 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             event, tool, tool_args, tool_result
         )
 
-    def _register_llm_tools(self) -> None:
-        """Register enabled LLM tools."""
-        tools = []
-        if self.config_manager.is_llm_tool_enabled(LLM_TOOL_IMAGE_GENERATION):
-            if self.generator:
-                image_tool = ImageGenerationTool(plugin=self)
-                self._adjust_tool_parameters(image_tool)
-                tools.append(image_tool)
-            else:
+    def _sync_llm_tools(self) -> None:
+        """Synchronize enabled LLM tools with current configuration at runtime."""
+        tool_specs: list[tuple[str, str, Any]] = [
+            (LLM_TOOL_IMAGE_GENERATION, "generate_image", ImageGenerationTool),
+            (LLM_TOOL_PRESET_QUERY, "query_image_presets", PresetQueryTool),
+            (LLM_TOOL_TASK_MANAGEMENT, "manage_image_tasks", ImageTaskTool),
+            (LLM_TOOL_PRESET_EDIT, "edit_image_presets", PresetEditTool),
+        ]
+        llm_tool_manager = None
+        if hasattr(self.context, "get_llm_tool_manager"):
+            llm_tool_manager = self.context.get_llm_tool_manager()
+
+        tools_to_add = []
+        for config_key, tool_name, tool_cls in tool_specs:
+            enabled = self.config_manager.is_llm_tool_enabled(config_key)
+            if (
+                config_key == LLM_TOOL_IMAGE_GENERATION
+                and enabled
+                and not self.generator
+            ):
                 logger.warning(f"{LOG} 生图工具已启用，但生成器未初始化")
+                enabled = False
+            if enabled:
+                tool = tool_cls(plugin=self)
+                if isinstance(tool, ImageGenerationTool):
+                    self._adjust_tool_parameters(tool)
+                tools_to_add.append(tool)
+            elif llm_tool_manager is not None and hasattr(
+                llm_tool_manager, "remove_func"
+            ):
+                llm_tool_manager.remove_func(tool_name)
 
-        if self.config_manager.is_llm_tool_enabled(LLM_TOOL_PRESET_QUERY):
-            tools.append(PresetQueryTool(plugin=self))
-
-        if self.config_manager.is_llm_tool_enabled(LLM_TOOL_TASK_MANAGEMENT):
-            tools.append(ImageTaskTool(plugin=self))
-
-        if self.config_manager.is_llm_tool_enabled(LLM_TOOL_PRESET_EDIT):
-            tools.append(PresetEditTool(plugin=self))
-
-        if tools:
-            self.context.add_llm_tools(*tools)
+        if tools_to_add:
+            self.context.add_llm_tools(*tools_to_add)
             logger.info(
-                f"{LOG} 已注册 LLM 工具: " + ", ".join(tool.name for tool in tools)
+                f"{LOG} 已注册 LLM 工具: "
+                + ", ".join(tool.name for tool in tools_to_add)
             )
 
+    def _combined_provider_capabilities(self) -> ImageCapability:
+        """Return the union of capabilities across all configured providers."""
+        combined = ImageCapability.NONE
+        for provider_cfg in self.config_manager.all_provider_configs:
+            try:
+                combined |= create_adapter(provider_cfg).get_capabilities()
+            except ValueError:
+                continue
+        if (
+            combined == ImageCapability.NONE
+            and self.generator
+            and self.generator.adapter
+        ):
+            combined = self.generator.adapter.get_capabilities()
+        return combined
+
     def _adjust_tool_parameters(self, tool: ImageGenerationTool) -> None:
-        """Adjust LLM tool parameters based on adapter capabilities."""
-        if not self.generator or not self.generator.adapter:
+        """Adjust LLM tool parameters based on all configured provider capabilities."""
+        capabilities = self._combined_provider_capabilities()
+        if capabilities == ImageCapability.NONE:
             return
-        capabilities = self.generator.adapter.get_capabilities()
         adjust_tool_parameters(tool, capabilities)
         props = tool.parameters.get("properties", {})
         if not self.config_manager.personas:
@@ -328,19 +384,108 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         """Create a background task and register it with the task manager."""
         return self.task_manager.create_task(coro, name=name)
 
-    def current_adapter_requires_api_key(self) -> bool:
-        """Return whether the active adapter requires an API key."""
-        adapter = self.generator.adapter if self.generator else None
-        return bool(getattr(adapter, "requires_api_key", True))
+    def resolve_session_model(
+        self,
+        unified_msg_origin: str | None = None,
+        *,
+        explicit_model: str | None = None,
+    ) -> tuple[str, AdapterConfig | None]:
+        """Resolve the effective `provider/model` and adapter config for a session.
 
-    def has_required_api_key(self) -> bool:
-        """Return whether the active adapter has all required credentials."""
-        if not self.current_adapter_requires_api_key():
-            return True
-        return bool(
-            self.config_manager.adapter_config
-            and self.config_manager.adapter_config.api_keys
+        Resolution priority: explicit model > per-session override > global default.
+
+        Args:
+            unified_msg_origin: Optional session UMO.
+            explicit_model: Optional explicit `provider/model` override.
+
+        Returns:
+            A `(model_key, adapter_config)` tuple.
+        """
+        explicit = str(explicit_model or "").strip()
+        if explicit:
+            cfg = self.config_manager.resolve_adapter_config(
+                explicit,
+                fallback_to_default=False,
+                require_listed_model=False,
+            )
+            if cfg is not None:
+                return ImageGeneratorPool.model_key(cfg), cfg
+
+        session_override = self.session_model_store.get(unified_msg_origin)
+        if session_override:
+            cfg = self.config_manager.resolve_adapter_config(
+                session_override,
+                fallback_to_default=False,
+                require_listed_model=True,
+            )
+            if cfg is not None:
+                return ImageGeneratorPool.model_key(cfg), cfg
+
+        default_cfg = self.config_manager.adapter_config
+        if default_cfg is None:
+            return "", None
+        return ImageGeneratorPool.model_key(default_cfg), default_cfg
+
+    def get_generator_for_session(
+        self,
+        unified_msg_origin: str | None = None,
+        *,
+        explicit_model: str | None = None,
+    ) -> tuple[ImageGenerator | None, str]:
+        """Return a pooled generator and canonical model key for one session."""
+        model_key, adapter_config = self.resolve_session_model(
+            unified_msg_origin,
+            explicit_model=explicit_model,
         )
+        if adapter_config is None:
+            return None, ""
+        return self.generator_pool.get_or_create(adapter_config), model_key
+
+    def set_session_model(self, unified_msg_origin: str, model: str) -> str:
+        """Bind a session UMO to a configured model without changing global default.
+
+        Args:
+            unified_msg_origin: Target session UMO.
+            model: Model identifier in `provider/model` form.
+
+        Returns:
+            Canonical bound model string.
+
+        Raises:
+            ValueError: When `unified_msg_origin` is empty or `model` is unknown.
+        """
+        umo = str(unified_msg_origin or "").strip()
+        normalized_model = str(model or "").strip()
+        if not umo:
+            raise ValueError("缺少会话 UMO")
+        if not normalized_model:
+            self.session_model_store.delete(umo)
+            return ""
+        if normalized_model not in self.config_manager.available_models:
+            raise ValueError(f"未知模型: {normalized_model}")
+        self.session_model_store.set(umo, normalized_model)
+        return normalized_model
+
+    def reset_session_model(self, unified_msg_origin: str) -> bool:
+        """Remove a session's model override so it follows the global default."""
+        return self.session_model_store.delete(unified_msg_origin)
+
+    def has_required_api_key(
+        self,
+        unified_msg_origin: str | None = None,
+        *,
+        explicit_model: str | None = None,
+    ) -> bool:
+        """Return whether the resolved adapter has all required credentials."""
+        generator, _ = self.get_generator_for_session(
+            unified_msg_origin,
+            explicit_model=explicit_model,
+        )
+        adapter = generator.adapter if generator else None
+        if not bool(getattr(adapter, "requires_api_key", True)):
+            return True
+        adapter_config = generator.adapter_config if generator else None
+        return bool(adapter_config and adapter_config.api_keys)
 
     def reload_runtime_settings(self) -> None:
         """Refresh runtime helpers after config values are reloaded."""
@@ -362,23 +507,169 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             generation_history_limit=self.config_manager.generation_task_history_limit,
             generation_history_retention_days=self.config_manager.generation_task_history_retention_days,
             enable_generation_task_history=self.config_manager.enable_generation_task_history,
+            resume_tasks_on_reload=self.config_manager.resume_tasks_on_reload,
         )
         self.task_manager.update_generation_worker_count(
             self.config_manager.max_running_generation_tasks
         )
 
+    async def apply_config_update(self) -> None:
+        """Hot-apply updated configuration without reloading the plugin."""
+        self.config_manager.reload()
+        self.generator_pool.detach_all()
+        if self.config_manager.adapter_config:
+            self.generator = self.generator_pool.get_or_create(
+                self.config_manager.adapter_config
+            )
+        else:
+            self.generator = None
+        self.reload_runtime_settings()
+        self._sync_llm_tools()
+
     async def switch_generation_model(self, model: str) -> None:
-        """Persist and activate one generation model.
+        """Persist and activate the global default generation model.
 
         Args:
             model: Full model identifier in `provider/model` form.
         """
         self.config_manager.save_model_setting(model)
-        self.config_manager.reload()
-        self.reload_runtime_settings()
-        if self.generator and self.config_manager.adapter_config:
-            await self.generator.update_adapter(self.config_manager.adapter_config)
-            self.generation_executor.update_generator(self.generator)
+        await self.apply_config_update()
+
+    def _stage_task_reference_images(
+        self,
+        task_id: str,
+        images_data: list[ImageData | tuple[bytes, str]] | None,
+    ) -> list[str]:
+        """Persist task reference images so a reload can resume image-to-image tasks."""
+        if not images_data or not self.config_manager.resume_tasks_on_reload:
+            return []
+        target_dir = self.pending_task_refs_dir / task_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        staged_paths: list[str] = []
+        for idx, raw_image in enumerate(images_data):
+            image = ensure_image_data(raw_image)
+            suffix = GENERATED_IMAGE_EXTENSIONS.get(image.mime_type, ".png")
+            file_path = target_dir / f"ref_{idx}{suffix}"
+            try:
+                file_path.write_bytes(image.data)
+                staged_paths.append(str(file_path))
+            except OSError as exc:
+                logger.warning(
+                    f"{log_prefix('Task', task_id)} 暂存参考图失败: {safe_log_text(exc, 160)}"
+                )
+        return staged_paths
+
+    def _load_staged_reference_images(self, paths: list[str]) -> list[ImageData]:
+        """Load staged reference images back from disk for a resumed task."""
+        images: list[ImageData] = []
+        for raw_path in paths:
+            file_path = Path(raw_path)
+            if not file_path.is_file():
+                continue
+            try:
+                data = file_path.read_bytes()
+            except OSError:
+                continue
+            validated = self.image_processor.validate_image_data(
+                data,
+                log_source=file_path.name,
+            )
+            if validated:
+                images.append(validated)
+        return images
+
+    def _cleanup_task_reference_files(self, task_id: str) -> None:
+        """Remove staged reference images once a task reaches terminal state."""
+        target_dir = self.pending_task_refs_dir / task_id
+        if target_dir.exists():
+            shutil.rmtree(target_dir, ignore_errors=True)
+
+    def _cleanup_orphan_reference_dirs(self) -> None:
+        """Remove stale reference directories belonging to inactive tasks."""
+        if not self.pending_task_refs_dir.is_dir():
+            return
+        active_ids = {
+            record.task_id
+            for record in self.task_manager.list_generation_tasks(
+                include_finished=False,
+                limit=500,
+            )
+        }
+        for child in self.pending_task_refs_dir.iterdir():
+            if child.is_dir() and child.name not in active_ids:
+                shutil.rmtree(child, ignore_errors=True)
+
+    def _resume_persisted_tasks(
+        self,
+        resumable_records: list[GenerationTaskRecord],
+    ) -> None:
+        """Re-enqueue persisted unfinished tasks after plugin reload."""
+        if not resumable_records:
+            return
+        resumed_count = 0
+        for record in resumable_records:
+            generator, resolved_model = self.get_generator_for_session(
+                record.unified_msg_origin or None,
+                explicit_model=record.model or None,
+            )
+            if not generator or not generator.adapter:
+                self.task_manager.mark_generation_task_failed(
+                    record.task_id,
+                    "插件重载后生图生成器未初始化，无法恢复任务",
+                )
+                self._handle_generation_task_terminal(record)
+                continue
+            if resolved_model and not record.model:
+                record.model = resolved_model
+            staged_images = self._load_staged_reference_images(
+                record.reference_image_paths
+            )
+            existing_paths = list(record.result_paths)
+            existing_count = record.result_count or len(existing_paths)
+
+            def _make_resume_coro(
+                rec: GenerationTaskRecord = record,
+                gen: ImageGenerator = generator,
+                refs: list[ImageData] = staged_images,
+                prev_paths: list[str] = existing_paths,
+                prev_count: int = existing_count,
+            ):
+                return self.generation_executor.generate_and_send_image_async(
+                    prompt=rec.prompt,
+                    images_data=refs or None,
+                    unified_msg_origin=rec.unified_msg_origin,
+                    aspect_ratio=rec.aspect_ratio,
+                    resolution=rec.resolution,
+                    image_count=rec.requested_count,
+                    task_id=rec.task_id,
+                    is_usage_limit_admin=rec.is_usage_limit_admin,
+                    deliver_via_ai=rec.source == "LLM工具",
+                    auto_send=rec.auto_send,
+                    gif_requested=rec.gif_requested,
+                    generator=gen,
+                    existing_result_paths=prev_paths,
+                    existing_result_count=prev_count,
+                )
+
+            if self.task_manager.enqueue_resumed_generation_task(
+                record.task_id,
+                _make_resume_coro,
+                terminal_callback=self._handle_generation_task_terminal,
+            ):
+                resumed_count += 1
+                if record.source == "LLM工具":
+                    try:
+                        self.llm_result_handler.attach_task_wakeup(
+                            record,
+                            source_event=None,
+                        )
+                    except Exception:
+                        logger.error(
+                            f"{log_prefix('Task', record.task_id)} 重载恢复任务注册唤醒失败",
+                            exc_info=True,
+                        )
+        if resumed_count:
+            logger.info(f"{LOG} 已恢复插件重载前未完成的生图任务: {resumed_count} 个")
 
     def create_generation_task(
         self,
@@ -402,6 +693,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         caller_type: str = "auto",
         auto_send: bool = True,
         gif_requested: bool = False,
+        model: str | None = None,
     ) -> GenerationTaskRecord:
         """Create and track an image generation task in the unified task manager."""
         if preset is None:
@@ -412,6 +704,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         image_count = self.normalize_image_count(image_count)
         message_type = None
         conversation_id = ""
+        wakeup_meta: dict[str, Any] = {}
         if source_event is not None:
             if source_event.unified_msg_origin != unified_msg_origin:
                 raise GenerationTaskCreationError(
@@ -428,6 +721,25 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 or getattr(getattr(source_request, "conversation", None), "cid", None)
                 or ""
             ).strip()
+            if source == "LLM工具":
+                wakeup_meta = {
+                    "role": str(getattr(source_event, "role", "member") or "member"),
+                    "sender_id": str(sender_id or ""),
+                    "sender_name": str(
+                        source_event.get_sender_name()
+                        if hasattr(source_event, "get_sender_name")
+                        else ""
+                    ),
+                    "self_id": str(
+                        source_event.get_self_id()
+                        if hasattr(source_event, "get_self_id")
+                        else ""
+                    ),
+                    "group_id": str(group_id or ""),
+                    "allow_admin_role": source_event.get_extra(
+                        "_api_key_allow_admin_role"
+                    ),
+                }
             caller_type = (
                 "user"
                 if sender_id
@@ -455,6 +767,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             )
         if sender_id:
             caller_type = "user"
+        resolved_generator, current_model = self.get_generator_for_session(
+            unified_msg_origin or None,
+            explicit_model=model,
+        )
         quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
             task_id,
             unified_msg_origin,
@@ -464,6 +780,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             group_id=str(group_id or "").strip(),
             is_admin=is_usage_limit_admin,
         )
+        staged_ref_paths = self._stage_task_reference_images(task_id, images_data)
 
         def _generation_coro_factory():
             return self.generation_executor.generate_and_send_image_async(
@@ -478,15 +795,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 deliver_via_ai=source == "LLM工具",
                 auto_send=auto_send,
                 gif_requested=gif_requested,
+                generator=resolved_generator,
             )
 
         try:
-            current_model = ""
-            if self.config_manager.adapter_config:
-                current_model = (
-                    f"{self.config_manager.adapter_config.name}/"
-                    f"{self.config_manager.adapter_config.model}"
-                )
             record = self.task_manager.create_generation_task(
                 _generation_coro_factory,
                 task_id=task_id,
@@ -510,9 +822,14 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 reserved_count=image_count if quota_scopes and not quota_exempt else 0,
                 quota_date=quota_date,
                 is_usage_limit_admin=is_usage_limit_admin,
+                auto_send=auto_send,
+                gif_requested=gif_requested,
+                reference_image_paths=staged_ref_paths,
+                wakeup_meta=wakeup_meta,
                 terminal_callback=self._handle_generation_task_terminal,
             )
         except BaseException:
+            self._cleanup_task_reference_files(task_id)
             self.usage_manager.rollback_task(task_id)
             raise
         # Start the cooldown window only after the task is actually accepted.
@@ -530,11 +847,12 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         return record
 
     def _handle_generation_task_terminal(self, record: GenerationTaskRecord) -> None:
-        """Handle quota side effects when a task reaches terminal state.
+        """Handle quota and staged file cleanup when a task reaches terminal state.
 
         Args:
             record: Terminal generation task record.
         """
+        self._cleanup_task_reference_files(record.task_id)
         self.generation_executor.settle_generation_task_quota_once(record.task_id)
 
     # Command handlers.
@@ -635,12 +953,15 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             return
 
         raw_prompt = cmd_parts[1].strip() if len(cmd_parts) > 1 else ""
+        session_generator, session_model_key = self.get_generator_for_session(user_id)
         # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
         if not raw_prompt and not has_quoted_text_source(event):
-            yield event.plain_result(self.format_image_command_help())
+            yield event.plain_result(
+                self.format_image_command_help(current_model=session_model_key)
+            )
             return
 
-        if not self.generator or not self.generator.adapter:
+        if not session_generator or not session_generator.adapter:
             logger.debug(f"{LOG} 生图指令失败: 生成器未初始化，用户={masked_uid}")
             yield event.plain_result("❌ 生图生成器未初始化")
             return
@@ -672,7 +993,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             matched_personas,
         )
 
-        if not self.has_required_api_key():
+        if not self.has_required_api_key(user_id):
             logger.debug(f"{LOG} 生图指令失败: 未配置 API Key，用户={masked_uid}")
             yield event.plain_result("❌ 未配置 API Key，无法生成图片")
             return
@@ -725,7 +1046,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         try:
             images_data: list[ImageData] | None = None
             if (
-                self.generator.adapter.get_capabilities()
+                session_generator.adapter.get_capabilities()
                 & ImageCapability.IMAGE_TO_IMAGE
             ):
                 try:
@@ -760,6 +1081,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 personas=matched_personas,
                 source_event=event,
                 gif_requested=gif_requested or options.gif_requested,
+                model=session_model_key,
             )
         except GenerationTaskCreationError as exc:
             yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")
@@ -785,49 +1107,128 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             aspect_ratio=aspect_ratio,
             resolution=resolution,
             task_id=task_id,
+            model=session_model_key,
         )
         if msg:
             yield event.plain_result(msg)
 
     @filter.command("生图模型")
-    async def model_command(self, event: AstrMessageEvent, model_index: str = ""):
-        """Switch the active image generation model."""
+    async def model_command(self, event: AstrMessageEvent):
+        """View or switch the image generation model for current session or globally."""
         # Command replies must not fall through to the default LLM request.
         event.stop_event()
-        if not self.config_manager.adapter_config:
+        models = self.config_manager.available_models
+        if not self.config_manager.adapter_config and not models:
             yield event.plain_result("❌ 适配器未初始化")
             return
 
-        models = self.config_manager.adapter_config.available_models or []
-        current_model_full = f"{self.config_manager.adapter_config.name}/{self.config_manager.adapter_config.model}"
+        origin = event.unified_msg_origin
+        global_model = (
+            ImageGeneratorPool.model_key(self.config_manager.adapter_config)
+            if self.config_manager.adapter_config
+            else ""
+        )
+        session_override = self.session_model_store.get(origin)
+        effective_model, _ = self.resolve_session_model(origin)
+        is_override_valid = bool(session_override and session_override in models)
 
-        if not model_index:
+        message_str = (event.message_str or "").strip()
+        cmd_parts = message_str.split(maxsplit=1)
+        arg_text = cmd_parts[1].strip() if len(cmd_parts) > 1 else ""
+        tokens = arg_text.split() if arg_text else []
+
+        if not tokens:
             if not models:
                 yield event.plain_result(
-                    f"📋 当前没有配置可用模型\n\n当前使用: {current_model_full}"
+                    f"📋 当前没有配置可用模型\n\n当前使用: {effective_model or '未配置'}"
                 )
                 return
 
             lines = ["📋 可用模型列表:"]
             for idx, model in enumerate(models, 1):
-                marker = " ✓" if model == current_model_full else ""
-                lines.append(f"{idx}. {model}{marker}")
-            lines.append(f"\n当前使用: {current_model_full}")
+                markers: list[str] = []
+                if model == effective_model:
+                    markers.append("当前")
+                if model == global_model:
+                    markers.append("全局默认")
+                suffix = f" [{' / '.join(markers)}]" if markers else ""
+                lines.append(f"{idx}. {model}{suffix}")
+
+            if is_override_valid:
+                lines.append(f"\n当前会话: {effective_model}（独立配置）")
+                lines.append(f"全局默认: {global_model}")
+            elif session_override:
+                lines.append(
+                    f"\n当前会话: {effective_model}（原绑定 {session_override} 已失效，已回退全局默认）"
+                )
+            else:
+                lines.append(f"\n当前会话: {effective_model}（跟随全局默认）")
+            lines.extend(
+                [
+                    "",
+                    "用法:",
+                    "/生图模型 <序号> - 为当前会话切换模型",
+                    "/生图模型 重置 - 当前会话恢复跟随全局默认",
+                    "/生图模型 全局 <序号> - 切换全局默认模型（仅管理员）",
+                ]
+            )
             yield event.plain_result("\n".join(lines))
             return
 
-        try:
-            index = int(model_index) - 1
-            if 0 <= index < len(models):
-                raw_model = models[index]  # "provider/model"
-
-                await self.switch_generation_model(raw_model)
-
-                yield event.plain_result(f"✅ 模型已切换: {raw_model}")
+        first = tokens[0].lower()
+        if first in {"重置", "默认", "恢复", "reset", "default"}:
+            removed = self.reset_session_model(origin)
+            if removed:
+                yield event.plain_result(
+                    f"✅ 当前会话已恢复跟随全局默认模型: {global_model}"
+                )
             else:
+                yield event.plain_result(
+                    f"ℹ️ 当前会话本来就跟随全局默认模型: {global_model}"
+                )
+            return
+
+        if first in {"全局", "global"}:
+            if not self.is_usage_limit_admin(event):
+                yield event.plain_result("❌ 仅管理员可切换全局默认模型")
+                return
+            if len(tokens) < 2:
+                yield event.plain_result("❌ 用法: /生图模型 全局 <序号>")
+                return
+            try:
+                index = int(tokens[1]) - 1
+            except ValueError:
+                yield event.plain_result("❌ 请输入有效的数字序号")
+                return
+            if not (0 <= index < len(models)):
                 yield event.plain_result("❌ 无效的序号")
+                return
+            raw_model = models[index]
+            await self.switch_generation_model(raw_model)
+            yield event.plain_result(f"✅ 全局默认模型已切换: {raw_model}")
+            return
+
+        try:
+            index = int(tokens[0]) - 1
         except ValueError:
-            yield event.plain_result("❌ 请输入有效的数字序号")
+            yield event.plain_result(
+                "❌ 无效参数\n用法:\n"
+                "/生图模型 <序号> - 切换当前会话模型\n"
+                "/生图模型 重置 - 恢复跟随全局默认\n"
+                "/生图模型 全局 <序号> - 切换全局默认（管理员）"
+            )
+            return
+
+        if not (0 <= index < len(models)):
+            yield event.plain_result("❌ 无效的序号")
+            return
+
+        raw_model = models[index]
+        self.set_session_model(origin, raw_model)
+        yield event.plain_result(
+            f"✅ 当前会话模型已切换: {raw_model}\n"
+            f"（仅本会话生效；发送 /生图模型 重置 可恢复跟随全局默认）"
+        )
 
     @filter.command("预设")
     async def preset_command(self, event: AstrMessageEvent):

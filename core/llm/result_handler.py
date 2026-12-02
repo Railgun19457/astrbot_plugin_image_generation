@@ -83,7 +83,7 @@ class LLMResultHandler:
         source_event: AstrMessageEvent | None,
     ) -> None:
         """Attach an AI wakeup task to a completed LLM image generation task."""
-        if not source_event:
+        if not source_event and not record.unified_msg_origin:
             return
 
         def _on_done(current_record: GenerationTaskRecord) -> None:
@@ -118,11 +118,12 @@ class LLMResultHandler:
         resolution: str,
         image_count: int,
         task_id: str,
+        model: str = "",
     ) -> str:
         """Format the successful LLM tool result for the agent."""
-        model = ""
-        if self.config_manager.adapter_config:
-            model = (
+        resolved_model = str(model or "").strip()
+        if not resolved_model and self.config_manager.adapter_config:
+            resolved_model = (
                 f"{self.config_manager.adapter_config.name}/"
                 f"{self.config_manager.adapter_config.model}"
             )
@@ -146,8 +147,8 @@ class LLMResultHandler:
             f"参考图: {reference_image_count}张",
             f"宽高比: {aspect_ratio}，分辨率: {resolution}",
         ]
-        if model:
-            lines.append(f"模型: {model}")
+        if resolved_model:
+            lines.append(f"模型: {resolved_model}")
         if template_summary_parts:
             lines.append("模板: " + "，".join(template_summary_parts))
         if prompt:
@@ -551,7 +552,7 @@ class LLMResultHandler:
         self,
         *,
         task_id: str,
-        source_event: AstrMessageEvent,
+        source_event: AstrMessageEvent | None,
     ) -> None:
         """Wake the main agent to process a completed image generation task."""
         record = self.task_manager.get_generation_task(task_id)
@@ -568,7 +569,10 @@ class LLMResultHandler:
                 f"{log_prefix('Task', task_id)} 来源会话已停止或重置，跳过 AI 结果唤醒"
             )
             return
-        if record.unified_msg_origin != source_event.unified_msg_origin:
+        if (
+            source_event is not None
+            and record.unified_msg_origin != source_event.unified_msg_origin
+        ):
             await self._send_fallback(
                 record,
                 reason="任务会话与来源事件不一致",
@@ -591,7 +595,7 @@ class LLMResultHandler:
         self,
         record: GenerationTaskRecord,
         *,
-        source_event: AstrMessageEvent,
+        source_event: AstrMessageEvent | None,
     ) -> None:
         """Run a proactive agent turn with the completed task result."""
         if callable(getattr(getattr(self.context, "agent", None), "run_turn", None)):
@@ -607,7 +611,12 @@ class LLMResultHandler:
 
         origin = record.unified_msg_origin
         session = MessageSession.from_str(origin)
-        sender_id = record.sender_id or source_event.get_sender_id()
+        meta = record.wakeup_meta if isinstance(record.wakeup_meta, dict) else {}
+        sender_id = (
+            record.sender_id
+            or (source_event.get_sender_id() if source_event is not None else "")
+            or str(meta.get("sender_id") or "")
+        )
         event = CronMessageEvent(
             context=self.context,
             session=session,
@@ -618,13 +627,24 @@ class LLMResultHandler:
         )
         # CronMessageEvent uses sender_id for self_id, so restore the caller.
         event.message_obj.sender.user_id = sender_id
-        event.message_obj.group_id = source_event.get_group_id()
-        event.role = source_event.role
-        event.plugins_name = source_event.plugins_name
-        event.set_extra(
-            "_api_key_allow_admin_role",
-            source_event.get_extra("_api_key_allow_admin_role"),
+        event.message_obj.group_id = (
+            source_event.get_group_id()
+            if source_event is not None
+            else str(meta.get("group_id") or "")
         )
+        event.role = (
+            source_event.role
+            if source_event is not None
+            else str(meta.get("role") or "member")
+        )
+        if source_event is not None:
+            event.plugins_name = source_event.plugins_name
+        allow_admin = (
+            source_event.get_extra("_api_key_allow_admin_role")
+            if source_event is not None
+            else meta.get("allow_admin_role")
+        )
+        event.set_extra("_api_key_allow_admin_role", allow_admin)
         event.set_extra(WAKEUP_EVENT_EXTRA_KEY, True)
 
         conversation = await _get_session_conv(event=event, plugin_context=self.context)
@@ -674,7 +694,7 @@ class LLMResultHandler:
                 )
 
     async def _run_generation_result_agent_v430(
-        self, record: GenerationTaskRecord, source_event: AstrMessageEvent
+        self, record: GenerationTaskRecord, source_event: AstrMessageEvent | None
     ) -> None:
         """Run a native image result turn with read-only conversation context."""
         from astrbot.core.agent_input import prepare_agent_input
@@ -692,6 +712,12 @@ class LLMResultHandler:
         platform = self.context.get_platform_inst(session.platform_id)
         if platform is None:
             raise RuntimeError("Image result platform is unavailable")
+        meta = record.wakeup_meta if isinstance(record.wakeup_meta, dict) else {}
+        role = (
+            source_event.role
+            if source_event is not None
+            else str(meta.get("role") or "member")
+        )
         event = AgentWakeupEvent(
             context=self.context,
             session=session,
@@ -699,15 +725,33 @@ class LLMResultHandler:
             prompt=f"图像生成任务 {record.task_id} 已完成",
             source="plugin",
             source_id=record.task_id,
-            role=source_event.role,
+            role=role,
         )
-        event.message_obj.sender.user_id = source_event.get_sender_id()
-        event.message_obj.sender.nickname = source_event.get_sender_name()
-        event.message_obj.self_id = source_event.get_self_id()
-        event.message_obj.group_id = source_event.get_group_id()
+        event.message_obj.sender.user_id = (
+            source_event.get_sender_id()
+            if source_event is not None
+            else (record.sender_id or str(meta.get("sender_id") or ""))
+        )
+        event.message_obj.sender.nickname = (
+            source_event.get_sender_name()
+            if source_event is not None
+            else str(meta.get("sender_name") or "")
+        )
+        event.message_obj.self_id = (
+            source_event.get_self_id()
+            if source_event is not None
+            else str(meta.get("self_id") or "")
+        )
+        event.message_obj.group_id = (
+            source_event.get_group_id()
+            if source_event is not None
+            else str(meta.get("group_id") or "")
+        )
         event.set_extra(
             "_api_key_allow_admin_role",
-            source_event.get_extra("_api_key_allow_admin_role"),
+            source_event.get_extra("_api_key_allow_admin_role")
+            if source_event is not None
+            else meta.get("allow_admin_role"),
         )
         event.set_extra(WAKEUP_EVENT_EXTRA_KEY, True)
         admitted = await prepare_agent_input(self.context, event, streaming=False)
@@ -718,7 +762,7 @@ class LLMResultHandler:
         session_id = record.conversation_id or getattr(
             getattr(source_event, "agent_session", None), "session_id", None
         )
-        if not session_id:
+        if not session_id and source_event is not None:
             source_request = source_event.get_extra("provider_request")
             session_id = getattr(
                 getattr(source_request, "conversation", None), "cid", None

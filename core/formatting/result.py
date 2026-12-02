@@ -67,15 +67,16 @@ def format_start_task_message(
     aspect_ratio: str,
     resolution: str,
     task_id: str,
+    model: str = "",
 ) -> str:
     """Render start-task message from configured template."""
     template = config_manager.start_task_message_template
     if not template.strip():
         return ""
 
-    model = ""
-    if config_manager.adapter_config:
-        model = (
+    resolved_model = str(model or "").strip()
+    if not resolved_model and config_manager.adapter_config:
+        resolved_model = (
             f"{config_manager.adapter_config.name}/"
             f"{config_manager.adapter_config.model}"
         )
@@ -88,7 +89,7 @@ def format_start_task_message(
         aspect_ratio=aspect_ratio,
         resolution=resolution,
         task_id=task_id,
-        model=model,
+        model=resolved_model,
         mode="图生图" if reference_image_count else "文生图",
         preset_label=preset_label,
         image_count_block=f"[数量: {image_count}张]" if image_count > 1 else "",
@@ -307,15 +308,19 @@ def format_task_list(records: list[GenerationTaskRecord]) -> str:
     return "\n".join(lines)
 
 
-def format_image_command_help(config_manager: ConfigManager) -> str:
+def format_image_command_help(
+    config_manager: ConfigManager,
+    *,
+    current_model: str = "",
+) -> str:
     """Format help text for the image generation command."""
     adapter_config = config_manager.adapter_config
-    current_model = (
+    resolved_model = str(current_model or "").strip() or (
         f"{adapter_config.name}/{adapter_config.model}" if adapter_config else "未配置"
     )
     lines = [
         "🎨 生图帮助",
-        f"当前模型: {current_model}",
+        f"当前模型: {resolved_model}",
         "",
         "指令列表:",
         "/生图 [预设/人设] [提示词] [数量]",
@@ -324,7 +329,7 @@ def format_image_command_help(config_manager: ConfigManager) -> str:
         "动图示例: /生图 猫摇尾巴 gif 3（需开启 OpenAI 自动识别 GIF）",
         "尺寸优先级: 本次指定 > 高级预设 > 默认配置",
         "无效或冲突尺寸会提示修改；粘连词和无法识别的末尾简写留在提示词中。",
-        "/生图模型 - 查看或切换模型",
+        "/生图模型 [序号|重置|全局 序号] - 查看或按会话切换模型",
         "/生图任务 [编号或任务ID] - 查看正在进行的任务",
         "/生图取消 <编号或任务ID> - 取消指定任务",
         "/预设 [添加/删除] - 查看或管理预设/人设",
@@ -342,19 +347,24 @@ def build_result_info_message(
     result_count: int,
     task_id: str,
     quota_record: GenerationTaskRecord | None = None,
+    model: str = "",
 ) -> str:
     """Build the optional metadata appended to generated image messages."""
     info_parts: list[str] = []
     if config_manager.should_show_result_info(RESULT_INFO_DURATION):
         info_parts.append(f"📊 耗时: {duration:.2f}s")
 
-    if (
-        config_manager.should_show_result_info(RESULT_INFO_MODEL)
-        and config_manager.adapter_config
-    ):
-        info_parts.append(
-            f"🤖 模型: {config_manager.adapter_config.name}/{config_manager.adapter_config.model}"
+    resolved_model = (
+        str(model or "").strip()
+        or (str(quota_record.model or "").strip() if quota_record else "")
+        or (
+            f"{config_manager.adapter_config.name}/{config_manager.adapter_config.model}"
+            if config_manager.adapter_config
+            else ""
         )
+    )
+    if config_manager.should_show_result_info(RESULT_INFO_MODEL) and resolved_model:
+        info_parts.append(f"🤖 模型: {resolved_model}")
 
     if config_manager.should_show_result_info(RESULT_INFO_COUNT):
         info_parts.append(f"🖼️ 数量: {result_count}张")

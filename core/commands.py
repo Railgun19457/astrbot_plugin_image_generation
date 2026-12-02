@@ -188,6 +188,7 @@ class CommandHandlerMixin:
         aspect_ratio: str,
         resolution: str,
         task_id: str,
+        model: str = "",
     ) -> str:
         """Render start-task message from configured template."""
         return render_start_task_message(
@@ -202,6 +203,7 @@ class CommandHandlerMixin:
             aspect_ratio=aspect_ratio,
             resolution=resolution,
             task_id=task_id,
+            model=model,
         )
 
     def format_task_detail(self, record: GenerationTaskRecord) -> str:
@@ -212,9 +214,12 @@ class CommandHandlerMixin:
         """Format a compact task list for command output."""
         return render_task_list(records)
 
-    def format_image_command_help(self) -> str:
+    def format_image_command_help(self, *, current_model: str = "") -> str:
         """Format help text for the image generation command."""
-        return render_image_command_help(self.config_manager)
+        return render_image_command_help(
+            self.config_manager,
+            current_model=current_model,
+        )
 
     def resolve_task_reference(
         self,

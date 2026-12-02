@@ -1,16 +1,12 @@
 import { ref } from "vue";
 import { getBridge } from "./bridge";
 
-export const locale = ref("zh-CN");
 export const isDark = ref(false);
-export const revision = ref(0);
+const revision = ref(0);
 
 export function syncContext(context) {
   if (!context || typeof context !== "object") {
     return;
-  }
-  if (typeof context.locale === "string" && context.locale) {
-    locale.value = context.locale;
   }
   if (typeof context.isDark === "boolean") {
     isDark.value = context.isDark;

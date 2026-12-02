@@ -16,16 +16,6 @@ export const ASPECT_RATIOS = [
 
 export const RESOLUTIONS = ["不指定", "1K", "1.5K", "2K", "4K"];
 
-const STATUS_COLORS = {
-  queued: "grey",
-  pending: "grey",
-  running: "primary",
-  cancelling: "warning",
-  succeeded: "success",
-  failed: "error",
-  cancelled: "grey-darken-1",
-};
-
 const STATUS_FALLBACKS = {
   queued: "排队中",
   pending: "等待中",
@@ -35,8 +25,6 @@ const STATUS_FALLBACKS = {
   failed: "失败",
   cancelled: "已取消",
 };
-
-export const statusColor = (status) => STATUS_COLORS[status] || "grey";
 
 const STATUS_CSS_COLORS = {
   queued: "rgb(var(--v-theme-secondary))",

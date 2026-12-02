@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from dataclasses import replace
@@ -127,6 +128,8 @@ class TaskManager(
         self._generation_worker_sequence = 0
         self._accepting_generation_tasks = False
         self._generation_shutdown = False
+        self._resume_tasks_on_reload = False
+        self._preserving_active_tasks = False
         self._generation_store = GenerationTaskStore(persistence_file)
         history_path = Path(persistence_file) if persistence_file else None
         self._quota_recovery_store = GenerationTaskStore(
@@ -190,6 +193,10 @@ class TaskManager(
         reserved_count: int = 0,
         quota_date: str = "",
         is_usage_limit_admin: bool = False,
+        auto_send: bool = True,
+        gif_requested: bool = False,
+        reference_image_paths: list[str] | None = None,
+        wakeup_meta: dict[str, Any] | None = None,
         terminal_callback: GenerationTaskCallback | None = None,
     ) -> GenerationTaskRecord:
         """Create and enqueue an image generation task."""
@@ -235,6 +242,10 @@ class TaskManager(
             quota_date=str(quota_date or "").strip(),
             reserved_count=max(0, reserved_count),
             is_usage_limit_admin=bool(is_usage_limit_admin),
+            auto_send=bool(auto_send),
+            gif_requested=bool(gif_requested),
+            reference_image_paths=list(reference_image_paths or []),
+            wakeup_meta=dict(wakeup_meta or {}),
         )
         self._generation_tasks[task_id] = record
         self._generation_terminal_notified.discard(task_id)
@@ -261,14 +272,67 @@ class TaskManager(
         )
         return record
 
-    def load_generation_history(self, usage_manager: Any | None = None) -> None:
+    def is_preserving_active_tasks_for_reload(self) -> bool:
+        """Return whether shutdown is preserving active tasks for plugin reload."""
+        return bool(self._preserving_active_tasks)
+
+    def enqueue_resumed_generation_task(
+        self,
+        task_id: str,
+        coro_factory: GenerationCoroutineFactory,
+        *,
+        terminal_callback: GenerationTaskCallback | None = None,
+    ) -> bool:
+        """Re-enqueue a persisted task restored across a plugin reload.
+
+        Args:
+            task_id: Restored generation task ID.
+            coro_factory: Coroutine factory executing the remaining work.
+            terminal_callback: Optional terminal callback (e.g. quota settlement).
+
+        Returns:
+            Whether the task was enqueued successfully.
+        """
+        record = self._generation_tasks.get(task_id)
+        if not record or record.status not in {
+            GenerationTaskStatus.QUEUED,
+            GenerationTaskStatus.RUNNING,
+        }:
+            return False
+        record.status = GenerationTaskStatus.QUEUED
+        record.message = "插件重载后继续执行"
+        self._generation_terminal_notified.discard(task_id)
+        if terminal_callback:
+            self.add_generation_task_terminal_callback(task_id, terminal_callback)
+        self._generation_queue.put_nowait(
+            GenerationQueueItem(task_id=task_id, coro_factory=coro_factory)
+        )
+        return True
+
+    def load_generation_history(
+        self,
+        usage_manager: Any | None = None,
+        *,
+        resume_tasks_on_reload: bool = False,
+        resume_max_age_minutes: int = 60,
+    ) -> list[GenerationTaskRecord]:
         """Load persisted generation task history from disk.
 
         Args:
             usage_manager: Optional quota manager. When provided, unsettled
-                reservations are restored before interrupted tasks are closed.
+                reservations are restored before interrupted tasks are closed or
+                resumed.
+            resume_tasks_on_reload: Whether queued/running tasks should remain
+                active and be returned for re-execution after reload.
+            resume_max_age_minutes: Maximum age in minutes for resumable tasks;
+                ``0`` disables expiry checks.
+
+        Returns:
+            Ordered list of active task records eligible for resuming.
         """
+        self._resume_tasks_on_reload = bool(resume_tasks_on_reload)
         restored_tasks: dict[str, GenerationTaskRecord] = {}
+        resumable_records: list[GenerationTaskRecord] = []
         now = datetime.now()
         loaded = {r.task_id: r for r in self._generation_store.load()}
         recovery_records = self._quota_recovery_store.load()
@@ -281,33 +345,85 @@ class TaskManager(
                     existing.result_count = max(
                         existing.result_count, recovery.result_count
                     )
+                if (
+                    resume_tasks_on_reload
+                    and recovery.status
+                    in {GenerationTaskStatus.QUEUED, GenerationTaskStatus.RUNNING}
+                    and recovery.prompt
+                ):
+                    loaded[recovery.task_id] = recovery
             else:
                 loaded[recovery.task_id] = recovery
         loaded_records = list(loaded.values())
         if not self._enable_generation_task_history:
             loaded_records = [
-                r for r in loaded_records if self._needs_quota_recovery(r)
+                r
+                for r in loaded_records
+                if self._needs_quota_recovery(r)
+                or (
+                    resume_tasks_on_reload
+                    and r.status
+                    in {GenerationTaskStatus.QUEUED, GenerationTaskStatus.RUNNING}
+                )
             ]
         if usage_manager is not None:
             history_changed |= usage_manager.restore_reservations(loaded_records)
+        max_age = max(0, int(resume_max_age_minutes))
         for record in loaded_records:
             if record.status in ACTIVE_GENERATION_STATUSES:
-                self._cancel_interrupted_record(record, now)
-                if (
-                    usage_manager is not None
-                    and record.usage_scope
-                    and not record.quota_settled
-                    and not record.quota_released
-                ):
-                    # restore_reservations() reserved quota for this active task.
-                    # The task cannot resume after a restart, so settle the
-                    # images it produced and release the unused reservation.
-                    settled = usage_manager.settle_task(
-                        record,
-                        actual_count=record.result_count or len(record.result_paths),
+                age_minutes = max(0.0, (now - record.created_at).total_seconds() / 60.0)
+                expired = max_age > 0 and age_minutes > max_age
+                can_resume = (
+                    resume_tasks_on_reload
+                    and record.status
+                    in {GenerationTaskStatus.QUEUED, GenerationTaskStatus.RUNNING}
+                    and not expired
+                    and bool(record.prompt)
+                )
+                if can_resume:
+                    existing_paths = [
+                        path
+                        for path in record.result_paths
+                        if path.strip()
+                        and (
+                            "://" in path
+                            or path.startswith("data:")
+                            or os.path.isfile(path)
+                        )
+                    ]
+                    record.result_paths = existing_paths
+                    if record.result_count > len(existing_paths):
+                        record.result_count = len(existing_paths)
+                    for item in record.items.values():
+                        if item.status == GenerationTaskItemStatus.RUNNING:
+                            item.status = GenerationTaskItemStatus.PENDING
+                    record.status = GenerationTaskStatus.QUEUED
+                    record.message = "等待插件重载后恢复"
+                    resumable_records.append(record)
+                    history_changed = True
+                else:
+                    cancel_reason = (
+                        f"插件重载时任务已超过 {max_age} 分钟有效期，已自动取消"
+                        if resume_tasks_on_reload and expired
+                        else "插件重启导致任务中断"
                     )
-                    record.quota_settled = record.quota_released = settled
-                history_changed = True
+                    self._cancel_interrupted_record(record, now, reason=cancel_reason)
+                    if (
+                        usage_manager is not None
+                        and record.usage_scope
+                        and not record.quota_settled
+                        and not record.quota_released
+                    ):
+                        # restore_reservations() reserved quota for this active task.
+                        # The task will not resume, so settle the images it produced
+                        # and release the unused reservation.
+                        settled = usage_manager.settle_task(
+                            record,
+                            actual_count=record.result_count
+                            or len(record.result_paths),
+                        )
+                        record.quota_settled = record.quota_released = settled
+                    history_changed = True
             restored_tasks[record.task_id] = record
 
         self._generation_tasks = restored_tasks
@@ -324,13 +440,25 @@ class TaskManager(
         history_changed = self._trim_generation_history() or history_changed
         if history_changed:
             self._save_generation_tasks_after_completion()
-        logger.info(f"{LOG} 已加载生图任务历史: {len(self._generation_tasks)} 条")
+        logger.info(
+            f"{LOG} 已加载生图任务历史: {len(self._generation_tasks)} 条"
+            + (
+                f"（待重载恢复 {len(resumable_records)} 条）"
+                if resumable_records
+                else ""
+            )
+        )
+        return sorted(resumable_records, key=lambda item: item.created_at)
 
     def _cancel_interrupted_record(
-        self, record: GenerationTaskRecord, now: datetime
+        self,
+        record: GenerationTaskRecord,
+        now: datetime,
+        *,
+        reason: str = "插件重启导致任务中断",
     ) -> None:
         record.status = GenerationTaskStatus.CANCELLED
-        record.message = record.error = "插件重启导致任务中断"
+        record.message = record.error = reason
         record.finished_at = record.finished_at or now
         self._mark_unfinished_generation_items(
             record, status=GenerationTaskItemStatus.CANCELLED, error=record.error
@@ -342,6 +470,7 @@ class TaskManager(
         generation_history_limit: int,
         generation_history_retention_days: int,
         enable_generation_task_history: bool,
+        resume_tasks_on_reload: bool | None = None,
     ) -> None:
         """Update generation task history persistence and retention settings.
 
@@ -350,12 +479,16 @@ class TaskManager(
             generation_history_retention_days: Maximum age for finished records;
                 ``0`` disables age-based trimming.
             enable_generation_task_history: Whether task history is persisted.
+            resume_tasks_on_reload: Optional toggle for persisting full active
+                tasks when history is disabled.
         """
         self._generation_history_limit = max(1, generation_history_limit)
         self._generation_history_retention_days = max(
             0,
             generation_history_retention_days,
         )
+        if resume_tasks_on_reload is not None:
+            self._resume_tasks_on_reload = bool(resume_tasks_on_reload)
         if enable_generation_task_history and not self._enable_generation_task_history:
             # A plugin started with history disabled only loaded quota records.
             now = datetime.now()
@@ -399,23 +532,33 @@ class TaskManager(
             return
 
         # Keep quota recovery separate from the history that was saved before
-        # disabling the setting. Recovery does not need prompts or file paths.
-        recovery_records = [
-            replace(
-                record,
-                conversation_id="",
-                prompt="",
-                prompt_summary="",
-                message="",
-                error="",
-                result_count=record.result_count or len(record.result_paths),
-                result_paths=[],
-                delivered_paths=[],
-                items={},
-            )
-            for record in records
-            if self._needs_quota_recovery(record)
-        ]
+        # disabling the setting. Preserve full active metadata only when
+        # reload-resume is enabled; quota-only records stay stripped.
+        recovery_records: list[GenerationTaskRecord] = []
+        for record in records:
+            if self._resume_tasks_on_reload and record.status in {
+                GenerationTaskStatus.QUEUED,
+                GenerationTaskStatus.RUNNING,
+            }:
+                recovery_records.append(record)
+                continue
+            if self._needs_quota_recovery(record):
+                recovery_records.append(
+                    replace(
+                        record,
+                        conversation_id="",
+                        prompt="",
+                        prompt_summary="",
+                        message="",
+                        error="",
+                        result_count=record.result_count or len(record.result_paths),
+                        result_paths=[],
+                        delivered_paths=[],
+                        reference_image_paths=[],
+                        wakeup_meta={},
+                        items={},
+                    )
+                )
         if recovery_records:
             self._quota_recovery_store.save(recovery_records)
         else:

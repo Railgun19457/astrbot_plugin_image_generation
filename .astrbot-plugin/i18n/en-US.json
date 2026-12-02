@@ -20,7 +20,7 @@
         "cancelling": "Cancelling",
         "cancelled": "Cancelled",
         "pending": "Pending",
-      "notReady": "Not initialized"
+        "notReady": "Not initialized"
       },
       "form": {
         "eyebrow": "Create",
@@ -51,7 +51,6 @@
         "clearResult": "Dismiss result"
       },
       "tasks": {
-        "eyebrow": "Queue",
         "title": "Task queue",
         "empty": "No tasks yet",
         "keywordPlaceholder": "Task ID / prompt / preset / persona / model / UMO",
@@ -104,7 +103,109 @@
         "overview": "Overview",
         "generate": "Generate",
         "tasks": "Tasks",
-        "gallery": "Gallery"
+        "gallery": "Gallery",
+        "config": "Settings"
+      },
+      "config": {
+        "title": "Plugin Settings",
+        "unsaved": "Unsaved changes",
+        "synced": "Synced (hot-applied without reloading)",
+        "discard": "Discard",
+        "discarded": "Unsaved changes discarded",
+        "save": "Save & Apply",
+        "saved": "Configuration saved and applied",
+        "common": {
+          "cancel": "Cancel",
+          "confirm": "Confirm",
+          "edit": "Edit",
+          "delete": "Delete"
+        },
+        "nav": {
+          "sessions": "Sessions",
+          "models": "Model Manager",
+          "providers": "Providers",
+          "generation": "Generation & Tools",
+          "templates": "Templates",
+          "limits": "Usage Limits",
+          "safety": "Safety Audit",
+          "runtime": "Runtime",
+          "toolsHistory": "Resume & Persistence"
+        },
+        "models": {
+          "title": "Model Management & Failover",
+          "subtitle": "Inspect all available models, drag to sort display and channel priority, and configure same-model cross-channel retry and fallback chains.",
+          "crossChannelTitle": "Same-Model Cross-Channel Retry",
+          "crossChannelDesc": "When a provider request fails, automatically retry the same model name on other configured providers by priority.",
+          "fallbackTitle": "Automatic Fallback Models",
+          "fallbackDesc": "After the primary model (and cross-channel retries) fail, fall back to backup models in order.",
+          "multiChannelTitle": "Multi-Channel Model Priority",
+          "multiChannelDesc": "Models configured across 2+ providers appear here automatically. Drag items to adjust cross-channel retry order.",
+          "noMultiChannel": "No multi-channel models detected yet. Configure the same model name under two or more providers to enable cross-channel priority ordering.",
+          "globalFallbackTitle": "Global Fallback Chain",
+          "globalFallbackDesc": "Used in order when a model has no per-model fallback override. Drag to reorder priority.",
+          "emptyFallback": "No global fallback models configured yet. Add one or more backup models above and drag to reorder.",
+          "allTitle": "All Available Models",
+          "allDesc": "Drag models to reorder them across /生图模型, topbar selectors, and the console, set the global default, or configure per-model fallback rules."
+        },
+        "sessions": {
+          "title": "Session Management",
+          "subtitle": "Manage per-session models, blacklists/whitelists, safety exemptions, and daily usage in one place with instant batch actions.",
+          "globalDefault": "Global default model",
+          "globalDefaultHint": "Used by all sessions without an explicit model override. Takes effect immediately.",
+          "noModels": "Configure a provider first",
+          "addSession": "Add session binding",
+          "clearInvalid": "Clean {count} stale binding(s)",
+          "resetAll": "Reset all",
+          "resetAllTitle": "Reset all session bindings",
+          "resetAllConfirm": "Clear all {count} per-session model overrides so every session follows the global default?",
+          "resetAllSuccess": "All sessions reset to global default",
+          "searchPlaceholder": "Search name / platform / UMO / model",
+          "noMatch": "No matching sessions",
+          "empty": "No known sessions yet. Click Add session binding to enter a UMO manually.",
+          "group": "Group",
+          "private": "Private",
+          "invalidShort": "Stale",
+          "followGlobal": "Follow global default",
+          "followGlobalWithName": "Follow global default ({model})",
+          "resetOne": "Reset to global default",
+          "globalSwitched": "Global default model switched: {model}",
+          "boundSuccess": "Session model switched: {model}",
+          "resetSuccess": "Session reset to global default",
+          "invalidCleared": "Stale session model bindings removed",
+          "addDialogTitle": "Add session model binding",
+          "umoLabel": "Session UMO",
+          "umoHint": "Obtain the UMO from AstrBot logs, Task details, or the /sid command.",
+          "modelLabel": "Model"
+        },
+        "providers": {
+          "title": "Image Model Providers",
+          "subtitle": "Manage image generation adapters, API keys, model lists, and adapter-specific options.",
+          "add": "Add provider",
+          "empty": "No providers configured yet. Click Add provider to get started.",
+          "unnamed": "Unnamed provider",
+          "duplicate": "Duplicate",
+          "modelsUnit": "model(s)",
+          "keysUnit": "key(s)",
+          "pickTemplate": "Choose provider type",
+          "extraSection": "Adapter-Specific Settings",
+          "showKeys": "Show keys",
+          "hideKeys": "Hide keys",
+          "addKey": "Add key",
+          "fetchModels": "Fetch remote models",
+          "refetchModels": "Refetch models",
+          "applyEdit": "Done editing",
+          "applyCreate": "Add provider"
+        },
+        "templates": {
+          "matchTitle": "Prompt body matching",
+          "matchHint": "By default, preset/persona names are only matched at the start of the prompt. Enable options to also match inside the prompt body.",
+          "presetsHint": "Reusable style presets with prompts, optional aspect ratio/resolution, and reference image.",
+          "addPreset": "Add preset",
+          "noPresets": "No preset templates yet",
+          "personasHint": "Fixed character descriptions and reference images for selfies, avatars, and recurring characters.",
+          "addPersona": "Add persona",
+          "noPersonas": "No persona templates yet"
+        }
       },
       "overview": {
         "statsTitle": "Usage statistics",
@@ -122,14 +223,13 @@
         "modelMeta": "{models} models",
         "modelSuccessRate": "Success {rate}%",
         "noData": "No statistics yet",
-      "rangeCaption": "{range} · {total} tasks",
-      "trendCaption": "{granularity} · {total} tasks in range",
-      "granularityHour": "Hourly",
-      "granularityDay": "Daily",
+        "rangeCaption": "{range} · {total} tasks",
+        "trendCaption": "{granularity} · {total} tasks in range",
+        "granularityHour": "Hourly",
+        "granularityDay": "Daily",
         "avgDuration": "Avg duration {duration}"
       },
       "gallery": {
-        "eyebrow": "Gallery",
         "title": "Generated gallery",
         "empty": "No generated images yet",
         "unavailable": "File cleaned up",
@@ -153,6 +253,13 @@
     }
   },
   "config": {
+    "console_config_notice": {
+      "description": "Configuration entry",
+      "hint": "Providers, model management & failover, per-session routing, generation parameters, presets & personas, usage limits, safety audit, and runtime settings are now managed in the sidebar \"Image Gen Console -> Settings\" with instant hot-apply (no plugin reload required). Only LLM tools and task persistence remain in this panel.",
+      "labels": [
+        "Sidebar \"Image Gen Console -> Settings\""
+      ]
+    },
     "enable_llm_tool": {
       "description": "Enable LLM tools",
       "hint": "Select which tools the LLM can call: image generation, task management, preset query, and preset editing.",
@@ -162,968 +269,6 @@
         "Generation task tool",
         "Preset editing tool"
       ]
-    },
-    "api_providers": {
-      "description": "Image model providers",
-      "hint": "Configure one or more image generation providers. Model selection uses the format \"Provider name/Model name\".",
-      "templates": {
-        "gemini": {
-          "name": "Gemini API",
-          "hint": "Calls the Gemini native generateContent image API.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Optional. Leave empty to use the adapter default endpoint, or set a compatible endpoint."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter API keys or tokens for this provider. Multiple keys can be configured for rotation."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          }
-        },
-        "openai_chat": {
-          "name": "OpenAI Chat compatible API",
-          "hint": "Calls OpenAI-compatible Chat Completions image API /v1/chat/completions.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Enter an OpenAI Chat Completions compatible endpoint."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter API keys or tokens for this provider. Multiple keys can be configured for rotation."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          },
-          "prompt_prefix": {
-            "description": "Prompt prefix",
-            "hint": "Text prefix sent to Chat Completions. Leave empty to send the user prompt directly."
-          },
-          "modalities": {
-            "description": "Output modalities",
-            "hint": "The modalities field sent in the request body. Some compatible APIs require image and text. Leave empty to omit this field."
-          },
-          "extra_body_json": {
-            "description": "Extra request body JSON",
-            "hint": "Optional. Enter a JSON object to merge into the top level of the Chat Completions request body."
-          }
-        },
-        "openai": {
-          "name": "OpenAI API",
-          "hint": "Calls OpenAI Images API: /v1/images/generations and /v1/images/edits.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Optional. Leave empty to use the adapter default endpoint, or set a compatible endpoint."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter API keys or tokens for this provider. Multiple keys can be configured for rotation."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          },
-          "enable_streaming": {
-            "description": "Use SSE streaming",
-            "hint": "Enabled by default for text-to-image requests. Disable this for endpoints that do not support SSE. GIF output always disables SSE."
-          },
-          "output_format": {
-            "description": "GPT Image output format",
-            "hint": "Applies to both generation and edits. PNG is lossless; JPEG has smaller responses. Animated GIF requires GIF preview access and a supported model, such as GPT Image 2.6, and disables SSE.",
-            "labels": [
-              "png",
-              "jpeg",
-              "webp",
-              "gif"
-            ]
-          },
-          "auto_gif": {
-            "description": "Detect GIF from the prompt",
-            "hint": "When enabled, use gif as a separate, case-insensitive option to request an animated GIF. Requires GIF support for the model and account."
-          },
-          "send_gif_storyboard": {
-            "description": "Send the GIF storyboard",
-            "hint": "Include a static storyboard if the provider returns one with the animation. The storyboard does not count toward the requested image count or daily quota."
-          },
-          "frame_count": {
-            "description": "GIF frame count",
-            "hint": "GIF only: 2–16 frames. Frame count and dimensions must fit the model's pixel budget."
-          },
-          "frame_duration_ms": {
-            "description": "GIF frame duration (ms)",
-            "hint": "GIF only: 20–2000 ms, rounded to 10 ms by the API. The defaults of 9 frames and 200 ms produce about 1.8 seconds."
-          },
-          "gif_size": {
-            "description": "GIF frame size",
-            "hint": "GIF only; replaces the normal aspect ratio and resolution settings. Default: auto. Alternatively use positive WIDTHxHEIGHT dimensions divisible by 16, such as 512x512. Reduce dimensions or frame count if the model's pixel budget is exceeded."
-          }
-        },
-        "volcengine_ark": {
-          "name": "Volcengine Ark API",
-          "hint": "Calls the Volcengine Ark image API with standard API or Agent Plan.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Defaults to https://ark.cn-beijing.volces.com; the path is completed from the API mode."
-          },
-          "api_mode": {
-            "description": "API mode",
-            "hint": "api uses the standard endpoint. agent_plan uses the Agent Plan endpoint and requires a plan-specific API key and supported model.",
-            "labels": [
-              "Standard API",
-              "Agent Plan"
-            ]
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter Volcengine Ark API keys. Requests are sent with Bearer tokens."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. For Agent Plan, use a model supported by the plan, such as doubao-seedream-5.0-pro."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Seedream models usually support text to image, image to image, aspect ratio, and resolution.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          },
-          "watermark": {
-            "description": "Add watermark",
-            "hint": "When enabled, add an \"AI generated\" watermark to the bottom-right corner of the image."
-          },
-          "output_format": {
-            "description": "Output format",
-            "hint": "Leave empty to use the API default (jpeg).",
-            "labels": [
-              "Do not send",
-              "PNG",
-              "JPEG"
-            ]
-          },
-          "optimize_prompt_mode": {
-            "description": "Prompt optimization mode",
-            "hint": "standard has higher quality; fast is quicker and only supported by Pro. Flash sends fast as standard. Leave empty to omit the field.",
-            "labels": [
-              "Do not send",
-              "Standard",
-              "Fast"
-            ]
-          }
-        },
-        "siliconflow_adapter": {
-          "name": "SiliconFlow API",
-          "hint": "Calls SiliconFlow image API /v1/images/generations.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Defaults to https://api.siliconflow.cn. You can also enter an endpoint that includes /v1; the plugin will normalize it automatically."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter SiliconFlow API keys. Requests are sent with Bearer tokens."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          },
-          "negative_prompt": {
-            "description": "Negative prompt",
-            "hint": "Optional. When set, it is sent as negative_prompt in the request."
-          },
-          "num_inference_steps": {
-            "description": "Inference steps",
-            "hint": "Range: 1–100. Set to 0 to omit this field."
-          },
-          "guidance_scale": {
-            "description": "Prompt guidance scale",
-            "hint": "Range: 0–20. Leave empty to omit this field."
-          }
-        },
-        "gitee_ai": {
-          "name": "Gitee AI API",
-          "hint": "Calls Gitee AI image APIs /v1/images/generations and /v1/images/edits.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Defaults to https://ai.gitee.com. You can also enter a compatible endpoint."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter Gitee AI access tokens. Requests are sent with Bearer tokens."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account. In auto endpoint mode, the plugin chooses the generation or edit API by model and reference images."
-          },
-          "image_endpoint": {
-            "description": "Image endpoint mode",
-            "hint": "auto chooses the generation or edit API automatically. generations and edits force a specific endpoint.",
-            "labels": [
-              "Auto",
-              "Generations",
-              "Edits"
-            ]
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          }
-        },
-        "agnes_ai": {
-          "name": "Agnes AI API",
-          "hint": "Calls Agnes AI image API /v1/images/generations.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Optional. Leave empty to use the region default, or set a compatible endpoint."
-          },
-          "api_region": {
-            "description": "API region",
-            "hint": "international uses https://apihub.agnes-ai.com; china uses https://api.agnes-ai.cn. API keys are region-specific.",
-            "labels": [
-              "International",
-              "China"
-            ]
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter API keys or tokens for this provider. Multiple keys can be configured for rotation."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account."
-          },
-          "response_format": {
-            "description": "Response format",
-            "hint": "base64 returns images directly. url returns remote links.",
-            "labels": [
-              "Base64",
-              "URL"
-            ]
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the model. 2.1/2.5 use a size tier plus ratio; 2.0 maps aspect ratio to a pixel size.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          }
-        },
-        "grok": {
-          "name": "Grok (xAI) API",
-          "hint": "Calls xAI Images API: /v1/images/generations and /v1/images/edits.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Optional. Leave empty to use the adapter default endpoint, or set a compatible endpoint."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter API keys or tokens for this provider. Multiple keys can be configured for rotation."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available to your account."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select the capabilities actually supported by the current model. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          }
-        },
-        "codex_responses": {
-          "name": "Codex Responses API",
-          "hint": "Calls Codex or OpenAI Responses image APIs. The path defaults to /codex/responses and can be set to /v1/responses.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Enter the service root, for example https://baobao-ai.com or https://api.example.com. Do not include query parameters. The request URL is this address plus the path below."
-          },
-          "endpoint": {
-            "description": "API path",
-            "hint": "Joined with the service root. Default is /codex/responses. Use /v1/responses for standard OpenAI Responses APIs."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Sent with Authorization: Bearer <API Key>. Multiple keys are rotated when a request is retried."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Enter a Codex model supported by the configured endpoint."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "This protocol supports text-to-image and image editing. When reference images are present, they are sent through a multimodal Responses input; aspect ratios and resolutions are not sent to the Codex Responses request.",
-            "labels": [
-              "Text to image",
-              "Image to image"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control. API keys are rotated between retry attempts."
-          }
-        },
-        "modelscope": {
-          "name": "ModelScope asynchronous API",
-          "hint": "Calls ModelScope async image API /v1/images/generations with task polling.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Defaults to https://api-inference.modelscope.cn. You may enter the service root or an address ending in /v1; the plugin appends image-generation and task-status paths."
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Enter ModelScope Access Tokens. One accepted remote task keeps the token chosen for its submission."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Keep this list aligned with models available through API-Inference."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Qwen/Qwen-Image defaults to text-to-image only. Enable image-to-image only after confirming the selected model supports editing; aspect ratio and resolution use configured size mappings.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Timeout for one submit or poll HTTP request. Set to 0 to use Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Only applies before a remote task is confirmed. After task_id is received, the plugin only polls or downloads that task and never resubmits it. Set to 0 to use Runtime Control."
-          },
-          "async_poll_interval": {
-            "description": "Async poll interval (seconds)",
-            "hint": "Wait time between status checks while the remote task is unfinished."
-          },
-          "async_poll_timeout": {
-            "description": "Async total wait time (seconds)",
-            "hint": "Total status-check and result-download budget after task_id is received. A timeout never resubmits the task."
-          },
-          "negative_prompt": {
-            "description": "Negative prompt",
-            "hint": "Optional. Sent to ModelScope image models that support negative_prompt."
-          },
-          "default_size": {
-            "description": "Default size",
-            "hint": "Fixed WxH size sent by default, such as 1024x1024. Clear it to map the plugin aspect ratio and resolution to size."
-          },
-          "size_map_json": {
-            "description": "Size-map JSON",
-            "hint": "Optional JSON object. Keys can be resolution:aspect ratio (for example 1K:1:1), resolution, aspect ratio, or default; values must be WxH strings."
-          }
-        },
-        "custom_http": {
-          "name": "Custom HTTP API (Beta)",
-          "hint": "Custom HTTP JSON image API.",
-          "base_url": {
-            "description": "API endpoint",
-            "hint": "Base API endpoint. The custom HTTP adapter does not automatically remove the /v1 path."
-          },
-          "endpoint": {
-            "description": "Endpoint path",
-            "hint": "Optional. Joined with the API endpoint, such as /v1/images/generations. If a full http(s) URL is entered, it is used directly."
-          },
-          "request_method": {
-            "description": "Request method",
-            "hint": "POST is recommended. Choose another method only when the target API explicitly requires it.",
-            "labels": [
-              "GET",
-              "POST",
-              "PUT",
-              "PATCH",
-              "DELETE"
-            ]
-          },
-          "proxy": {
-            "description": "Proxy URL",
-            "hint": "Optional. Example: http://127.0.0.1:7890."
-          },
-          "api_keys": {
-            "description": "API keys",
-            "hint": "Optional. Use {api_key} in JSON templates. Multiple keys are rotated automatically."
-          },
-          "available_models": {
-            "description": "Available models",
-            "hint": "Used by the /生图模型 command. Use {model} in JSON templates."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Select capabilities actually supported by the API. Unselected capabilities will not be used in requests.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          },
-          "timeout": {
-            "description": "Timeout override (seconds)",
-            "hint": "Set to 0 to use the timeout from Runtime Control."
-          },
-          "max_retry_attempts": {
-            "description": "Retry count override",
-            "hint": "Set to 0 to use the retry count from Runtime Control."
-          },
-          "headers_json": {
-            "description": "Headers JSON",
-            "hint": "A JSON object. Supports placeholders such as {api_key}, {model}, {prompt}, and {task_id}. Authorization headers with an empty Bearer value are omitted automatically."
-          },
-          "query_params_json": {
-            "description": "Query parameters JSON",
-            "hint": "A JSON object sent as URL query parameters. Supports placeholders such as {api_key}, {model}, {prompt}, and {task_id}."
-          },
-          "payload_json": {
-            "description": "Request body JSON",
-            "hint": "A JSON object. Supports placeholders such as {prompt}, {model}, {aspect_ratio}, {resolution}, {reference_images_data_url}, {reference_images_base64}, {reference_image_0}, and {task_id}. If a field value exactly equals an array placeholder, it is written as an array instead of a string."
-          },
-          "image_result_path": {
-            "description": "Image result path",
-            "hint": "Path used to extract image data from the JSON response. Supports dot notation and * wildcards, such as data.*.b64_json and data.*.url. Multiple paths can be separated by newlines or commas."
-          },
-          "image_result_type": {
-            "description": "Image result type",
-            "hint": "auto detects base64, data URLs, and HTTP image URLs by content.",
-            "labels": [
-              "Auto",
-              "Base64",
-              "Data URL",
-              "URL"
-            ]
-          },
-          "error_result_path": {
-            "description": "Error message path",
-            "hint": "Optional. Path used to extract error messages from the JSON response. When empty, error.message and error are tried."
-          },
-          "success_status_codes": {
-            "description": "Successful HTTP status codes",
-            "hint": "Responses with these HTTP status codes are treated as successful."
-          }
-        },
-        "comfyui": {
-          "name": "ComfyUI workflow",
-          "hint": "Call a local or remote ComfyUI server, submit API-format workflows to /prompt, and poll for results.",
-          "available_models": {
-            "description": "Available models (display only)",
-            "hint": "Any display text is allowed. It is only used by the /生图模型 list, the page selector, and logs; it is never sent to ComfyUI. The actual model is defined by loader nodes in the workflow, so switching this list does not change the workflow."
-          },
-          "workflow_file": {
-            "description": "Workflow file",
-            "hint": "Upload a JSON file exported from ComfyUI with \"Export (API)\". API format is required, not the UI workflow. Replacing the file takes effect on the next generation."
-          },
-          "prompt_node_id": {
-            "description": "Prompt node ID",
-            "hint": "Optional. Separate multiple node IDs with commas. When empty, the adapter follows the sampler positive input to find a text node automatically."
-          },
-          "prompt_input": {
-            "description": "Prompt input name",
-            "hint": "Optional. Input field name on the prompt node. When empty, prompt or text is selected automatically."
-          },
-          "image_node_id": {
-            "description": "Image node ID",
-            "hint": "LoadImage node IDs that receive uploaded reference images, in reference-image order. When empty, LoadImage nodes are detected automatically."
-          },
-          "aspect_ratio_node_id": {
-            "description": "Aspect-ratio node ID",
-            "hint": "Optional. When empty, a node with a literal aspect_ratio input is detected. Enum values are matched from ComfyUI node definitions."
-          },
-          "width_node_id": {
-            "description": "Size node ID",
-            "hint": "Optional. When empty, a node with numeric width and height inputs (for example EmptyLatentImage) is detected."
-          },
-          "size_map_json": {
-            "description": "Size mapping",
-            "hint": "Optional. Maps resolution/aspect ratio to WxH. Common 1K sizes are preset. Example: {\"1K:16:9\":\"1024x576\",\"1K:1:1\":\"1024x1024\"}. 2K/4K use much more VRAM; add them as needed. Matching order: resolution:aspect ratio → resolution → aspect ratio → default."
-          },
-          "timeout": {
-            "description": "Timeout (seconds)",
-            "hint": "Total generation wait time. On timeout the task is treated as failed and the adapter tries to cancel it. Set to 0 to use the timeout from Runtime Control."
-          },
-          "poll_interval": {
-            "description": "Poll interval (seconds)",
-            "hint": "Interval between /history checks. 1-2 seconds is recommended for a local ComfyUI server."
-          },
-          "cancel_on_timeout": {
-            "description": "Cancel task on timeout",
-            "hint": "When enabled, a timed-out task is cancelled via /api/jobs/{id}/cancel; if that endpoint is unavailable, the adapter only tries to remove it from the queue. Other tasks are never interrupted."
-          },
-          "capability_options": {
-            "description": "Model capabilities",
-            "hint": "Text to image is declared by default. Enable image to image only after configuring image nodes; map aspect ratio and resolution to workflow nodes first.",
-            "labels": [
-              "Text to image",
-              "Image to image",
-              "Aspect ratio",
-              "Resolution"
-            ]
-          }
-        }
-      }
-    },
-    "generation": {
-      "description": "Generation and result settings",
-      "hint": "Configure the default model, default image parameters, result display, and task start message.",
-      "model": {
-        "description": "Image model",
-        "hint": "Can be switched with the /生图模型 command. Format: \"Provider name/Model name\". Leave empty to use the first available model automatically."
-      },
-      "default_image_count": {
-        "description": "Default image count",
-        "hint": "Default number of images generated by a single task when not specified in commands or LLM tools."
-      },
-      "max_image_count": {
-        "description": "Maximum images per task",
-        "hint": "Limit the maximum number of images in a single generation task. Requests above this value are truncated automatically."
-      },
-      "max_images_per_message": {
-        "description": "Maximum images per message",
-        "hint": "When multiple images are generated, this limits how many images each message carries. Extra images are sent in batches, and result information is appended to the last batch."
-      },
-      "default_aspect_ratio": {
-        "description": "Default aspect ratio",
-        "hint": "Default aspect ratio. Select \"Not specified\" to omit the aspect ratio field from requests.",
-        "labels": [
-          "Not specified",
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9"
-        ]
-      },
-      "default_resolution": {
-        "description": "Default resolution",
-        "hint": "Default resolution. Select \"Not specified\" to omit the resolution field from requests.",
-        "labels": [
-          "Not specified",
-          "1K",
-          "2K",
-          "4K"
-        ]
-      },
-      "result_info_items": {
-        "description": "Show result information",
-        "hint": "Information appended after successful generation. Usage is shown only when daily quota is enabled.",
-        "labels": [
-          "Elapsed time",
-          "Model",
-          "Generated count",
-          "Usage",
-          "Task ID"
-        ]
-      },
-      "start_task_message_template": {
-        "description": "Task start message template",
-        "hint": "Message sent when a task starts. Supported placeholders: {reference_image_count}, {image_count}, {count}, {prompt}, {preset}, {presets}, {persona}, {personas}, {aspect_ratio}, {resolution}, {task_id}, {model}, {mode}, {reference_images_block}, {image_count_block}, {count_block}, {preset_block}, and {persona_block}. Leave empty to send nothing."
-      }
-    },
-    "generation_runtime": {
-      "description": "Runtime Control",
-      "hint": "Configure image generation runtime timeout, retries, concurrency, queue limits, non-retryable errors, and debug logging.",
-      "timeout": {
-        "description": "Timeout (seconds)",
-        "hint": "Default timeout for a single model request. Provider settings can override this."
-      },
-      "max_retry_attempts": {
-        "description": "Retry count",
-        "hint": "Default retry count after a single model request fails. Provider settings can override this."
-      },
-      "debug_request_logging": {
-        "description": "Print debug request logs",
-        "hint": "When enabled, JSON request and response structures are printed in debug logs. Long strings, Base64, and data URLs are summarized."
-      },
-      "show_user_error_details": {
-        "description": "Show detailed errors to users",
-        "hint": "When enabled, generation failure messages include sanitized and summarized remote error details. When disabled, only the API error type and status code are shown."
-      },
-      "non_retryable_status_codes": {
-        "description": "Non-retryable HTTP status codes",
-        "hint": "Requests fail immediately without retrying when these HTTP status codes are returned. Useful for parameter errors, authentication failures, permission issues, or missing resources."
-      },
-      "non_retryable_error_keywords": {
-        "description": "Non-retryable error keywords",
-        "hint": "Requests fail immediately without retrying when the error text contains these keywords. Useful for parameter errors, unsupported models, or content safety rejections."
-      },
-      "max_concurrent_tasks": {
-        "description": "Maximum concurrent image requests",
-        "hint": "Maximum number of simultaneous image model API requests. Multi-image tasks run requests within this limit and continue submitting remaining requests as earlier ones finish."
-      },
-      "max_running_generation_tasks": {
-        "description": "Maximum concurrent generation tasks",
-        "hint": "Maximum number of full generation tasks running at the same time. Each running task is still constrained by request-level concurrency."
-      },
-      "max_queued_generation_tasks": {
-        "description": "Maximum queued generation tasks",
-        "hint": "Maximum number of full generation tasks waiting to start, excluding running tasks. New tasks are rejected when the queue is full."
-      }
-    },
-    "user_limits": {
-      "description": "Usage limits",
-      "hint": "Configure session blacklists, conversation rate limits, group and user daily quotas, and reference image size limits.",
-      "umo_blacklist": {
-        "description": "Session UMO blacklist",
-        "hint": "Enter unified_msg_origin (UMO) values. Matching sessions cannot use image generation."
-      },
-      "admin_bypass_limits": {
-        "description": "Admins bypass usage limits",
-        "hint": "When enabled, AstrBot administrators can bypass the session blacklist, rate limit, and daily quota, while daily usage is still recorded."
-      },
-      "umo_whitelist": {
-        "description": "Usage limit whitelist UMO",
-        "hint": "Enter unified_msg_origin (UMO) values. Matching sessions bypass the session blacklist, rate limit, and daily quota, while daily usage is still recorded."
-      },
-      "blacklist_block_message": {
-        "description": "Blacklist rejection message",
-        "hint": "Text returned to the user when the blacklist is matched. Leave empty to send nothing."
-      },
-      "rate_limit_seconds": {
-        "description": "Rate limit (seconds)",
-        "hint": "Minimum interval between requests in the same UMO conversation (shared by group members). Set 0 to disable."
-      },
-      "max_image_size_mb": {
-        "description": "Maximum reference image size (MB)",
-        "hint": "Reference images larger than this limit are ignored."
-      },
-      "enable_daily_limit": {
-        "description": "Enable daily quota",
-        "hint": "Legacy conversation quota; migrated once to the group daily quota."
-      },
-      "daily_limit_count": {
-        "description": "Daily quota",
-        "hint": "Legacy quota count retained for configuration compatibility."
-      },
-      "enable_group_daily_limit": {
-        "description": "Enable group daily quota",
-        "hint": "Shared by the group; retains legacy conversation limits in private chats."
-      },
-      "group_daily_limit_count": {
-        "description": "Group daily quota",
-        "hint": "Maximum images per day for this group quota. Both enabled quotas must pass."
-      },
-      "enable_user_daily_limit": {
-        "description": "Enable user daily quota",
-        "hint": "Per sender, with separate quotas per conversation by default."
-      },
-      "share_user_daily_limit_across_sessions": {
-        "description": "Share user daily quota across conversations",
-        "hint": "Applies when user daily quotas are enabled. A sender shares one quota across groups, channels, and direct messages within the same adapter instance."
-      },
-      "user_daily_limit_count": {
-        "description": "User daily quota",
-        "hint": "Maximum images per day for this user quota. Both enabled quotas must pass."
-      }
-    },
-    "safety_audit": {
-      "description": "Safety audit",
-      "hint": "Configure prompt audit, image audit, and audit whitelist.",
-      "umo_whitelist": {
-        "description": "Audit whitelist UMO",
-        "hint": "Enter unified_msg_origin (UMO) values. Matching sessions skip prompt and image audits."
-      },
-      "prompt_audit": {
-        "description": "Prompt audit",
-        "blocked_words": {
-          "description": "Blocked word list",
-          "hint": "Reject image generation directly when the prompt contains any of these words."
-        },
-        "enable_ai_audit": {
-          "description": "Enable AI prompt audit",
-          "hint": "When enabled, call a chat model to audit user prompts."
-        },
-        "ai_provider_id": {
-          "description": "AI audit model",
-          "hint": "Select the chat model provider used for prompt audit. Leave empty to use the current session model."
-        },
-        "max_retry_attempts": {
-          "description": "Audit model retry count",
-          "hint": "Maximum attempts when the audit model call fails, returns empty output, or cannot be parsed."
-        },
-        "ai_prompt": {
-          "description": "AI audit prompt",
-          "hint": "Prompt sent to the audit model. Supports the {prompt} placeholder. If the placeholder is missing, the user prompt is appended automatically."
-        }
-      },
-      "image_audit": {
-        "description": "Image audit",
-        "enable_ai_audit": {
-          "description": "Enable AI image audit",
-          "hint": "When enabled, call a chat model to audit generated images before sending them."
-        },
-        "ai_provider_id": {
-          "description": "AI audit model",
-          "hint": "Select the chat model provider used for image audit. Leave empty to use the current session model."
-        },
-        "max_retry_attempts": {
-          "description": "Audit model retry count",
-          "hint": "Maximum attempts when the audit model call fails, returns empty output, or cannot be parsed."
-        },
-        "ai_prompt": {
-          "description": "AI audit prompt",
-          "hint": "Prompt sent to the audit model. The current prompt is included only when {prompt} is present."
-        }
-      }
-    },
-    "prompt_templates": {
-      "description": "Prompt templates",
-      "hint": "Centrally configure preset and persona templates. View them with /预设 and use them by name with /生图.",
-      "presets": {
-        "description": "Preset prompts (legacy)",
-        "hint": "Legacy preset configuration kept only for upgrades: entries are migrated to \"Preset templates\" on the first load and are not used afterwards. Use \"Preset templates\" instead."
-      },
-      "preset_templates": {
-        "description": "Preset templates",
-        "hint": "Configure reusable presets: prompt, aspect ratio, resolution, and reference image. Applied from leading /生图 names or explicit preset parameters, and matched in the prompt body when body matching is enabled.",
-        "templates": {
-          "preset": {
-            "name": "Preset",
-            "hint": "Reusable image generation preset.",
-            "preset_name": {
-              "description": "Preset name",
-              "hint": "Used to match leading /生图 names, explicit preset parameters, and optional prompt-body matching."
-            },
-            "preset_prompt": {
-              "description": "Preset prompt",
-              "hint": "Joined into the prompt when generating images with this preset."
-            },
-            "preset_aspect_ratio": {
-              "description": "Aspect ratio",
-              "hint": "Optional. \"Do not override\" keeps the default aspect ratio.",
-              "labels": [
-                "Do not override",
-                "1:1",
-                "2:3",
-                "3:2",
-                "3:4",
-                "4:3",
-                "4:5",
-                "5:4",
-                "9:16",
-                "16:9",
-                "21:9"
-              ]
-            },
-            "preset_resolution": {
-              "description": "Resolution",
-              "hint": "Optional. \"Do not override\" keeps the default resolution.",
-              "labels": [
-                "Do not override",
-                "1K",
-                "1.5K",
-                "2K",
-                "4K"
-              ]
-            },
-            "preset_image": {
-              "description": "Preset reference image",
-              "hint": "Optional. Used as a reference image when the current model supports image-to-image."
-            }
-          }
-        }
-      },
-      "personas": {
-        "description": "Persona templates",
-        "hint": "Configure reusable persona descriptions and reference images. Applied from leading /生图 names or explicit persona parameters. Also matched in the prompt body when body matching is enabled.",
-        "templates": {
-          "persona": {
-            "name": "Persona",
-            "hint": "Reusable persona template.",
-            "persona_name": {
-              "description": "Persona name",
-              "hint": "Used to match leading /生图 names, explicit persona parameters, and optional prompt-body matching."
-            },
-            "persona_prompt": {
-              "description": "Persona description",
-              "hint": "Joined into the prompt when generating images with this persona."
-            },
-            "persona_image": {
-              "description": "Persona reference image",
-              "hint": "Optional. Used as a reference image when the current model supports image-to-image."
-            }
-          }
-        }
-      },
-      "prompt_body_template_match": {
-        "description": "Match names in prompt body",
-        "hint": "Disabled by default, so names are only matched at the start of the prompt. Selecting a type also matches its names in the prompt body.",
-        "labels": [
-          "Preset",
-          "Persona"
-        ]
-      }
     },
     "generation_task_history": {
       "description": "Task persistence",
@@ -1147,6 +292,14 @@
       "persisted_image_limit": {
         "description": "Persisted image limit",
         "hint": "Maximum number of persisted images to keep. The oldest images are removed first. Set to 0 for no limit."
+      },
+      "resume_tasks_on_reload": {
+        "description": "Resume unfinished tasks after reload",
+        "hint": "When enabled, queued and running tasks (including staged reference images and partial progress) are preserved across plugin reloads or restarts and resumed automatically. User-cancelled tasks are not resumed."
+      },
+      "resume_task_max_age_minutes": {
+        "description": "Max age for resumed tasks (minutes)",
+        "hint": "Applies when reload-resume is enabled. Unfinished tasks older than this limit are cancelled on startup instead of resumed. Set to 0 for no expiry."
       }
     }
   }
