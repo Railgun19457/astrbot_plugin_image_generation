@@ -515,3 +515,134 @@ class UsageManager:
         )[:overflow]
         for tracked_user_id in oldest_user_ids:
             del self._user_request_timestamps[tracked_user_id]
+
+    def list_today_active_scopes(self) -> list[str]:
+        """Return session UMOs that have recorded usage today.
+
+        Returns:
+            Deduplicated list of UMO strings active today.
+        """
+        today = self._today()
+        scopes: list[str] = []
+        seen: set[str] = set()
+        with self._lock:
+            for source in (
+                self._group_usage.get(today, {}),
+                self._usage_data.get(today, {}),
+            ):
+                for key, count in source.items():
+                    if count > 0 and key not in seen:
+                        seen.add(key)
+                        scopes.append(key)
+            for raw_key, count in self._user_usage.get(today, {}).items():
+                if count <= 0:
+                    continue
+                try:
+                    umo, _ = json.loads(raw_key)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(umo, str) and umo and umo not in seen:
+                    seen.add(umo)
+                    scopes.append(umo)
+        return scopes
+
+    def get_session_today_usage(self, umo: str) -> dict[str, Any]:
+        """Return today's quota usage summary for one session UMO.
+
+        Args:
+            umo: Target session UMO string.
+
+        Returns:
+            Dict with `used`, `reserved`, `limit`, `limit_enabled`, and `date`.
+        """
+        scope = str(umo or "").strip()
+        today = self._today()
+        with self._lock:
+            message_type: MessageType | None = None
+            with suppress(ValueError, TypeError):
+                message_type = MessageSession.from_str(scope).message_type
+            is_group = message_type == MessageType.GROUP_MESSAGE
+            target_scope = self._group_scope(scope) if is_group else scope
+            layer = "group" if is_group else "session"
+            used = self._used(today, layer, target_scope) if scope else 0
+            reserved = self._reserved(today, layer, target_scope) if scope else 0
+
+            # When group daily limit is off, surface personal usage recorded
+            # under this session so admins still see live daily activity.
+            if used == 0 and scope:
+                user_day = self._user_usage.get(today, {})
+                user_sum = 0
+                for raw_key, count in user_day.items():
+                    try:
+                        entry_umo, _ = json.loads(raw_key)
+                    except (ValueError, TypeError):
+                        continue
+                    if entry_umo == scope or (
+                        is_group and self._group_scope(entry_umo) == target_scope
+                    ):
+                        user_sum += count
+                used = user_sum
+
+            limit_enabled = bool(self._settings.enable_group_daily_limit)
+            limit = self._settings.group_daily_limit_count if limit_enabled else None
+            return {
+                "used": used,
+                "reserved": reserved,
+                "limit": limit,
+                "limit_enabled": limit_enabled,
+                "date": today,
+            }
+
+    def reset_session_today_usage(self, umos: Iterable[str]) -> int:
+        """Reset today's recorded usage and active cooldown for given session UMOs.
+
+        Args:
+            umos: Iterable of session UMO strings to reset.
+
+        Returns:
+            Number of unique sessions reset.
+        """
+        targets = [str(u or "").strip() for u in umos if str(u or "").strip()]
+        if not targets:
+            return 0
+        today = self._today()
+        changed = False
+        reset_count = 0
+        with self._lock:
+            group_day = self._group_usage.get(today, {})
+            usage_day = self._usage_data.get(today, {})
+            user_day = self._user_usage.get(today, {})
+            for umo in dict.fromkeys(targets):
+                group_scope = self._group_scope(umo)
+                session_touched = False
+
+                for key in list(group_day.keys()):
+                    if key == umo or key == group_scope:
+                        del group_day[key]
+                        session_touched = True
+                for key in list(usage_day.keys()):
+                    if (
+                        key == umo
+                        or key == group_scope
+                        or self._group_scope(key) == group_scope
+                    ):
+                        del usage_day[key]
+                        session_touched = True
+                for raw_key in list(user_day.keys()):
+                    try:
+                        entry_umo, _ = json.loads(raw_key)
+                    except (ValueError, TypeError):
+                        continue
+                    if entry_umo == umo or self._group_scope(entry_umo) == group_scope:
+                        del user_day[raw_key]
+                        session_touched = True
+                if umo in self._user_request_timestamps:
+                    del self._user_request_timestamps[umo]
+                    session_touched = True
+                if session_touched:
+                    changed = True
+                reset_count += 1
+
+            if changed:
+                self._save_usage_data()
+        return reset_count

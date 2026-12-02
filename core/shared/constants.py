@@ -94,6 +94,18 @@ DEFAULT_PERSIST_GENERATED_IMAGES = True
 DEFAULT_PERSISTED_IMAGE_LIMIT = 0
 """Default persisted image count limit; 0 keeps every persisted image."""
 
+DEFAULT_RESUME_TASKS_ON_RELOAD = False
+"""Default setting for resuming unfinished tasks after plugin reload."""
+
+DEFAULT_RESUME_TASK_MAX_AGE_MINUTES = 60
+"""Default max age in minutes for resuming unfinished tasks; 0 disables expiry."""
+
+DEFAULT_ENABLE_CROSS_CHANNEL_RETRY = False
+"""Default setting for retrying the same model across other configured channels."""
+
+DEFAULT_ENABLE_FALLBACK_MODELS = False
+"""Default setting for falling back to backup models after primary failure."""
+
 DEFAULT_GENERATION_IMAGE_COUNT = 1
 """Default image count per generation request."""
 

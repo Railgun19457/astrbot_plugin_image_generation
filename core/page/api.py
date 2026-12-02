@@ -22,6 +22,7 @@ from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability
 from ..tasks.models import GenerationTaskRecord
+from .config_api import PageConfigMixin
 from .payload import PagePayloadMixin
 from .stats import PageStatsMixin
 
@@ -29,7 +30,7 @@ PLUGIN_NAME = "astrbot_plugin_image_generation"
 PAGE_PREVIEW_MAX_BYTES = 12 * 1024 * 1024
 
 
-class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
+class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
     """Register and serve backend endpoints used by the Dashboard Page."""
 
     def __init__(self, plugin: Any) -> None:
@@ -94,6 +95,42 @@ class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
                 ["POST"],
                 "Switch the active image generation model from Page",
             ),
+            (
+                "/page/config",
+                self.page_get_config,
+                ["GET"],
+                "Get full plugin configuration for Dashboard Page",
+            ),
+            (
+                "/page/config/save",
+                self.page_save_config,
+                ["POST"],
+                "Save and hot-apply plugin configuration from Dashboard Page",
+            ),
+            (
+                "/page/providers/fetch-models",
+                self.page_fetch_provider_models,
+                ["POST"],
+                "Fetch remote model list for an image provider from Dashboard Page",
+            ),
+            (
+                "/page/session-models",
+                self.page_update_session_models,
+                ["POST"],
+                "Manage per-session model bindings from Dashboard Page",
+            ),
+            (
+                "/page/config/files/upload/<kind>",
+                self.page_upload_config_file,
+                ["POST"],
+                "Upload preset/persona reference image from Dashboard Page",
+            ),
+            (
+                "/page/config/files/preview",
+                self.page_preview_config_file,
+                ["GET"],
+                "Preview stored preset/persona reference image from Dashboard Page",
+            ),
         ]
         for route, handler, methods, description in page_routes:
             self.plugin.context.register_web_api(
@@ -109,14 +146,7 @@ class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
         Returns:
             Model choices in the same format the Dashboard Page offers.
         """
-        models: list[str] = []
-        for provider in getattr(
-            self.plugin.config_manager, "_all_provider_configs", []
-        ):
-            provider_name = provider.name.strip()
-            for model in provider.available_models:
-                models.append(f"{provider_name}/{model}" if provider_name else model)
-        return models
+        return self.plugin.config_manager.available_models
 
     def _model_capabilities(self) -> dict[str, dict[str, bool]]:
         """Return the adapter capabilities declared by each selectable model.
@@ -211,7 +241,10 @@ class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
                     "enabled": plugin.config_manager.enable_generation_task_history,
                     "limit": plugin.config_manager.generation_task_history_limit,
                     "retention_days": plugin.config_manager.generation_task_history_retention_days,
+                    "resume_tasks_on_reload": plugin.config_manager.resume_tasks_on_reload,
+                    "resume_task_max_age_minutes": plugin.config_manager.resume_task_max_age_minutes,
                 },
+                "session_model_count": len(plugin.session_model_store.all()),
             }
         )
 
@@ -585,12 +618,8 @@ class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
             for token in upload_tokens
             if (path := self._uploaded_image_path(str(token)))
         ]
-        if model and model != (
-            f"{plugin.config_manager.adapter_config.name}/{plugin.config_manager.adapter_config.model}"
-            if plugin.config_manager.adapter_config
-            else ""
-        ):
-            await plugin.switch_generation_model(model)
+        if model and model not in self._available_models():
+            return error_response(f"未知模型: {model}", status_code=400)
 
         # Page generation runs from Dashboard auth context. Prefer the signed-in
         # WebUI username so overview statistics can attribute tasks correctly.
@@ -610,6 +639,7 @@ class ImageGenerationPageAPI(PagePayloadMixin, PageStatsMixin):
             presets=presets,
             personas=personas,
             is_admin=True,
+            model=model or None,
         )
         if not result.ok:
             return error_response(

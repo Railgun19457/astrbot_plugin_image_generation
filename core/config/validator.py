@@ -40,6 +40,8 @@ MIN_NUMBER_VALUES: dict[str, int | float] = {
     "generation_runtime.max_queued_generation_tasks": 1,
     "generation_task_history.generation_task_history_limit": 1,
     "generation_task_history.generation_task_history_retention_days": 0,
+    "generation_task_history.persisted_image_limit": 0,
+    "generation_task_history.resume_task_max_age_minutes": 0,
     "generation.default_image_count": 1,
     "generation.max_image_count": 1,
     "generation.max_images_per_message": 1,

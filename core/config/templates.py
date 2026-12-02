@@ -510,18 +510,27 @@ class ConfigTemplateStoreMixin:
 
         prompt_templates_cfg["preset_templates"] = templates
         prompt_templates_cfg[PRESETS_MIGRATED_FIELD] = True
-        self._config.save_config()
+        self._persist_prompt_templates_config()
         return copied
 
     def _get_writable_prompt_templates_config(self) -> dict[str, Any]:
         """Return the grouped prompt-template config for command-side updates."""
-        value = self._config.setdefault("prompt_templates", {})
+        target = getattr(self, "_page_settings", self._config)
+        value = target.setdefault("prompt_templates", {})
         if isinstance(value, dict):
             return value
         logger.warning(f"{LOG} prompt_templates 配置格式错误，已重置为空对象")
         value = {}
-        self._config["prompt_templates"] = value
+        target["prompt_templates"] = value
         return value
+
+    def _persist_prompt_templates_config(self) -> None:
+        """Persist prompt templates to the standalone Page settings store."""
+        save_page = getattr(self, "_save_page_settings", None)
+        if callable(save_page):
+            save_page()
+        else:
+            self._config.save_config()
 
     def _save_presets_config(self) -> None:
         """Persist presets into the structured preset template config."""
@@ -540,7 +549,7 @@ class ConfigTemplateStoreMixin:
             }
             for preset in self._plugin_config.presets.values()
         ]
-        self._config.save_config()
+        self._persist_prompt_templates_config()
 
     def _load_personas(self, personas_config: Any) -> dict[str, PersonaTemplate]:
         """Load configured persona templates."""

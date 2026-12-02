@@ -18,6 +18,7 @@ from ..shared.logging import (
 from .models import (
     TERMINAL_GENERATION_STATUSES,
     GenerationQueueItem,
+    GenerationTaskItemStatus,
     GenerationTaskRecord,
     GenerationTaskStatus,
 )
@@ -60,68 +61,91 @@ class BackgroundTaskMixin:
                 exc_info=(type(exc), exc, exc.__traceback__),
             )
 
-    async def cancel_all(self):
-        """Cancel all running tasks."""
+    async def cancel_all(self, *, preserve_active_tasks: bool = False):
+        """Cancel all running tasks, optionally preserving active ones for reload.
+
+        Args:
+            preserve_active_tasks: When True, queued and running tasks (except
+                user-cancelled `cancelling` tasks) are kept in `queued` state
+                without settling quota so the reloaded plugin instance can resume
+                them on startup.
+        """
         self._accepting_generation_tasks = False
         self._generation_shutdown = True
+        self._preserving_active_tasks = bool(preserve_active_tasks)
 
-        queued_task_ids: list[str] = []
-        while True:
-            try:
-                queue_item = self._generation_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-            try:
-                if queue_item is not None:
-                    queued_task_ids.append(queue_item.task_id)
-            finally:
-                self._generation_queue.task_done()
+        try:
+            queued_task_ids: list[str] = []
+            while True:
+                try:
+                    queue_item = self._generation_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+                try:
+                    if queue_item is not None:
+                        queued_task_ids.append(queue_item.task_id)
+                finally:
+                    self._generation_queue.task_done()
 
-        for task_id in queued_task_ids:
-            self.mark_generation_task_cancelled(
-                task_id,
-                "插件卸载/重启导致任务中断",
+            for task_id in queued_task_ids:
+                record = self._generation_tasks.get(task_id)
+                if (
+                    preserve_active_tasks
+                    and record
+                    and record.status != GenerationTaskStatus.CANCELLING
+                ):
+                    record.status = GenerationTaskStatus.QUEUED
+                    record.message = "等待插件重载后恢复"
+                    continue
+                self.mark_generation_task_cancelled(
+                    task_id,
+                    "插件卸载/重启导致任务中断",
+                )
+
+            await self._wait_generation_notifications()
+
+            for task in list(self._running_generation_tasks):
+                if not task.done():
+                    task.cancel()
+
+            if self._running_generation_tasks:
+                await asyncio.gather(
+                    *self._running_generation_tasks,
+                    return_exceptions=True,
+                )
+
+            await self._wait_generation_notifications()
+
+            for _ in list(self._generation_workers):
+                self._generation_queue.put_nowait(None)
+
+            for worker in list(self._generation_workers):
+                if not worker.done():
+                    worker.cancel()
+
+            if self._generation_workers:
+                await asyncio.gather(*self._generation_workers, return_exceptions=True)
+
+            for task in list(self.background_tasks):
+                if not task.done():
+                    task.cancel()
+
+            if self.background_tasks:
+                await asyncio.gather(*self.background_tasks, return_exceptions=True)
+
+            self.background_tasks.clear()
+            self._generation_workers.clear()
+            self._running_generation_tasks.clear()
+            self._generation_terminal_notifying.clear()
+            self._generation_notification_tasks.clear()
+            self._generation_worker_target_count = 0
+            self._save_generation_tasks()
+            logger.debug(
+                f"{LOG} 所有后台任务已停止"
+                + ("（已保留未完成任务待重载恢复）" if preserve_active_tasks else "")
             )
-
-        await self._wait_generation_notifications()
-
-        for task in list(self._running_generation_tasks):
-            if not task.done():
-                task.cancel()
-
-        if self._running_generation_tasks:
-            await asyncio.gather(
-                *self._running_generation_tasks,
-                return_exceptions=True,
-            )
-
-        await self._wait_generation_notifications()
-
-        for _ in list(self._generation_workers):
-            self._generation_queue.put_nowait(None)
-
-        for worker in list(self._generation_workers):
-            if not worker.done():
-                worker.cancel()
-
-        if self._generation_workers:
-            await asyncio.gather(*self._generation_workers, return_exceptions=True)
-
-        for task in list(self.background_tasks):
-            if not task.done():
-                task.cancel()
-
-        if self.background_tasks:
-            await asyncio.gather(*self.background_tasks, return_exceptions=True)
-
-        self.background_tasks.clear()
-        self._generation_workers.clear()
-        self._running_generation_tasks.clear()
-        self._generation_terminal_notifying.clear()
-        self._generation_notification_tasks.clear()
-        self._generation_worker_target_count = 0
-        self._save_generation_tasks()
-        logger.debug(f"{LOG} 所有后台任务已取消")
+        finally:
+            self._preserving_active_tasks = False
 
 
 class GenerationQueueRunnerMixin:
@@ -288,6 +312,18 @@ class GenerationQueueRunnerMixin:
             if record and record.is_active:
                 self.mark_generation_task_succeeded(task_id, message="任务已完成")
         except asyncio.CancelledError:
+            record = self.get_generation_task(task_id)
+            if (
+                self.is_preserving_active_tasks_for_reload()
+                and record
+                and record.status != GenerationTaskStatus.CANCELLING
+            ):
+                for item in record.items.values():
+                    if item.status == GenerationTaskItemStatus.RUNNING:
+                        item.status = GenerationTaskItemStatus.PENDING
+                record.status = GenerationTaskStatus.QUEUED
+                record.message = "等待插件重载后恢复"
+                raise
             self.mark_generation_task_cancelled(task_id, "任务已取消")
             raise
         except Exception as exc:

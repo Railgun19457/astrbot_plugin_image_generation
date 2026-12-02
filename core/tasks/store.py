@@ -165,6 +165,10 @@ class GenerationTaskStore:
             "is_usage_limit_admin": record.is_usage_limit_admin,
             "quota_released": record.quota_released,
             "quota_settled": record.quota_settled,
+            "auto_send": record.auto_send,
+            "gif_requested": record.gif_requested,
+            "reference_image_paths": list(record.reference_image_paths),
+            "wakeup_meta": dict(record.wakeup_meta) if record.wakeup_meta else {},
         }
 
     def item_to_dict(self, item: GenerationTaskItem) -> dict[str, Any]:
@@ -275,6 +279,16 @@ class GenerationTaskStore:
             is_usage_limit_admin=bool(raw_record.get("is_usage_limit_admin", False)),
             quota_released=bool(raw_record.get("quota_released", False)),
             quota_settled=bool(raw_record.get("quota_settled", False)),
+            auto_send=bool(raw_record.get("auto_send", True)),
+            gif_requested=bool(raw_record.get("gif_requested", False)),
+            reference_image_paths=self._safe_str_list(
+                raw_record.get("reference_image_paths")
+            ),
+            wakeup_meta=(
+                dict(raw_record.get("wakeup_meta") or {})
+                if isinstance(raw_record.get("wakeup_meta"), dict)
+                else {}
+            ),
         )
 
     def items_from_raw(

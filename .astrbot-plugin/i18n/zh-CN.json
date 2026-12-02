@@ -20,7 +20,7 @@
         "cancelling": "取消中",
         "cancelled": "已取消",
         "pending": "等待中",
-      "notReady": "未初始化"
+        "notReady": "未初始化"
       },
       "form": {
         "eyebrow": "Create",
@@ -104,7 +104,119 @@
         "overview": "概览",
         "generate": "生成",
         "tasks": "任务",
-        "gallery": "图库"
+        "gallery": "图库",
+        "config": "配置"
+      },
+      "config": {
+        "title": "插件配置",
+        "unsaved": "有未保存的修改",
+        "synced": "配置已同步（热生效，无需重载插件）",
+        "discard": "还原修改",
+        "discarded": "已还原未保存的修改",
+        "save": "保存并热生效",
+        "saved": "配置已保存并热生效",
+        "common": {
+          "cancel": "取消",
+          "confirm": "确定",
+          "edit": "编辑",
+          "delete": "删除"
+        },
+        "nav": {
+          "sessions": "会话管理",
+          "models": "模型管理",
+          "providers": "图像供应商",
+          "generation": "生成与工具",
+          "templates": "预设与人设",
+          "limits": "使用限制",
+          "safety": "安全审核",
+          "runtime": "运行控制",
+          "toolsHistory": "恢复与持久化"
+        },
+        "models": {
+          "title": "模型管理与容灾策略",
+          "subtitle": "集中查看所有可用模型，拖动调整展示顺序与渠道优先级，并配置同模型跨渠道重试与失败回退链。修改后点击上方“保存并热生效”。",
+          "crossChannelTitle": "同模型跨渠道重试",
+          "crossChannelDesc": "当当前供应商请求失败后，自动按优先级尝试其他供应商中配置的同名模型。",
+          "fallbackTitle": "失败自动回退模型",
+          "fallbackDesc": "主模型（及同模型跨渠道重试）均失败后，按回退链优先级自动切换到备用模型继续生成。",
+          "multiChannelTitle": "同模型多渠道优先级",
+          "multiChannelDesc": "自动聚合在多个供应商中都配置了相同模型名的条目，拖动卡片即可调整跨渠道重试先后顺序。",
+          "noMultiChannel": "当前尚未检测到跨供应商同名模型。当 2 个及以上供应商配置了相同名称的模型时，会自动出现在这里并支持拖动排序。",
+          "globalFallbackTitle": "全局回退模型链",
+          "globalFallbackDesc": "当主模型未配置专属回退时，按以下顺序依次尝试回退模型；支持拖动调整回退优先级。",
+          "emptyFallback": "尚未添加全局回退模型。可从上方下拉框添加一个或多个备用模型，并拖动调整回退顺序。",
+          "allTitle": "全部可用模型",
+          "allDesc": "拖动模型卡片可统一调整 /生图模型、顶部选择器与控制台中的展示顺序，并可设为全局默认或配置单模型专属回退。"
+        },
+        "sessions": {
+          "title": "会话管理",
+          "subtitle": "统一管理各群聊与私聊的模型绑定、黑白名单、审核白名单与今日用量，支持批量操作并即时生效。",
+          "globalDefault": "全局默认模型",
+          "globalDefaultHint": "未单独指定模型的会话都会使用此模型；在此切换后即时生效。",
+          "noModels": "请先在供应商页配置模型",
+          "addSession": "添加会话绑定",
+          "clearInvalid": "清理 {count} 条失效绑定",
+          "resetAll": "全部恢复默认",
+          "resetAllTitle": "重置所有会话模型",
+          "resetAllConfirm": "确定清除全部 {count} 个会话的独立模型绑定，让它们统一跟随全局默认模型吗？",
+          "resetAllSuccess": "全部会话已恢复跟随全局默认",
+          "searchPlaceholder": "搜索群名 / 昵称 / 平台 / UMO / 模型",
+          "filterAll": "全部",
+          "filterOverride": "已独立配置",
+          "filterDefault": "跟随全局",
+          "noMatch": "没有匹配的会话",
+          "empty": "暂无已知会话记录，可点击右上角“添加会话绑定”手动填写 UMO。",
+          "group": "群聊",
+          "private": "私聊",
+          "overridden": "独立配置",
+          "invalidModel": "原模型已失效，已回退全局",
+          "invalidShort": "已失效",
+          "followGlobal": "跟随全局默认",
+          "followGlobalWithName": "跟随全局默认 ({model})",
+          "resetOne": "恢复跟随全局默认",
+          "globalSwitched": "全局默认模型已切换: {model}",
+          "boundSuccess": "会话模型已切换: {model}",
+          "resetSuccess": "会话已恢复跟随全局默认",
+          "invalidCleared": "已清理失效的会话模型绑定",
+          "addDialogTitle": "添加会话模型绑定",
+          "umoLabel": "会话 UMO",
+          "umoHint": "可在 AstrBot 日志、任务页详情或 /sid 指令中获取会话 UMO。",
+          "modelLabel": "绑定模型"
+        },
+        "providers": {
+          "title": "图像模型供应商",
+          "subtitle": "管理所有图像生成供应商接口、API 密钥、可用模型与适配器专属参数。修改后点击右上角“保存并热生效”。",
+          "add": "添加供应商",
+          "empty": "尚未配置任何图像供应商，点击右上角“添加供应商”开始配置。",
+          "unnamed": "未命名供应商",
+          "duplicate": "复制",
+          "modelsUnit": "个模型",
+          "keysUnit": "个密钥",
+          "pickTemplate": "选择供应商类型",
+          "editTitle": "编辑供应商 · {type}",
+          "createTitle": "添加供应商 · {type}",
+          "basicSection": "基础连接与模型",
+          "extraSection": "适配器专属参数",
+          "showKeys": "显示明文",
+          "hideKeys": "隐藏密钥",
+          "addKey": "添加密钥",
+          "fetchModels": "自动拉取模型",
+          "refetchModels": "重新拉取模型",
+          "applyEdit": "完成编辑",
+          "applyCreate": "添加供应商"
+        },
+        "templates": {
+          "matchTitle": "提示词正文匹配",
+          "matchHint": "默认仅在提示词开头连续匹配预设/人设名称；勾选后会额外扫描正文中的名称。",
+          "presetsTitle": "预设模板",
+          "presetsHint": "可复用的风格/画风预设，支持预设提示词、默认比例/分辨率和参考图。",
+          "addPreset": "新增预设",
+          "noPresets": "暂无预设模板",
+          "personasTitle": "人设模板",
+          "personasHint": "配置固定人物外观描述与角色参考图，方便自拍、头像或角色出镜场景直接调用。",
+          "addPersona": "新增人设",
+          "noPersonas": "暂无人设模板"
+        }
       },
       "overview": {
         "statsTitle": "使用统计",
@@ -122,10 +234,10 @@
         "modelMeta": "模型 {models}",
         "modelSuccessRate": "成功率 {rate}%",
         "noData": "暂无统计数据",
-      "rangeCaption": "{range} · 共 {total} 个任务",
-      "trendCaption": "{granularity} · 区间内 {total} 个任务",
-      "granularityHour": "按小时",
-      "granularityDay": "按天",
+        "rangeCaption": "{range} · 共 {total} 个任务",
+        "trendCaption": "{granularity} · 区间内 {total} 个任务",
+        "granularityHour": "按小时",
+        "granularityDay": "按天",
         "avgDuration": "平均耗时 {duration}"
       },
       "gallery": {
@@ -153,6 +265,11 @@
     }
   },
   "config": {
+    "console_config_notice": {
+      "labels": [
+        "左侧边栏「通用生图控制台 → 配置」"
+      ]
+    },
     "enable_llm_tool": {
       "labels": [
         "生图工具",
@@ -160,248 +277,6 @@
         "生图任务工具",
         "预设编辑工具"
       ]
-    },
-    "api_providers": {
-      "templates": {
-        "gemini": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "openai_chat": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "openai": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          },
-          "enable_streaming": {
-            "description": "使用 SSE 流式请求",
-            "hint": "文生图默认开启 SSE。部分兼容站点不支持流式时可关闭，改为普通 JSON 响应。GIF 输出始终禁用 SSE。"
-          },
-          "output_format": {
-            "description": "GPT Image 输出格式",
-            "hint": "文生图和图生图均生效。PNG 无损，JPEG 响应更小；GIF 为动图，需模型与账号支持 GIF 预览（如 GPT Image 2.6），并自动禁用 SSE。",
-            "labels": [
-              "png",
-              "jpeg",
-              "webp",
-              "gif"
-            ]
-          },
-          "auto_gif": {
-            "description": "自动识别 GIF",
-            "hint": "开启后，可用空格分隔的 gif 参数请求动图，例如 /生图 小猫摇尾巴 gif。大小写均可，需要模型和账号支持 GIF。"
-          },
-          "send_gif_storyboard": {
-            "description": "发送 GIF 分镜",
-            "hint": "部分供应商会附带静态分镜。开启时随动图返回分镜，分镜不占生成张数和每日额度。"
-          },
-          "frame_count": {
-            "description": "GIF 帧数",
-            "hint": "仅 GIF 输出生效，2～16 帧。帧数与帧尺寸共同受模型像素预算限制。"
-          },
-          "frame_duration_ms": {
-            "description": "GIF 每帧时长（毫秒）",
-            "hint": "仅 GIF 输出生效，20～2000 毫秒；接口按 10 毫秒取整。默认 9 帧 × 200 毫秒约为 1.8 秒。"
-          },
-          "gif_size": {
-            "description": "GIF 帧尺寸",
-            "hint": "仅 GIF 输出生效，替代普通宽高比和分辨率设置。默认 auto，由接口选择尺寸；也可填 512x512 等正整数宽x高，两边均须为 16 的倍数。超出模型像素预算时请减小尺寸或帧数。"
-          }
-        },
-        "volcengine_ark": {
-          "api_mode": {
-            "labels": [
-              "标准 API",
-              "Agent Plan"
-            ]
-          },
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          },
-          "output_format": {
-            "labels": [
-              "不发送",
-              "PNG",
-              "JPEG"
-            ]
-          },
-          "optimize_prompt_mode": {
-            "labels": [
-              "不发送",
-              "标准",
-              "快速"
-            ]
-          }
-        },
-        "siliconflow_adapter": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "gitee_ai": {
-          "image_endpoint": {
-            "labels": [
-              "自动",
-              "生成接口",
-              "编辑接口"
-            ]
-          },
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "agnes_ai": {
-          "api_region": {
-            "labels": [
-              "国际版",
-              "中国版"
-            ]
-          },
-          "response_format": {
-            "labels": [
-              "Base64",
-              "URL"
-            ]
-          },
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "grok": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        },
-        "codex_responses": {
-          "capability_options": {
-            "labels": ["文生图", "图生图"]
-          },
-          "endpoint": {
-            "description": "接口路径",
-            "hint": "相对接口地址拼接。默认 /codex/responses；标准 OpenAI Responses 可填 /v1/responses。"
-          }
-        },
-        "modelscope": {
-          "capability_options": {
-            "labels": ["文生图", "图生图", "宽高比", "分辨率"]
-          }
-        },
-        "custom_http": {
-          "request_method": {
-            "labels": [
-              "GET",
-              "POST",
-              "PUT",
-              "PATCH",
-              "DELETE"
-            ]
-          },
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          },
-          "image_result_type": {
-            "labels": [
-              "自动",
-              "Base64",
-              "Data URL",
-              "URL"
-            ]
-          }
-        },
-        "comfyui": {
-          "capability_options": {
-            "labels": [
-              "文生图",
-              "图生图",
-              "宽高比",
-              "分辨率"
-            ]
-          }
-        }
-      }
-    },
-    "generation": {
-      "default_aspect_ratio": {
-        "labels": [
-          "不指定",
-          "1:1",
-          "2:3",
-          "3:2",
-          "3:4",
-          "4:3",
-          "4:5",
-          "5:4",
-          "9:16",
-          "16:9",
-          "21:9"
-        ]
-      },
-      "default_resolution": {
-        "labels": [
-          "不指定",
-          "1K",
-          "2K",
-          "4K"
-        ]
-      },
-      "result_info_items": {
-        "labels": [
-          "耗时",
-          "模型",
-          "生成数量",
-          "用量",
-          "任务ID"
-        ]
-      }
     }
   }
 }
