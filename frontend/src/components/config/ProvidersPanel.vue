@@ -436,21 +436,13 @@
         <div v-if="codexAuth.authorizeUrl" class="oauth-link-box">
           <div class="oauth-link-box__head">
             <span class="oauth-link-box__label">
-              步骤 1：在浏览器打开以下登录链接完成 OpenAI 授权
+              步骤 1：复制下方 OpenAI 登录链接，在浏览器新标签页打开并完成登录
             </span>
             <div class="inline-actions">
               <v-btn
                 size="small"
                 color="primary"
                 variant="tonal"
-                prepend-icon="$openInNew"
-                @click="openCodexAuthorizeUrl"
-              >
-                打开登录页
-              </v-btn>
-              <v-btn
-                size="small"
-                variant="text"
                 prepend-icon="$copy"
                 @click="copyCodexAuthorizeUrl"
               >
@@ -458,9 +450,17 @@
               </v-btn>
             </div>
           </div>
-          <div class="oauth-link-box__url mono">{{ codexAuth.authorizeUrl }}</div>
+          <textarea
+            ref="codexAuthUrlInput"
+            :value="codexAuth.authorizeUrl"
+            readonly
+            rows="3"
+            class="oauth-link-box__textarea mono"
+            @focus="selectCodexAuthorizeUrl"
+            @click="selectCodexAuthorizeUrl"
+          />
           <div class="oauth-link-box__tip">
-            登录完成后浏览器会跳转到 <code>http://localhost:1455/auth/callback?code=...&amp;state=...</code>（远程服务器页面打不开属正常现象），复制地址栏完整 URL 粘贴到下方即可。
+            受插件页面沙箱限制无法直接弹出新窗口，请点击“复制链接”（或点击上方链接框后按 <code>Ctrl/Cmd + C</code>）并在新标签页打开。登录完成后浏览器会跳转到 <code>http://localhost:1455/auth/callback?code=...&amp;state=...</code>（页面打不开属正常现象），复制地址栏完整 URL 粘贴到下方即可。
           </div>
         </div>
 
@@ -1031,6 +1031,7 @@ const notify = inject("notify", () => {});
 const pickerOpen = ref(false);
 const showKeys = ref(false);
 const manualModelInput = ref("");
+const codexAuthUrlInput = ref(null);
 
 const editor = reactive({
   open: false,
@@ -1111,23 +1112,46 @@ async function startCodexOAuth() {
   }
 }
 
-function openCodexAuthorizeUrl() {
-  if (!codexAuth.authorizeUrl) {
+function selectCodexAuthorizeUrl() {
+  const el = codexAuthUrlInput.value;
+  if (!el) {
     return;
   }
-  window.open(codexAuth.authorizeUrl, "_blank", "noopener,noreferrer");
+  el.focus();
+  el.select();
+  try {
+    el.setSelectionRange(0, el.value.length);
+  } catch {
+    // Ignore selection errors on unsupported inputs.
+  }
 }
 
 async function copyCodexAuthorizeUrl() {
-  if (!codexAuth.authorizeUrl) {
+  const url = codexAuth.authorizeUrl;
+  if (!url) {
     return;
   }
-  try {
-    await navigator.clipboard.writeText(codexAuth.authorizeUrl);
-    notify("授权链接已复制到剪贴板");
-  } catch {
-    notify("复制失败，请手动选中上方链接复制", "error");
+  // 1. Try modern Clipboard API when allowed by origin/permissions.
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify("授权链接已复制到剪贴板，请在新标签页打开");
+      return;
+    } catch {
+      // Fall through to execCommand fallback inside sandboxed iframes.
+    }
   }
+  // 2. Fallback to selecting the readonly textarea + execCommand("copy").
+  selectCodexAuthorizeUrl();
+  try {
+    if (document.execCommand("copy")) {
+      notify("授权链接已复制到剪贴板，请在新标签页打开");
+      return;
+    }
+  } catch {
+    // Fall through to manual copy hint with text already selected.
+  }
+  notify("当前沙箱环境限制自动复制，已为你全选链接，请按 Ctrl/Cmd + C 复制", "warning");
 }
 
 async function completeCodexOAuth() {
@@ -2094,14 +2118,22 @@ function saveEditor() {
   color: var(--stats-text);
 }
 
-.oauth-link-box__url {
-  padding: 8px 10px;
+.oauth-link-box__textarea {
+  width: 100%;
+  padding: 10px 12px;
   border-radius: 8px;
+  border: 1px solid var(--stats-border);
   background: var(--stats-soft);
   font-size: 12px;
+  line-height: 1.5;
   word-break: break-all;
   color: var(--stats-text);
-  user-select: all;
+  resize: none;
+  outline: none;
+}
+
+.oauth-link-box__textarea:focus {
+  border-color: rgb(var(--v-theme-primary));
 }
 
 .oauth-link-box__tip {
