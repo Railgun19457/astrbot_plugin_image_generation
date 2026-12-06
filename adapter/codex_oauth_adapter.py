@@ -238,6 +238,15 @@ class CodexOAuthAdapter(BaseImageAdapter):
         images = self._extract_images_from_response(response_data, request.task_id)
         if images:
             return images, None
+        output_types = [
+            str(item.get("type") or "unknown")
+            for item in (response_data.get("output") or [])
+            if isinstance(item, dict)
+        ]
+        logger.warning(
+            f"{self._get_log_prefix(request.task_id)} Codex OAuth 响应未包含可提取的图片数据 "
+            f"(status={response_data.get('status')}, output_types={output_types})"
+        )
         return None, "Codex OAuth 响应未包含可提取的图片数据"
 
     def _build_payload(
@@ -326,20 +335,23 @@ class CodexOAuthAdapter(BaseImageAdapter):
                     )
 
                 content_type = (resp.headers.get("Content-Type") or "").lower()
-                if "text/event-stream" in content_type:
-                    response_data, sse_error = await self._consume_sse_response(
-                        resp, request.task_id
-                    )
-                    return resp.status, response_data, sse_error
+                if "application/json" in content_type:
+                    raw_body = await resp.read()
+                    try:
+                        data = json.loads(raw_body.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        return resp.status, None, "Codex OAuth 响应 JSON 解析失败"
+                    if not isinstance(data, dict):
+                        return resp.status, None, "Codex OAuth 响应必须是 JSON 对象"
+                    return resp.status, data, self._response_error(data)
 
-                raw_body = await resp.read()
-                try:
-                    data = json.loads(raw_body.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    return resp.status, None, "Codex OAuth 响应 JSON 解析失败"
-                if not isinstance(data, dict):
-                    return resp.status, None, "Codex OAuth 响应必须是 JSON 对象"
-                return resp.status, data, self._response_error(data)
+                # Codex Responses backend streams SSE with `stream=True` and may omit
+                # the `Content-Type` header altogether, so parse SSE by default while
+                # still supporting a direct JSON object fallback inside the reader.
+                response_data, sse_error = await self._consume_sse_response(
+                    resp, request.task_id
+                )
+                return resp.status, response_data, sse_error
         except Exception as exc:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(
@@ -355,12 +367,73 @@ class CodexOAuthAdapter(BaseImageAdapter):
         resp: aiohttp.ClientResponse,
         task_id: str | None,
     ) -> tuple[dict[str, Any] | None, str | None]:
-        """Read an SSE stream safely (supporting multi-MB base64 lines)."""
+        """Read an SSE stream safely (supporting multi-MB base64 payloads & omitted CT)."""
         buffer = bytearray()
         total_bytes = 0
         completed_response: dict[str, Any] | None = None
         output_items: list[dict[str, Any]] = []
+        output_item_ids: set[str] = set()
         last_error: str | None = None
+        data_lines: list[str] = []
+        raw_non_sse_lines: list[str] = []
+        seen_event_types: list[str] = []
+        saw_sse_field = False
+        first_line = True
+
+        def _record_event_type(event_type: str) -> None:
+            if event_type and event_type not in seen_event_types and len(seen_event_types) < 20:
+                seen_event_types.append(event_type)
+
+        def _record_output_item(item: dict[str, Any]) -> None:
+            item_id = str(item.get("id") or "").strip()
+            dedupe_key = item_id or f"index:{len(output_items)}"
+            if dedupe_key not in output_item_ids:
+                output_item_ids.add(dedupe_key)
+                output_items.append(item)
+
+        def _flush_data_block() -> bool:
+            nonlocal completed_response, last_error
+            if not data_lines:
+                return False
+            payload_str = "\n".join(data_lines).strip()
+            data_lines.clear()
+            done, event_type, event_resp, event_item, event_err = self._handle_sse_payload(
+                payload_str, task_id
+            )
+            _record_event_type(event_type)
+            if event_err:
+                last_error = event_err
+            if event_item is not None:
+                _record_output_item(event_item)
+            if event_resp is not None:
+                completed_response = event_resp
+            return done
+
+        def _process_line(raw_line: bytes) -> bool:
+            nonlocal first_line, saw_sse_field
+            line = raw_line.decode("utf-8", errors="replace")
+            if first_line:
+                line = line.removeprefix("\ufeff")
+                first_line = False
+            line = line.rstrip("\r\n")
+            if line == "":
+                return _flush_data_block()
+            if line.startswith(":"):
+                saw_sse_field = True
+                return False
+            if line.startswith("data:"):
+                saw_sse_field = True
+                value = line[5:]
+                if value.startswith(" "):
+                    value = value[1:]
+                data_lines.append(value)
+                return False
+            if line.startswith(("event:", "id:", "retry:")):
+                saw_sse_field = True
+                return False
+            if not saw_sse_field:
+                raw_non_sse_lines.append(line)
+            return False
 
         async for chunk in resp.content.iter_any():
             total_bytes += len(chunk)
@@ -373,82 +446,106 @@ class CodexOAuthAdapter(BaseImageAdapter):
                     break
                 raw_line = bytes(buffer[:newline_idx])
                 del buffer[: newline_idx + 1]
-                done, event_resp, event_item, event_err = self._handle_sse_line(
-                    raw_line, task_id
-                )
-                if event_err:
-                    last_error = event_err
-                if event_item is not None:
-                    output_items.append(event_item)
-                if event_resp is not None:
-                    completed_response = event_resp
-                if done:
+                if _process_line(raw_line):
                     break
             if completed_response is not None or last_error is not None:
                 break
 
         if buffer and completed_response is None and last_error is None:
-            _, event_resp, event_item, event_err = self._handle_sse_line(
-                bytes(buffer), task_id
-            )
-            if event_err:
-                last_error = event_err
-            if event_item is not None:
-                output_items.append(event_item)
-            if event_resp is not None:
-                completed_response = event_resp
+            _process_line(bytes(buffer))
+        if completed_response is None and last_error is None:
+            _flush_data_block()
 
         if last_error:
+            logger.warning(
+                f"{self._get_log_prefix(task_id)} Codex OAuth SSE 返回错误: "
+                f"{safe_log_error_body(last_error, 200)} (events={seen_event_types})"
+            )
             return None, last_error
+
+        # Fallback: non-SSE plain JSON object body when Content-Type was missing.
+        if completed_response is None and not output_items and not saw_sse_field and raw_non_sse_lines:
+            joined = "\n".join(raw_non_sse_lines).strip()
+            if joined.startswith("{"):
+                try:
+                    parsed = json.loads(joined)
+                except json.JSONDecodeError:
+                    return None, "Codex OAuth 响应 JSON 解析失败"
+                if isinstance(parsed, dict):
+                    if err := self._response_error(parsed):
+                        return None, err
+                    return parsed, None
+
         if completed_response is not None:
-            if output_items and not completed_response.get("output"):
-                completed_response = {**completed_response, "output": output_items}
+            if output_items:
+                existing_output = completed_response.get("output")
+                merged_output = (
+                    list(existing_output) if isinstance(existing_output, list) else []
+                )
+                existing_ids = {
+                    str(it.get("id") or "").strip()
+                    for it in merged_output
+                    if isinstance(it, dict) and str(it.get("id") or "").strip()
+                }
+                for item in output_items:
+                    item_id = str(item.get("id") or "").strip()
+                    if not item_id or item_id not in existing_ids:
+                        merged_output.append(item)
+                        if item_id:
+                            existing_ids.add(item_id)
+                completed_response = {**completed_response, "output": merged_output}
             if err := self._response_error(completed_response):
+                logger.warning(
+                    f"{self._get_log_prefix(task_id)} Codex OAuth 完成事件包含错误: "
+                    f"{safe_log_error_body(err, 200)}"
+                )
                 return None, err
             return completed_response, None
+
         if output_items:
             return {"output": output_items}, None
+
+        logger.warning(
+            f"{self._get_log_prefix(task_id)} Codex OAuth SSE 流未返回完成事件或图像结果 "
+            f"(bytes={total_bytes}, events={seen_event_types})"
+        )
         return None, "Codex OAuth SSE 流未返回完成事件或图像结果"
 
-    def _handle_sse_line(
+    def _handle_sse_payload(
         self,
-        raw_line: bytes,
+        data_str: str,
         task_id: str | None,
-    ) -> tuple[bool, dict[str, Any] | None, dict[str, Any] | None, str | None]:
-        line = raw_line.decode("utf-8", errors="replace").strip()
-        if not line or not line.startswith("data:"):
-            return False, None, None, None
-        data_str = line[5:].strip()
+    ) -> tuple[bool, str, dict[str, Any] | None, dict[str, Any] | None, str | None]:
         if not data_str or data_str == "[DONE]":
-            return data_str == "[DONE]", None, None, None
+            return data_str == "[DONE]", "[DONE]" if data_str == "[DONE]" else "", None, None, None
         try:
             event = json.loads(data_str)
         except json.JSONDecodeError:
             logger.debug(f"{self._get_log_prefix(task_id)} 忽略无法解析的 SSE 片段")
-            return False, None, None, None
+            return False, "", None, None, None
         if not isinstance(event, dict):
-            return False, None, None, None
+            return False, "", None, None, None
 
         event_type = str(event.get("type") or "").strip().lower()
         if event_type in {"error", "response.error"}:
             err = event.get("error") or event.get("message") or event
-            return True, None, None, f"Codex OAuth 返回错误: {safe_log_error_body(err, 200)}"
+            return True, event_type, None, None, f"Codex OAuth 返回错误: {safe_log_error_body(err, 200)}"
 
         if event_type in {"response.failed", "response.incomplete"}:
             resp_obj = event.get("response") if isinstance(event.get("response"), dict) else event
             err_msg = self._response_error(resp_obj) or f"Codex OAuth 请求未完成 ({event_type})"
-            return True, None, None, err_msg
+            return True, event_type, None, None, err_msg
 
         if event_type == "response.completed":
             resp_obj = event.get("response") if isinstance(event.get("response"), dict) else event
-            return True, resp_obj, None, None
+            return True, event_type, resp_obj, None, None
 
         if event_type == "response.output_item.done":
             item = event.get("item")
-            if isinstance(item, dict) and item.get("type") == "image_generation_call":
-                return False, None, item, None
+            if isinstance(item, dict):
+                return False, event_type, None, item, None
 
-        return False, None, None, None
+        return False, event_type, None, None, None
 
     def _response_error(self, response_data: dict[str, Any]) -> str | None:
         error = response_data.get("error")
@@ -482,6 +579,23 @@ class CodexOAuthAdapter(BaseImageAdapter):
                         if decoded:
                             images.append(decoded)
                             break
+                continue
+
+            content = item.get("content")
+            if isinstance(content, list):
+                for part in content:
+                    if not isinstance(part, dict):
+                        continue
+                    part_type = str(part.get("type") or "").strip().lower()
+                    if part_type not in {"output_image", "image"}:
+                        continue
+                    for field in ("image_base64", "b64_json", "data", "result", "base64"):
+                        raw = part.get(field)
+                        if isinstance(raw, str) and raw.strip():
+                            decoded = self._decode_base64_str(raw, task_id)
+                            if decoded:
+                                images.append(decoded)
+                                break
         return images
 
     def _decode_base64_str(self, raw: str, task_id: str | None) -> bytes | None:

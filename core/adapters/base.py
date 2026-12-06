@@ -432,9 +432,10 @@ class BaseImageAdapter(abc.ABC):
             if attempt < self.max_retry_attempts - 1:
                 self._rotate_api_key()
                 # Apply exponential backoff after rotating through all keys.
-                if (attempt + 1) % max(1, len(self.api_keys)) == 0:
+                key_count = max(1, len(self.api_keys))
+                if (attempt + 1) % key_count == 0:
                     await asyncio.sleep(
-                        min(2 ** ((attempt + 1) // len(self.api_keys)), 10)
+                        min(2 ** ((attempt + 1) // key_count), 10)
                     )
 
         logger.warning(
