@@ -46,6 +46,11 @@ ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
     },
     AdapterType.AGNES_AI: {"response_format": "base64"},
     AdapterType.CODEX_RESPONSES: {"endpoint": "/codex/responses"},
+    AdapterType.CODEX_OAUTH: {
+        "auth_profile": "default",
+        "controller_model": "",
+        "output_format": "",
+    },
 }
 LOG = log_prefix("Config")
 
@@ -91,6 +96,7 @@ class ConfigProviderParserMixin:
                 in {
                     AdapterType.CUSTOM_HTTP,
                     AdapterType.CODEX_RESPONSES,
+                    AdapterType.CODEX_OAUTH,
                     AdapterType.COMFYUI,
                 },
             ),

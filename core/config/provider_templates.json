@@ -1036,6 +1036,111 @@
       }
     }
   },
+  "codex_oauth": {
+    "name": "Codex OAuth（OpenAI 账号授权）",
+    "hint": "内置独立 OpenAI OAuth2 PKCE 授权登录，直接在通用生图控制台登录自己的 Codex / ChatGPT 账号并调用 GPT Image 生图与多参考图编辑，无需额外购买 API 密钥或依赖第三方插件。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "Codex OAuth"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "Codex Responses 服务根地址，默认 https://chatgpt.com/backend-api/codex。",
+        "type": "string",
+        "default": "https://chatgpt.com/backend-api/codex"
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。留空时自动沿用容器/系统环境变量代理。",
+        "type": "string",
+        "default": ""
+      },
+      "auth_profile": {
+        "description": "授权配置档名称",
+        "hint": "用于区分多账号 OAuth 凭据（默认 default）；独立保存在插件数据目录，不写入导出配置。",
+        "type": "string",
+        "default": "default"
+      },
+      "controller_model": {
+        "description": "主控聊天模型覆盖（可选）",
+        "hint": "调用 Codex Responses 的主控模型（如 gpt-6.2-sol、gpt-5.4）；留空时自动使用授权账号拉取到的默认模型。",
+        "type": "string",
+        "default": ""
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "授权完成后可点击“自动拉取模型”获取 GPT Image 及账号可用模型，默认支持 gpt-image-2.6-sunburst 等。",
+        "type": "list",
+        "default": [
+          "gpt-image-2.6-sunburst",
+          "gpt-image-2.6-flare",
+          "gpt-image-2.5-sunburst",
+          "gpt-image-2.5-flare",
+          "gpt-image-2"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "支持文生图、多参考图编辑与宽高比映射（映射为 1024x1024 / 1536x1024 / 1024x1536）。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "宽高比"
+        ]
+      },
+      "output_format": {
+        "description": "输出格式",
+        "hint": "留空使用后端默认格式；当前 Codex OAuth 后端不支持 GIF 输出。",
+        "type": "string",
+        "options": [
+          "",
+          "png",
+          "jpeg",
+          "webp"
+        ],
+        "labels": [
+          "默认（由后端决定）",
+          "PNG",
+          "JPEG",
+          "WebP"
+        ],
+        "default": ""
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 0
+      }
+    }
+  },
   "comfyui": {
     "name": "ComfyUI 工作流",
     "hint": "调用本机或远程 ComfyUI，通过 /prompt 提交 API 格式工作流并轮询结果。",

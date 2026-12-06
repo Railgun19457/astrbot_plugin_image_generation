@@ -1,0 +1,51 @@
+# Codex OAuth 接口配置（OpenAI 账号授权）
+
+`codex_oauth` 适配器在插件内部内置了完整的 OpenAI OAuth2 PKCE 授权与令牌刷新流程，用户无需额外购买 OpenAI API Key，也无需安装任何第三方 OAuth 插件，直接在「通用生图控制台」登录自己的 ChatGPT / OpenAI Codex 账号即可调用 GPT Image 生图与多参考图编辑。
+
+当前版本支持：
+
+- 内置 OpenAI OAuth2 PKCE 授权登录（支持回调 URL、`code#state` 以及导入 Codex CLI 的 `auth.json`）
+- 凭据独立保存在插件数据目录 `codex_oauth_credentials.json`（权限 `0600`），不会写入导出的配置 JSON，也不向前端暴露原始令牌
+- 自动刷新过期令牌（并发刷新加锁，并在遇到 HTTP 401 时自动刷新重试一次）
+- 支持多配置档（`auth_profile`），可同时绑定多个 OpenAI 账号
+- 一键「自动拉取模型」校验账号授权、拉取可用 Codex 主控模型与 GPT Image 模型列表
+- 文生图与多参考图编辑（自动透传当前消息图片、引用图、预设参考图与人设参考图）
+- 宽高比映射到 GPT Image 尺寸（`1:1 → 1024x1024`，横图 `16:9 / 4:3 / 3:2 / 5:4 / 21:9 → 1536x1024`，竖图 `9:16 / 3:4 / 2:3 / 4:5 / 1:2 → 1024x1536`）
+- 流式 SSE 响应解析（支持大体积 Base64 图片块）与可选 `png` / `jpeg` / `webp` 输出格式
+
+暂不支持：
+
+- GIF 动图输出（Codex OAuth 后端当前拒绝 `output_format="gif"`）
+- 显式 `resolution` 档位参数
+
+## 快速配置
+
+1. 打开左侧边栏 **通用生图控制台 → 配置 → 供应商**，点击 **添加供应商**，选择 **Codex OAuth（OpenAI 账号授权）**。
+2. 填写供应商名称（默认 `Codex OAuth`）；如需走代理可填写代理地址（留空时自动沿用容器或系统环境变量代理）。
+3. 在 **OpenAI Codex 账号授权** 区块点击 **获取授权链接**，在浏览器中打开生成的 OpenAI 登录链接并完成登录。
+4. 登录完成后浏览器会跳转到 `http://localhost:1455/auth/callback?code=...&state=...`（远程部署时页面打不开属正常现象），复制地址栏中的**完整回调 URL**，粘贴到页面输入框后点击 **完成授权**（也可直接粘贴 `~/.codex/auth.json` 内容导入）。
+5. 授权成功后，点击 **自动拉取模型** 获取可用的 GPT Image 模型（默认已包含 `gpt-image-2.6-sunburst` 等），点击 **完成编辑** 并保存热生效。
+6. 在 **生图模型** 或通过 `/生图模型` 切换到 `Codex OAuth/gpt-image-2.6-sunburst` 即可生图。
+
+## 专属配置项
+
+| 配置键 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `base_url` | `https://chatgpt.com/backend-api/codex` | Codex Responses 服务根地址。 |
+| `proxy` | `""` | 可选 HTTP 代理；留空时自动继承容器/系统的 `HTTP_PROXY` / `HTTPS_PROXY`。 |
+| `auth_profile` | `"default"` | OAuth 凭据配置档名称，用于区分多个独立授权账号。 |
+| `controller_model` | `""` | 调用 Codex Responses 的主控聊天模型（如 `gpt-6.2-sol`、`gpt-5.4`）；留空时自动使用授权后从账号目录拉取到的首个可用模型。 |
+| `output_format` | `""` | 可选 `png`、`jpeg`、`webp`；留空由后端决定。 |
+
+## 模型名解析规则
+
+在 **可用模型列表** 中选择的模型按以下规则组装请求：
+
+- 以 `gpt-image-` 开头（如 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.5-flare`、`gpt-image-2`）：写入 `image_generation` 工具的 `model` 字段，主控模型取 `controller_model` 或账号自动探测的默认模型。
+- `default`：使用自动探测的主控模型与默认 `gpt-image-2.6-sunburst`。
+- 其他模型名（如 `gpt-6.2-sol`、`gpt-5.4`）：直接作为主控模型发送，并调用默认 GPT Image 工具生图。
+
+## 安全提示
+
+- 回调地址中的 `code` 与本地保存的 `codex_oauth_credentials.json` 均属于敏感凭据，请勿发到群聊、公开日志或截图分享。
+- 避免将同一份 `refresh_token` 同时交给多个独立服务并发刷新，否则可能因 OpenAI 令牌轮换导致旧令牌失效；建议在通用生图控制台独立完成一次 OAuth 登录。

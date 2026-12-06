@@ -290,7 +290,10 @@ class PageConfigMixin:
         if not isinstance(provider, dict):
             return error_response("供应商配置格式无效", status_code=400)
         try:
-            result = await fetch_provider_models(provider)
+            result = await fetch_provider_models(
+                provider,
+                oauth_store=self.plugin.codex_oauth_store,
+            )
         except ValueError as exc:
             return error_response(str(exc), status_code=400)
         except Exception as exc:  # noqa: BLE001
@@ -532,3 +535,75 @@ class PageConfigMixin:
                 ),
             }
         )
+
+    async def page_codex_oauth_status(self):
+        """Return safe non-secret Codex OAuth status for one auth profile."""
+        profile = str(request.query.get("profile", "") or "default").strip()
+        status = self.plugin.codex_oauth_store.get_status(profile)
+        return json_response({"ok": True, **status})
+
+    async def page_codex_oauth_start(self):
+        """Start one Codex OAuth2 PKCE login flow and return the authorize URL."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        profile = str(payload.get("profile") or "default").strip()
+        flow = self.plugin.codex_oauth_store.start_flow(profile)
+        return json_response({"ok": True, **flow})
+
+    async def page_codex_oauth_complete(self):
+        """Exchange callback URL / code#state or import auth.json for Codex OAuth."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        profile = str(payload.get("profile") or "default").strip()
+        raw_input = str(payload.get("input") or "").strip()
+        proxy = str(payload.get("proxy") or "").strip() or None
+        base_url = str(payload.get("base_url") or "").strip() or None
+        try:
+            status = await self.plugin.codex_oauth_store.complete_flow(
+                raw_input,
+                profile=profile,
+                proxy=proxy,
+                base_url=base_url,
+            )
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                f"{LOG} Codex OAuth 完成授权失败: {safe_log_text(exc, 200)}",
+                exc_info=True,
+            )
+            return error_response(f"完成授权失败: {exc}", status_code=500)
+        return json_response({"ok": True, **status})
+
+    async def page_codex_oauth_refresh(self):
+        """Force-refresh Codex OAuth tokens for one auth profile."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        profile = str(payload.get("profile") or "default").strip()
+        proxy = str(payload.get("proxy") or "").strip() or None
+        try:
+            status = await self.plugin.codex_oauth_store.refresh_profile(
+                profile,
+                proxy=proxy,
+            )
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                f"{LOG} Codex OAuth 刷新令牌失败: {safe_log_text(exc, 200)}",
+                exc_info=True,
+            )
+            return error_response(f"刷新令牌失败: {exc}", status_code=500)
+        return json_response({"ok": True, **status})
+
+    async def page_codex_oauth_disconnect(self):
+        """Disconnect and remove stored Codex OAuth credentials for one profile."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        profile = str(payload.get("profile") or "default").strip()
+        status = self.plugin.codex_oauth_store.disconnect(profile)
+        return json_response({"ok": True, **status})
