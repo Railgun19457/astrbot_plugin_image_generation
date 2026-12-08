@@ -559,13 +559,11 @@ class PageConfigMixin:
         profile = str(payload.get("profile") or "default").strip()
         raw_input = str(payload.get("input") or "").strip()
         proxy = str(payload.get("proxy") or "").strip() or None
-        base_url = str(payload.get("base_url") or "").strip() or None
         try:
             status = await self.plugin.codex_oauth_store.complete_flow(
                 raw_input,
                 profile=profile,
                 proxy=proxy,
-                base_url=base_url,
             )
         except ValueError as exc:
             return error_response(str(exc), status_code=400)

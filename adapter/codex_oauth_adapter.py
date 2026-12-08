@@ -57,6 +57,19 @@ class CodexOAuthAdapter(BaseImageAdapter):
     VALID_OUTPUT_FORMATS: ClassVar[frozenset[str]] = frozenset(
         {"", "png", "jpeg", "webp"}
     )
+    NON_RETRYABLE_OAUTH_ERROR_KEYWORDS: ClassVar[tuple[str, ...]] = (
+        "凭据管理器未初始化",
+        "尚未授权",
+        "缺少 chatgpt_account_id",
+        "无刷新令牌",
+        "请重新授权",
+        "oauth 令牌刷新失败",
+        "oauth 令牌请求失败",
+        "oauth 令牌接口返回格式异常",
+        "oauth 响应缺少 access_token",
+        "refresh_token",
+        "invalid_grant",
+    )
 
     def __init__(
         self,
@@ -81,10 +94,21 @@ class CodexOAuthAdapter(BaseImageAdapter):
         return normalize_auth_profile(self.config.extra.get("auth_profile"))
 
     def _responses_url(self) -> str:
-        base = (self.base_url or self.DEFAULT_BASE_URL).strip().rstrip("/")
-        if base.endswith("/responses"):
-            return base
-        return f"{base}/responses"
+        return f"{self.DEFAULT_BASE_URL.strip().rstrip('/')}/responses"
+
+    def _is_retryable_error(self, error: str) -> bool:
+        """Treat deterministic OAuth auth/refresh failures as non-retryable."""
+        if not error:
+            return True
+        if self._extract_status_code(error) == 401:
+            return False
+        normalized = error.lower()
+        if any(
+            keyword in normalized
+            for keyword in self.NON_RETRYABLE_OAUTH_ERROR_KEYWORDS
+        ):
+            return False
+        return super()._is_retryable_error(error)
 
     def _get_output_format(self) -> str:
         return str(self.config.extra.get("output_format") or "").strip().lower()
@@ -171,7 +195,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
             try:
                 await self.oauth_store.fetch_models(
                     profile,
-                    base_url=self.base_url or self.DEFAULT_BASE_URL,
                     proxy=self.proxy,
                 )
                 creds = await self.oauth_store.get_valid_credentials(
@@ -212,6 +235,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
             creds,
             request,
             start_time,
+            log_unauthorized=False,
         )
         if status == 401:
             try:
@@ -228,6 +252,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
                 creds,
                 request,
                 start_time,
+                log_unauthorized=True,
             )
 
         if error:
@@ -300,6 +325,8 @@ class CodexOAuthAdapter(BaseImageAdapter):
         creds: CodexOAuthCredentials,
         request: GenerationRequest,
         start_time: float,
+        *,
+        log_unauthorized: bool = True,
     ) -> tuple[int, dict[str, Any] | None, str | None]:
         headers = build_codex_backend_headers(
             creds.access_token,
@@ -320,7 +347,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
                 if not 200 <= resp.status < 300:
                     error_text = await resp.text()
                     self._log_debug_json_text("响应", error_text, request.task_id)
-                    if resp.status != 401:
+                    if resp.status != 401 or log_unauthorized:
                         self._log_api_error(
                             request,
                             resp.status,

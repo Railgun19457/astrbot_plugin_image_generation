@@ -1048,12 +1048,6 @@
         "type": "string",
         "default": "Codex OAuth"
       },
-      "base_url": {
-        "description": "接口地址",
-        "hint": "Codex Responses 服务根地址，默认 https://chatgpt.com/backend-api/codex。",
-        "type": "string",
-        "default": "https://chatgpt.com/backend-api/codex"
-      },
       "proxy": {
         "description": "代理地址",
         "hint": "可选，示例：http://127.0.0.1:7890。留空时自动沿用容器/系统环境变量代理。",

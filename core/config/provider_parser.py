@@ -84,7 +84,11 @@ class ConfigProviderParserMixin:
         if not adapter_type:
             return None
 
-        base_url = str(provider_item.get("base_url") or "").strip()
+        base_url = (
+            ""
+            if adapter_type == AdapterType.CODEX_OAUTH
+            else str(provider_item.get("base_url") or "").strip()
+        )
         proxy = str(provider_item.get("proxy") or "").strip() or None
 
         return AdapterConfig(
@@ -96,7 +100,6 @@ class ConfigProviderParserMixin:
                 in {
                     AdapterType.CUSTOM_HTTP,
                     AdapterType.CODEX_RESPONSES,
-                    AdapterType.CODEX_OAUTH,
                     AdapterType.COMFYUI,
                 },
             ),

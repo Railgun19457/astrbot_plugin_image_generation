@@ -253,11 +253,9 @@ async def fetch_provider_models(
         if oauth_store is None:
             raise ValueError("Codex OAuth 凭据管理器未初始化")
         profile = str(provider.get("auth_profile") or "default").strip() or "default"
-        base_url = str(provider.get("base_url") or "").strip() or None
         proxy = str(provider.get("proxy") or "").strip() or None
         return await oauth_store.fetch_models(
             profile,
-            base_url=base_url,
             proxy=proxy,
         )
 

@@ -583,7 +583,6 @@ class CodexOAuthStore:
         *,
         profile: str | None = None,
         proxy: str | None = None,
-        base_url: str | None = None,
     ) -> dict[str, Any]:
         """Complete authorization from callback URL, `code#state`, or `auth.json`."""
         self._prune_pending_flows()
@@ -593,12 +592,26 @@ class CodexOAuthStore:
             raise ValueError("请粘贴授权后的回调地址、code#state 或 auth.json 内容")
 
         if stripped.startswith("{"):
-            token_data = parse_auth_json(stripped)
-            if not token_data.get("access_token") and token_data.get("refresh_token"):
-                token_data = await refresh_access_token(
-                    token_data["refresh_token"],
+            parsed_data = parse_auth_json(stripped)
+            token_data = dict(parsed_data)
+            if not parsed_data.get("access_token") and parsed_data.get("refresh_token"):
+                refreshed = await refresh_access_token(
+                    parsed_data["refresh_token"],
                     proxy=proxy,
                 )
+                token_data = {
+                    "access_token": refreshed.get("access_token") or "",
+                    "refresh_token": refreshed.get("refresh_token")
+                    or parsed_data.get("refresh_token")
+                    or "",
+                    "expires_at": refreshed.get("expires_at")
+                    or parsed_data.get("expires_at")
+                    or "",
+                    "email": refreshed.get("email") or parsed_data.get("email") or "",
+                    "account_id": refreshed.get("account_id")
+                    or parsed_data.get("account_id")
+                    or "",
+                }
         else:
             code, state = parse_authorization_input(stripped)
             pending = self._pop_pending_flow(key, state)
@@ -610,20 +623,26 @@ class CodexOAuthStore:
 
         now_iso = datetime.now(timezone.utc).isoformat()
         existing = self._profiles.get(key)
+        incoming_account_id = str(token_data.get("account_id") or "").strip()
+        same_account = bool(
+            existing
+            and existing.account_id
+            and incoming_account_id
+            and existing.account_id == incoming_account_id
+        )
         creds = CodexOAuthCredentials(
             profile=key,
             access_token=token_data.get("access_token", ""),
             refresh_token=token_data.get("refresh_token")
-            or (existing.refresh_token if existing else ""),
+            or (existing.refresh_token if same_account else ""),
             expires_at=token_data.get("expires_at", ""),
-            email=token_data.get("email") or (existing.email if existing else ""),
-            account_id=token_data.get("account_id")
-            or (existing.account_id if existing else ""),
+            email=token_data.get("email") or (existing.email if same_account else ""),
+            account_id=incoming_account_id,
             default_controller_model=(
-                existing.default_controller_model if existing else ""
+                existing.default_controller_model if same_account else ""
             ),
             discovered_models=(
-                list(existing.discovered_models) if existing else []
+                list(existing.discovered_models) if same_account else []
             ),
             updated_at=now_iso,
         )
@@ -644,7 +663,6 @@ class CodexOAuthStore:
         with suppress(Exception):
             await self.fetch_models(
                 key,
-                base_url=base_url,
                 proxy=proxy,
             )
 
@@ -752,7 +770,6 @@ class CodexOAuthStore:
         self,
         profile: str | None = None,
         *,
-        base_url: str | None = None,
         proxy: str | None = None,
     ) -> dict[str, Any]:
         """Query Codex `/models` using the profile's OAuth credentials.
@@ -761,7 +778,7 @@ class CodexOAuthStore:
         returns selectable GPT Image models plus discovered controller models.
         """
         key = normalize_auth_profile(profile)
-        root = str(base_url or CODEX_DEFAULT_BASE_URL).strip().rstrip("/")
+        root = CODEX_DEFAULT_BASE_URL.strip().rstrip("/")
         url = f"{root}/models"
         proxy_url = str(proxy or "").strip() or None
 

@@ -99,7 +99,7 @@
           </div>
 
           <div
-            v-if="item.base_url"
+            v-if="item.base_url && item.__template_key !== 'codex_oauth'"
             class="provider-card__url"
             :title="item.base_url"
           >
@@ -381,7 +381,9 @@
               <div class="oauth-status-box__title">
                 {{
                   codexAuth.status.expired
-                    ? "已授权（访问令牌已过期，将自动刷新）"
+                    ? codexAuth.status.has_refresh_token
+                      ? "已授权（访问令牌已过期，将自动刷新）"
+                      : "访问令牌已过期（无刷新令牌，请重新授权）"
                     : "已完成 OpenAI Codex 账号授权"
                 }}
               </div>
@@ -411,6 +413,7 @@
             class="inline-actions"
           >
             <v-btn
+              v-if="codexAuth.status.has_refresh_token"
               size="small"
               variant="tonal"
               color="primary"
@@ -1004,7 +1007,7 @@
 </template>
 
 <script setup>
-import { computed, inject, reactive, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";
@@ -1062,7 +1065,19 @@ const codexAuth = reactive({
   status: null,
 });
 
+let codexStatusTimer = null;
+let codexStatusRequestSeq = 0;
+
+function clearCodexStatusTimer() {
+  if (codexStatusTimer !== null) {
+    window.clearTimeout(codexStatusTimer);
+    codexStatusTimer = null;
+  }
+}
+
 function resetCodexAuthState() {
+  clearCodexStatusTimer();
+  codexStatusRequestSeq += 1;
   codexAuth.loadingStatus = false;
   codexAuth.starting = false;
   codexAuth.completing = false;
@@ -1079,19 +1094,39 @@ function currentCodexProfile() {
 }
 
 async function loadCodexOAuthStatus() {
-  if (editor.templateKey !== "codex_oauth") {
+  clearCodexStatusTimer();
+  if (!editor.open || editor.templateKey !== "codex_oauth") {
     return;
   }
+  const requestSeq = ++codexStatusRequestSeq;
+  const profile = currentCodexProfile();
   codexAuth.loadingStatus = true;
   codexAuth.error = "";
   try {
-    codexAuth.status = await apiGet("page/codex-oauth/status", {
-      profile: currentCodexProfile(),
+    const status = await apiGet("page/codex-oauth/status", {
+      profile,
     });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
   } catch (error) {
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
     codexAuth.error = error?.message || "读取 Codex OAuth 状态失败";
   } finally {
-    codexAuth.loadingStatus = false;
+    if (requestSeq === codexStatusRequestSeq) {
+      codexAuth.loadingStatus = false;
+    }
   }
 }
 
@@ -1162,12 +1197,20 @@ async function completeCodexOAuth() {
   codexAuth.completing = true;
   codexAuth.error = "";
   try {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
     const res = await apiPost("page/codex-oauth/complete", {
       profile: currentCodexProfile(),
       input,
       proxy: editor.form.proxy || "",
-      base_url: editor.form.base_url || "",
     });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
     codexAuth.status = res;
     codexAuth.callbackInput = "";
     codexAuth.authorizeUrl = "";
@@ -1184,10 +1227,20 @@ async function refreshCodexOAuth() {
   codexAuth.refreshing = true;
   codexAuth.error = "";
   try {
-    codexAuth.status = await apiPost("page/codex-oauth/refresh", {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
+    const status = await apiPost("page/codex-oauth/refresh", {
       profile: currentCodexProfile(),
       proxy: editor.form.proxy || "",
     });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
     notify("Codex OAuth 令牌已刷新");
   } catch (error) {
     codexAuth.error = error?.message || "刷新令牌失败";
@@ -1201,9 +1254,19 @@ async function disconnectCodexOAuth() {
   codexAuth.disconnecting = true;
   codexAuth.error = "";
   try {
-    codexAuth.status = await apiPost("page/codex-oauth/disconnect", {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
+    const status = await apiPost("page/codex-oauth/disconnect", {
       profile: currentCodexProfile(),
     });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
     codexAuth.authorizeUrl = "";
     codexAuth.callbackInput = "";
     notify("已解除 Codex OAuth 授权");
@@ -1216,13 +1279,31 @@ async function disconnectCodexOAuth() {
 }
 
 watch(
-  () => (editor.open && editor.templateKey === "codex_oauth" ? editor.form.auth_profile : null),
-  (val) => {
-    if (val !== null) {
-      loadCodexOAuthStatus();
+  () =>
+    editor.open && editor.templateKey === "codex_oauth"
+      ? currentCodexProfile()
+      : null,
+  (val, oldVal) => {
+    clearCodexStatusTimer();
+    if (val === null) {
+      codexStatusRequestSeq += 1;
+      return;
     }
+    if (oldVal === null) {
+      loadCodexOAuthStatus();
+      return;
+    }
+    codexStatusTimer = window.setTimeout(() => {
+      codexStatusTimer = null;
+      loadCodexOAuthStatus();
+    }, 350);
   },
 );
+
+onBeforeUnmount(() => {
+  clearCodexStatusTimer();
+  codexStatusRequestSeq += 1;
+});
 
 const providers = computed(() => props.modelValue || []);
 const templates = computed(
@@ -1481,9 +1562,6 @@ function startCreate(templateKey) {
     editor.form.name = templateTitle(templateKey).replace(/接口.*$/, "").trim();
   }
   editor.open = true;
-  if (templateKey === "codex_oauth") {
-    loadCodexOAuthStatus();
-  }
 }
 
 function openEdit(index) {
@@ -1499,9 +1577,6 @@ function openEdit(index) {
   editor.templateKey = item.__template_key || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
   editor.open = true;
-  if (editor.templateKey === "codex_oauth") {
-    loadCodexOAuthStatus();
-  }
 }
 
 function closeEditor() {

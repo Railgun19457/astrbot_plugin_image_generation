@@ -21,7 +21,7 @@
 ## 快速配置
 
 1. 打开左侧边栏 **通用生图控制台 → 配置 → 供应商**，点击 **添加供应商**，选择 **Codex OAuth（OpenAI 账号授权）**。
-2. 填写供应商名称（默认 `Codex OAuth`）；如需走代理可填写代理地址（留空时自动沿用容器或系统环境变量代理）。
+2. 填写供应商名称（默认 `Codex OAuth`）；请求固定直连官方地址 `https://chatgpt.com/backend-api/codex`，如需走代理可填写代理地址（留空时自动沿用容器或系统环境变量代理）。
 3. 在 **OpenAI Codex 账号授权** 区块点击 **获取授权链接**，在浏览器中打开生成的 OpenAI 登录链接并完成登录。
 4. 登录完成后浏览器会跳转到 `http://localhost:1455/auth/callback?code=...&state=...`（远程部署时页面打不开属正常现象），复制地址栏中的**完整回调 URL**，粘贴到页面输入框后点击 **完成授权**（也可直接粘贴 `~/.codex/auth.json` 内容导入）。
 5. 授权成功后，点击 **自动拉取模型** 获取可用的 GPT Image 模型（默认已包含 `gpt-image-2.6-sunburst` 等），点击 **完成编辑** 并保存热生效。
@@ -31,7 +31,6 @@
 
 | 配置键 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `base_url` | `https://chatgpt.com/backend-api/codex` | Codex Responses 服务根地址。 |
 | `proxy` | `""` | 可选 HTTP 代理；留空时自动继承容器/系统的 `HTTP_PROXY` / `HTTPS_PROXY`。 |
 | `auth_profile` | `"default"` | OAuth 凭据配置档名称，用于区分多个独立授权账号。 |
 | `controller_model` | `""` | 调用 Codex Responses 的主控聊天模型（如 `gpt-6.2-sol`、`gpt-5.4`）；留空时自动使用授权后从账号目录拉取到的首个可用模型。 |
