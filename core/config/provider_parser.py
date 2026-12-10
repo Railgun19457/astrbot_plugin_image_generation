@@ -7,6 +7,7 @@ from typing import Any
 
 from astrbot.api import logger
 
+from ..oauth.codex_oauth import PROVIDER_ID_FIELD
 from ..shared.constants import (
     DEFAULT_MAX_RETRY_ATTEMPTS,
     DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
@@ -46,6 +47,10 @@ ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
     },
     AdapterType.AGNES_AI: {"response_format": "base64"},
     AdapterType.CODEX_RESPONSES: {"endpoint": "/codex/responses"},
+    AdapterType.CODEX_OAUTH: {
+        "controller_model": "",
+        "output_format": "",
+    },
 }
 LOG = log_prefix("Config")
 
@@ -79,7 +84,11 @@ class ConfigProviderParserMixin:
         if not adapter_type:
             return None
 
-        base_url = str(provider_item.get("base_url") or "").strip()
+        base_url = (
+            ""
+            if adapter_type == AdapterType.CODEX_OAUTH
+            else str(provider_item.get("base_url") or "").strip()
+        )
         proxy = str(provider_item.get("proxy") or "").strip() or None
 
         return AdapterConfig(
@@ -193,6 +202,8 @@ class ConfigProviderParserMixin:
                 continue
             extra.setdefault(key, self._normalize_extra_value(value))
 
+        if adapter_type == AdapterType.CODEX_OAUTH:
+            extra[PROVIDER_ID_FIELD] = provider_item.get(PROVIDER_ID_FIELD)
         return extra
 
     def _normalize_extra_value(self, value: Any) -> Any:

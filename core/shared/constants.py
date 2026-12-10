@@ -150,12 +150,14 @@ LLM_TOOL_PRESET_EDIT = "预设编辑工具"
 LLM_TOOL_TASK_MANAGEMENT = "生图任务工具"
 """LLM image task management tool name."""
 
-ALL_LLM_TOOLS = (
+DEFAULT_ENABLED_LLM_TOOLS = (
     LLM_TOOL_IMAGE_GENERATION,
     LLM_TOOL_PRESET_QUERY,
     LLM_TOOL_TASK_MANAGEMENT,
-    LLM_TOOL_PRESET_EDIT,
 )
+"""LLM tools enabled by default."""
+
+ALL_LLM_TOOLS = (*DEFAULT_ENABLED_LLM_TOOLS, LLM_TOOL_PRESET_EDIT)
 """All selectable LLM tool names."""
 
 

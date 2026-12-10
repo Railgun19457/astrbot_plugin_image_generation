@@ -1,7 +1,7 @@
 {
   "console_config_notice": {
     "description": "配置管理入口",
-    "hint": "供应商、模型管理与容灾回退、按会话切换模型、生成参数、预设与人设、使用限制、安全审核及运行控制均已迁移至左侧边栏「通用生图控制台 → 配置」（修改即时热生效，无需重载插件）。本面板仅保留 LLM 工具与任务持久化两项基础配置。",
+    "hint": "",
     "obvious_hint": true,
     "type": "string",
     "readonly": true,
@@ -11,6 +11,7 @@
     "default": "左侧边栏「通用生图控制台 → 配置」"
   },
   "enable_llm_tool": {
+    "invisible": true,
     "description": "启用 LLM 工具",
     "hint": "选择允许 LLM 调用的工具：生图、任务管理、预设查询和预设编辑。",
     "type": "list",
@@ -27,6 +28,7 @@
     ]
   },
   "generation_task_history": {
+    "invisible": true,
     "description": "任务持久化",
     "hint": "配置生图任务历史、生成图片持久化以及插件重载后是否继续未完成任务（与「通用生图控制台 → 配置 → 恢复与持久化」双向同步）。",
     "type": "object",

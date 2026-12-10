@@ -131,6 +131,18 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 ["GET"],
                 "Preview stored preset/persona reference image from Dashboard Page",
             ),
+            (
+                "/page/codex-oauth/status",
+                self.page_codex_oauth_status,
+                ["GET"],
+                "Get standalone Codex OAuth authorization status",
+            ),
+            (
+                "/page/codex-oauth/<action>",
+                self.page_codex_oauth_action,
+                ["POST"],
+                "Manage one Codex OAuth supplier authorization",
+            ),
         ]
         for route, handler, methods, description in page_routes:
             self.plugin.context.register_web_api(
@@ -160,7 +172,9 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             self.plugin.config_manager, "_all_provider_configs", []
         ):
             try:
-                provider_capabilities = create_adapter(provider).get_capabilities()
+                provider_capabilities = create_adapter(
+                    provider, oauth_store=self.plugin.codex_oauth_store
+                ).get_capabilities()
             except ValueError:
                 # Unknown adapter types fail on submit; the Page falls back to
                 # the capability flags of the active model in that case.
