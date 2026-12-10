@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+from ..oauth.codex_oauth import PROVIDER_ID_FIELD, validate_provider_id
 from ..shared.constants import (
     GEMINI_DEFAULT_BASE_URL,
     GITEE_AI_DEFAULT_BASE_URL,
@@ -252,10 +253,10 @@ async def fetch_provider_models(
     if template_key == "codex_oauth":
         if oauth_store is None:
             raise ValueError("Codex OAuth 凭据管理器未初始化")
-        profile = str(provider.get("auth_profile") or "default").strip() or "default"
+        provider_id = validate_provider_id(provider.get(PROVIDER_ID_FIELD))
         proxy = str(provider.get("proxy") or "").strip() or None
         return await oauth_store.fetch_models(
-            profile,
+            provider_id,
             proxy=proxy,
         )
 

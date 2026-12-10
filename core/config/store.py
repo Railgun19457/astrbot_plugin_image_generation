@@ -17,7 +17,11 @@ from ..shared.constants import (
     DEFAULT_DAILY_LIMIT_COUNT,
     DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
     DEFAULT_ENABLE_FALLBACK_MODELS,
+    DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
+    DEFAULT_ENABLED_LLM_TOOLS,
     DEFAULT_GENERATION_IMAGE_COUNT,
+    DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
+    DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
     DEFAULT_IMAGE_AUDIT_PROMPT,
     DEFAULT_MAX_CONCURRENT_TASKS,
     DEFAULT_MAX_GENERATION_IMAGE_COUNT,
@@ -28,10 +32,14 @@ from ..shared.constants import (
     DEFAULT_MAX_RUNNING_GENERATION_TASKS,
     DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
     DEFAULT_NON_RETRYABLE_STATUS_CODES,
+    DEFAULT_PERSIST_GENERATED_IMAGES,
+    DEFAULT_PERSISTED_IMAGE_LIMIT,
     DEFAULT_PROMPT_AUDIT_PROMPT,
     DEFAULT_RATE_LIMIT_SECONDS,
     DEFAULT_RESOLUTION,
     DEFAULT_RESULT_INFO_ITEMS,
+    DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
+    DEFAULT_RESUME_TASKS_ON_RELOAD,
     DEFAULT_TIMEOUT,
 )
 from ..shared.logging import log_prefix, safe_log_text
@@ -39,11 +47,7 @@ from .models import GenerationSettings, UsageSettings
 
 LOG = log_prefix("Config")
 
-PANEL_CONFIG_KEYS: tuple[str, ...] = (
-    "enable_llm_tool",
-    "generation_task_history",
-)
-"""Top-level keys owned by AstrBot's native plugin settings panel."""
+LEGACY_PANEL_KEYS = ("enable_llm_tool", "generation_task_history")
 
 PAGE_CONFIG_KEYS: tuple[str, ...] = (
     "api_providers",
@@ -53,8 +57,9 @@ PAGE_CONFIG_KEYS: tuple[str, ...] = (
     "safety_audit",
     "prompt_templates",
     "model_routing",
+    *LEGACY_PANEL_KEYS,
 )
-"""Top-level keys owned by the plugin's standalone `settings.json` store."""
+"""Top-level keys owned by the plugin's standalone settings store."""
 
 PROVIDER_TEMPLATES_PATH = Path(__file__).with_name("provider_templates.json")
 
@@ -91,6 +96,7 @@ def default_page_settings() -> dict[str, Any]:
         Default Page-managed settings mapping.
     """
     return {
+        "enable_llm_tool": list(DEFAULT_ENABLED_LLM_TOOLS),
         "api_providers": [],
         "generation": {
             "model": "",
@@ -147,6 +153,15 @@ def default_page_settings() -> dict[str, Any]:
             "preset_templates": [],
             "personas": [],
         },
+        "generation_task_history": {
+            "enable_generation_task_history": DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
+            "generation_task_history_limit": DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
+            "generation_task_history_retention_days": DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
+            "persist_generated_images": DEFAULT_PERSIST_GENERATED_IMAGES,
+            "persisted_image_limit": DEFAULT_PERSISTED_IMAGE_LIMIT,
+            "resume_tasks_on_reload": DEFAULT_RESUME_TASKS_ON_RELOAD,
+            "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
+        },
         "model_routing": {
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
             "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
@@ -186,45 +201,57 @@ class PageSettingsStore:
         """Return whether the standalone settings file already exists."""
         return self.file_path.is_file()
 
-    def load_or_migrate(self, legacy_config: dict[str, Any]) -> dict[str, Any]:
-        """Load `settings.json`, or migrate once from `AstrBotConfig` on first boot.
-
-        Args:
-            legacy_config: Plugin `AstrBotConfig` mapping used as the one-time
-                migration source when `settings.json` does not yet exist.
-
-        Returns:
-            Normalized in-memory settings dictionary.
-        """
-        defaults = default_page_settings()
-        if self.exists():
+    def load_or_migrate(
+        self,
+        legacy_config: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Load Page settings and migrate available native settings for missing sections."""
+        existing = self.exists()
+        loaded: dict[str, Any] = {}
+        if existing:
             try:
-                loaded = json.loads(self.file_path.read_text(encoding="utf-8"))
+                loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
                 if not isinstance(loaded, dict):
-                    loaded = {}
-            except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError("配置必须是 JSON 对象")
+            except (OSError, ValueError) as exc:
                 logger.warning(
                     f"{LOG} 读取独立配置文件失败，将按默认值恢复: {safe_log_text(exc, 160)}"
                 )
-                loaded = {}
-            self.data = _merge_defaults(defaults, loaded)
-            return self.data
+                self.data = default_page_settings()
+                return self.data
 
-        migrated_source: dict[str, Any] = {}
-        has_legacy_data = False
-        for key in PAGE_CONFIG_KEYS:
-            value = legacy_config.get(key)
-            if isinstance(value, (dict, list)) and value:
-                migrated_source[key] = copy.deepcopy(value)
-                has_legacy_data = True
-
-        self.data = _merge_defaults(defaults, migrated_source)
-        self.save()
-        if has_legacy_data:
-            logger.info(
-                f"{LOG} 已将旧版配置无损迁移至独立配置文件 {self.file_path.name}，"
-                "后续请在侧边栏「通用生图控制台 → 配置」中管理"
+        keys = PAGE_CONFIG_KEYS
+        if existing:
+            keys = (
+                LEGACY_PANEL_KEYS
+                if any(loaded.get(key) is None for key in LEGACY_PANEL_KEYS)
+                else ()
             )
+        migrated = False
+        for key in keys:
+            current = loaded.get(key)
+            value = legacy_config.get(key)
+            if (
+                key == "generation_task_history"
+                and isinstance(current, dict)
+                and isinstance(value, dict)
+            ):
+                loaded[key] = _merge_defaults(value, current)
+                migrated |= loaded[key] != current
+                continue
+            if current is not None:
+                continue
+            if isinstance(value, (dict, list)) or (
+                key == "enable_llm_tool" and isinstance(value, bool)
+            ):
+                loaded[key] = value
+                migrated = True
+
+        self.data = _merge_defaults(default_page_settings(), loaded)
+        if migrated or not existing:
+            self.save()
+        if migrated:
+            logger.info(f"{LOG} 已将旧版配置迁移至 {self.file_path.name}")
         return self.data
 
     def save(self) -> None:
@@ -240,7 +267,6 @@ class PageSettingsStore:
 
 __all__ = (
     "PAGE_CONFIG_KEYS",
-    "PANEL_CONFIG_KEYS",
     "PageSettingsStore",
     "default_page_settings",
     "load_provider_templates",

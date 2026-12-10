@@ -9,6 +9,7 @@ from typing import Any
 from astrbot.api import logger
 from astrbot.core.config.astrbot_config import AstrBotConfig
 
+from ..oauth import CodexOAuthStore
 from ..shared.constants import (
     ALL_LLM_TOOLS,
     ALL_PROMPT_BODY_TEMPLATE_MATCH_ITEMS,
@@ -19,6 +20,7 @@ from ..shared.constants import (
     DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
     DEFAULT_ENABLE_FALLBACK_MODELS,
     DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
+    DEFAULT_ENABLED_LLM_TOOLS,
     DEFAULT_GENERATION_IMAGE_COUNT,
     DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
     DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
@@ -65,7 +67,6 @@ from .models import (
 from .provider_parser import ConfigProviderParserMixin
 from .store import (
     PAGE_CONFIG_KEYS,
-    PANEL_CONFIG_KEYS,
     PageSettingsStore,
     default_page_settings,
     load_provider_templates,
@@ -107,41 +108,55 @@ HIDDEN_PAGE_PRESERVE_PATHS: tuple[tuple[str, str], ...] = (
 
 
 class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
-    """Plugin configuration manager bridging panel settings and Page settings."""
+    """Plugin configuration backed by the Dashboard Page settings store."""
 
     def __init__(
         self,
         config: AstrBotConfig,
         *,
         settings_file: Path | None = None,
+        oauth_store: CodexOAuthStore | None = None,
     ):
         """Initialize the configuration manager.
 
         Args:
-            config: AstrBot plugin config backing panel-visible keys
-                (`enable_llm_tool`, `generation_task_history`) and one-time
-                legacy migration.
+            config: Native AstrBot config used for legacy migration and standalone callers.
             settings_file: Optional path to the standalone `settings.json`
                 storing all Page-managed sections. When omitted, all sections
                 are read from and written to `config` directly.
+            oauth_store: Credential storage for Codex OAuth suppliers.
         """
         self._config = config
+        self._oauth_store = oauth_store
         self._page_store: PageSettingsStore | None = (
             PageSettingsStore(settings_file) if settings_file is not None else None
         )
         self._page_settings: dict[str, Any] = (
-            self._page_store.load_or_migrate(config)
+            self._page_store.load_or_migrate(
+                {} if getattr(config, "first_deploy", False) else config
+            )
             if self._page_store is not None
             else config
         )
-        self._config_validator = ConfigValidator(getattr(config, "schema", None))
-        self._provider_validator = ConfigValidator(
+        task_history_defaults = default_page_settings()["generation_task_history"]
+        self._page_validator = ConfigValidator(
             {
                 "api_providers": {
                     "type": "template_list",
                     "templates": load_provider_templates(),
                     "default": [],
-                }
+                },
+                "generation_task_history": {
+                    "type": "object",
+                    "default": task_history_defaults,
+                    "items": {
+                        key: {
+                            "type": "bool" if isinstance(value, bool) else "int",
+                            "default": value,
+                        }
+                        for key, value in task_history_defaults.items()
+                    },
+                },
             }
         )
         self._plugin_config: PluginConfig = PluginConfig()
@@ -201,11 +216,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             prompt_body_template_match=self._parse_prompt_body_template_match(
                 prompt_templates_cfg
             ),
-            enabled_llm_tools=set(
-                self._parse_enabled_llm_tools(
-                    self._config.get("enable_llm_tool", list(ALL_LLM_TOOLS))
-                )
-            ),
+            enabled_llm_tools=set(self._page_settings["enable_llm_tool"]),
         )
 
         return self._plugin_config
@@ -519,24 +530,34 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         )
 
     def reload(self) -> PluginConfig:
-        """Reload plugin configuration from disk and panel stores."""
+        """Reload plugin configuration from the Page settings store."""
         if self._page_store is not None:
             self._page_settings = self._page_store.load_or_migrate(self._config)
         return self.load()
 
     def _validate_config_values(self) -> None:
-        """Validate panel and Page config values and persist corrected values."""
-        panel_changed = self._config_validator.validate(self._config)
-        if panel_changed:
-            self._config.save_config()
-        page_changed = self._provider_validator.validate(self._page_settings)
+        """Validate Page settings and persist corrected values."""
+        page_changed = self._validate_page_settings(self._page_settings)
+        if self._oauth_store is not None:
+            page_changed |= self._oauth_store.prepare_providers(
+                self._page_settings.get("api_providers"), legacy_config=True
+            )
         if page_changed:
             self._save_page_settings()
 
+    def _validate_page_settings(self, settings: dict[str, Any]) -> bool:
+        changed = self._page_validator.validate(settings)
+        enabled_tools = self._parse_enabled_llm_tools(
+            settings.get("enable_llm_tool", list(DEFAULT_ENABLED_LLM_TOOLS))
+        )
+        if enabled_tools != settings.get("enable_llm_tool"):
+            settings["enable_llm_tool"] = enabled_tools
+            changed = True
+        return changed
+
     def _get_config_section(self, name: str) -> dict[str, Any]:
         """Return a dictionary config section from the owning config store."""
-        source = self._config if name in PANEL_CONFIG_KEYS else self._page_settings
-        value = source.get(name, {})
+        value = self._page_settings.get(name, {})
         if isinstance(value, dict):
             return value
         logger.warning(f"{LOG} 配置项 {safe_log_text(name)} 格式错误，已按空对象处理")
@@ -650,71 +671,42 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         self._save_page_settings()
 
     def export_full_config(self) -> dict[str, Any]:
-        """Return a merged JSON-safe snapshot of Page and panel configurations.
-
-        Returns:
-            Combined configuration dictionary used by the Dashboard Page editor.
-        """
-        merged: dict[str, Any] = default_page_settings()
-        for key in PAGE_CONFIG_KEYS:
-            if key in self._page_settings:
-                merged[key] = copy.deepcopy(self._page_settings[key])
-        for key in PANEL_CONFIG_KEYS:
-            if key in self._config:
-                merged[key] = copy.deepcopy(self._config[key])
-        return merged
+        """Return the Page settings as a JSON-safe snapshot."""
+        defaults = default_page_settings()
+        return {
+            key: copy.deepcopy(self._page_settings.get(key, defaults[key]))
+            for key in PAGE_CONFIG_KEYS
+        }
 
     def save_full_config(self, incoming: dict[str, Any]) -> None:
-        """Save configuration edits from the Dashboard Page to owning stores.
-
-        Page-managed sections are written to `settings.json`, while panel-owned
-        sections (`enable_llm_tool`, `generation_task_history`) are validated
-        and persisted to `AstrBotConfig` to stay in sync with the native panel.
-
-        Args:
-            incoming: Full configuration dictionary submitted by the Page UI.
-        """
-        next_page = default_page_settings()
+        """Save configuration edits from the Dashboard Page."""
+        next_page = self.export_full_config()
         for key in PAGE_CONFIG_KEYS:
             if key in incoming:
                 next_page[key] = copy.deepcopy(incoming[key])
-            elif key in self._page_settings:
-                next_page[key] = copy.deepcopy(self._page_settings[key])
 
         for section_key, field_key in HIDDEN_PAGE_PRESERVE_PATHS:
             existing_section = self._page_settings.get(section_key)
+            target_section = next_page[section_key]
             if (
-                not isinstance(existing_section, dict)
-                or field_key not in existing_section
+                isinstance(existing_section, dict)
+                and isinstance(target_section, dict)
+                and field_key in existing_section
+                and field_key not in target_section
             ):
-                continue
-            target_section = next_page.setdefault(section_key, {})
-            if isinstance(target_section, dict) and field_key not in target_section:
                 target_section[field_key] = copy.deepcopy(existing_section[field_key])
 
-        self._provider_validator.validate(next_page)
+        self._validate_page_settings(next_page)
+        if self._oauth_store is not None:
+            self._oauth_store.prepare_providers(next_page.get("api_providers"))
 
         if self._page_store is not None:
-            self._page_settings = next_page
             self._page_store.data = next_page
             self._page_store.save()
+            self._page_settings = next_page
         else:
-            for key in PAGE_CONFIG_KEYS:
-                self._config[key] = next_page[key]
-
-        panel_subset: dict[str, Any] = {}
-        panel_touched = False
-        for key in PANEL_CONFIG_KEYS:
-            if key in incoming:
-                panel_subset[key] = copy.deepcopy(incoming[key])
-                panel_touched = True
-        if panel_touched:
-            self._config_validator.validate(panel_subset)
-            for key, value in panel_subset.items():
-                self._config[key] = value
-            self._config.save_config()
-        elif self._page_store is None:
-            self._config.save_config()
+            self._config.update(next_page)
+            self._save_page_settings()
 
     def resolve_adapter_config(
         self,

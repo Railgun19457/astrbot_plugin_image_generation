@@ -138,28 +138,10 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Get standalone Codex OAuth authorization status",
             ),
             (
-                "/page/codex-oauth/start",
-                self.page_codex_oauth_start,
+                "/page/codex-oauth/<action>",
+                self.page_codex_oauth_action,
                 ["POST"],
-                "Start standalone Codex OAuth PKCE authorization flow",
-            ),
-            (
-                "/page/codex-oauth/complete",
-                self.page_codex_oauth_complete,
-                ["POST"],
-                "Complete standalone Codex OAuth authorization from callback or auth.json",
-            ),
-            (
-                "/page/codex-oauth/refresh",
-                self.page_codex_oauth_refresh,
-                ["POST"],
-                "Force-refresh standalone Codex OAuth access token",
-            ),
-            (
-                "/page/codex-oauth/disconnect",
-                self.page_codex_oauth_disconnect,
-                ["POST"],
-                "Disconnect standalone Codex OAuth credentials for one profile",
+                "Manage one Codex OAuth supplier authorization",
             ),
         ]
         for route, handler, methods, description in page_routes:

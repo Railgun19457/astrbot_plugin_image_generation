@@ -91,15 +91,14 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         self.page_upload_dir.mkdir(parents=True, exist_ok=True)
 
         # Initialize configuration management and per-session model bindings.
+        self.codex_oauth_store = CodexOAuthStore(self.data_dir)
         self.config_manager = ConfigManager(
             config,
             settings_file=self.data_dir / "settings.json",
+            oauth_store=self.codex_oauth_store,
         )
         self.session_model_store = SessionModelStore(
             self.data_dir / "session_models.json"
-        )
-        self.codex_oauth_store = CodexOAuthStore(
-            self.data_dir / "codex_oauth_credentials.json"
         )
         self.generator_pool = ImageGeneratorPool(oauth_store=self.codex_oauth_store)
 

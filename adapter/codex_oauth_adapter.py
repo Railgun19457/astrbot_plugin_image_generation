@@ -14,11 +14,12 @@ from astrbot.api import logger
 from ..core.adapters.base import BaseImageAdapter
 from ..core.oauth.codex_oauth import (
     CODEX_DEFAULT_BASE_URL,
-    KNOWN_GPT_IMAGE_MODELS,
+    PROVIDER_ID_FIELD,
     CodexOAuthCredentials,
     CodexOAuthStore,
+    OAuthCredentialsChanged,
+    OAuthTokenRejected,
     build_codex_backend_headers,
-    normalize_auth_profile,
 )
 from ..core.shared.constants import UNSPECIFIED_OPTION
 from ..core.shared.logging import safe_log_error_body
@@ -40,7 +41,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
     requires_api_key = False
     requires_oauth_store = True
 
-    KNOWN_IMAGE_MODELS: ClassVar[tuple[str, ...]] = KNOWN_GPT_IMAGE_MODELS
     ASPECT_RATIO_SIZE_MAP: ClassVar[dict[str, str]] = {
         "1:1": "1024x1024",
         "3:2": "1536x1024",
@@ -57,19 +57,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
     VALID_OUTPUT_FORMATS: ClassVar[frozenset[str]] = frozenset(
         {"", "png", "jpeg", "webp"}
     )
-    NON_RETRYABLE_OAUTH_ERROR_KEYWORDS: ClassVar[tuple[str, ...]] = (
-        "凭据管理器未初始化",
-        "尚未授权",
-        "缺少 chatgpt_account_id",
-        "无刷新令牌",
-        "请重新授权",
-        "oauth 令牌刷新失败",
-        "oauth 令牌请求失败",
-        "oauth 令牌接口返回格式异常",
-        "oauth 响应缺少 access_token",
-        "refresh_token",
-        "invalid_grant",
-    )
 
     def __init__(
         self,
@@ -79,6 +66,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
     ):
         super().__init__(config)
         self.oauth_store = oauth_store
+        self.provider_id = str(config.extra.get(PROVIDER_ID_FIELD) or "")
 
     def get_capabilities(self) -> ImageCapability:
         """Return adapter capabilities from configuration options."""
@@ -90,23 +78,11 @@ class CodexOAuthAdapter(BaseImageAdapter):
             self._session = aiohttp.ClientSession(trust_env=True)
         return self._session
 
-    def _auth_profile(self) -> str:
-        return normalize_auth_profile(self.config.extra.get("auth_profile"))
-
     def _responses_url(self) -> str:
-        return f"{self.DEFAULT_BASE_URL.strip().rstrip('/')}/responses"
+        return f"{self.DEFAULT_BASE_URL}/responses"
 
     def _is_retryable_error(self, error: str) -> bool:
-        """Treat deterministic OAuth auth/refresh failures as non-retryable."""
-        if not error:
-            return True
-        if self._extract_status_code(error) == 401:
-            return False
-        normalized = error.lower()
-        if any(
-            keyword in normalized
-            for keyword in self.NON_RETRYABLE_OAUTH_ERROR_KEYWORDS
-        ):
+        if self._extract_status_code(error) == 401 or error.startswith("Codex OAuth 授权失败:"):
             return False
         return super()._is_retryable_error(error)
 
@@ -130,7 +106,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
         fallback_controller = (
             controller_override
             or creds.default_controller_model
-            or (creds.discovered_models[0] if creds.discovered_models else "")
             or FALLBACK_CONTROLLER_MODEL
         )
 
@@ -162,51 +137,45 @@ class CodexOAuthAdapter(BaseImageAdapter):
                 error="Codex OAuth 凭据管理器未初始化",
             )
 
-        status = self.oauth_store.get_status(self._auth_profile())
-        if not status.get("authorized"):
-            return GenerationResult(
-                images=None,
-                error="Codex OAuth 尚未授权，请在通用生图控制台点击「获取授权链接」完成 OpenAI 账号登录",
-            )
         return None
 
     async def _generate_once(
         self, request: GenerationRequest
     ) -> tuple[list[bytes] | None, str | None]:
-        """Execute one Codex OAuth Responses image generation call (with 401 refresh retry)."""
-        if self.oauth_store is None:
+        store = self.oauth_store
+        if store is None:
             return None, "Codex OAuth 凭据管理器未初始化"
-
-        profile = self._auth_profile()
         try:
-            creds = await self.oauth_store.get_valid_credentials(
-                profile,
-                proxy=self.proxy,
-            )
+            return await self._generate_authenticated(request, store)
+        except (OAuthCredentialsChanged, OAuthTokenRejected) as exc:
+            return None, f"Codex OAuth 授权失败: {safe_log_error_body(exc)}"
         except Exception as exc:  # noqa: BLE001
             return None, safe_log_error_body(exc)
 
-        # Lazily discover account controller model once if not explicitly configured.
+    async def _generate_authenticated(
+        self, request: GenerationRequest, store: CodexOAuthStore,
+    ) -> tuple[list[bytes] | None, str | None]:
+        creds = await store.get_valid_credentials(self.provider_id, proxy=self.proxy)
+        selected_model = (self.model or "default").strip().lower()
+        uses_default_controller = (
+            selected_model == "default" or selected_model.startswith("gpt-image-")
+        )
         if (
-            not str(self.config.extra.get("controller_model") or "").strip()
-            and not creds.default_controller_model
+            uses_default_controller
+            and not str(self.config.extra.get("controller_model") or "").strip()
             and not creds.discovered_models
         ):
             try:
-                await self.oauth_store.fetch_models(
-                    profile,
-                    proxy=self.proxy,
-                )
-                creds = await self.oauth_store.get_valid_credentials(
-                    profile,
-                    proxy=self.proxy,
-                )
+                await store.fetch_models(self.provider_id, proxy=self.proxy, expected=creds)
+            except OAuthCredentialsChanged:
+                raise
             except Exception as exc:  # noqa: BLE001
                 logger.debug(
-                    f"{self._get_log_prefix(request.task_id)} 自动探测主控模型失败，回退默认模型: "
+                    f"{self._get_log_prefix(request.task_id)} 自动探测主控模型失败: "
                     f"{safe_log_error_body(exc, 120)}"
                 )
 
+        store.require_binding(self.provider_id, creds)
         controller_model, image_model = self._resolve_models(creds)
         payload = self._build_payload(
             request,
@@ -220,7 +189,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
             url,
             payload=payload,
             extra={
-                "授权档": profile,
                 "主控模型": controller_model,
                 "图片模型": image_model or "默认",
                 "尺寸": self._map_aspect_ratio_to_size(request.aspect_ratio) or "auto",
@@ -229,6 +197,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
         self._log_debug_json("请求", payload, request.task_id)
 
         start_time = time.time()
+        rejected_token = creds.access_token
         status, response_data, error = await self._post_responses(
             url,
             payload,
@@ -238,14 +207,10 @@ class CodexOAuthAdapter(BaseImageAdapter):
             log_unauthorized=False,
         )
         if status == 401:
-            try:
-                creds = await self.oauth_store.get_valid_credentials(
-                    profile,
-                    proxy=self.proxy,
-                    force_refresh=True,
-                )
-            except Exception as exc:  # noqa: BLE001
-                return None, f"OAuth 令牌刷新失败: {safe_log_error_body(exc)}"
+            creds = await store.get_valid_credentials(
+                self.provider_id, proxy=self.proxy, force_refresh=True,
+                expected=creds, rejected_token=rejected_token,
+            )
             status, response_data, error = await self._post_responses(
                 url,
                 payload,

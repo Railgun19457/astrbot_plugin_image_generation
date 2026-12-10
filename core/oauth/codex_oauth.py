@@ -11,16 +11,18 @@ import re
 import secrets
 import time
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import mkstemp
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import aiohttp
 from astrbot.api import logger
 
-from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
+from ..shared.logging import log_prefix, safe_log_error_body
 
 LOG = log_prefix("CodexOAuth")
 
@@ -32,12 +34,13 @@ OPENAI_OAUTH_SCOPE = "openid profile email offline_access"
 OPENAI_OAUTH_ACCOUNT_CLAIM_PATH = "https://api.openai.com/auth"
 OPENAI_OAUTH_TIMEOUT = 25.0
 
-CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex"
+CHATGPT_BACKEND_URL = "https://chatgpt.com/backend-api"
+CODEX_DEFAULT_BASE_URL = f"{CHATGPT_BACKEND_URL}/codex"
 CODEX_CLIENT_VERSION = "0.171.0"
-DEFAULT_AUTH_PROFILE = "default"
+PROVIDER_ID_FIELD = "__oauth_id"
 PENDING_FLOW_TTL_SECONDS = 900.0
 TOKEN_REFRESH_SKEW_SECONDS = 120.0
-MAX_CATALOG_BYTES = 4 * 1024 * 1024
+MAX_ACCOUNT_RESPONSE_BYTES = 4 * 1024 * 1024
 
 KNOWN_GPT_IMAGE_MODELS: tuple[str, ...] = (
     "gpt-image-2.6-sunburst",
@@ -47,13 +50,27 @@ KNOWN_GPT_IMAGE_MODELS: tuple[str, ...] = (
     "gpt-image-2",
 )
 _MODEL_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
-_SAFE_PROFILE_RE = re.compile(r"[^0-9A-Za-z_\-]+")
+_PROVIDER_ID_RE = re.compile(r"[0-9a-f]{32}")
+_LEGACY_PROFILE_RE = re.compile(r"[^0-9A-Za-z_\-]+")
 
 
-def normalize_auth_profile(raw: str | None) -> str:
-    """Normalize an OAuth profile key to a safe non-empty identifier."""
-    cleaned = _SAFE_PROFILE_RE.sub("_", str(raw or "").strip()).strip("_")
-    return cleaned[:64] or DEFAULT_AUTH_PROFILE
+def _legacy_provider_id(profile: Any) -> str:
+    name = _LEGACY_PROFILE_RE.sub("_", str(profile or "").strip()).strip("_")
+    return uuid5(NAMESPACE_URL, f"astrbot-codex-oauth/{name[:64] or 'default'}").hex
+
+
+def validate_provider_id(value: Any) -> str:
+    if not isinstance(value, str) or not _PROVIDER_ID_RE.fullmatch(value):
+        raise ValueError("Codex OAuth 供应商标识无效，请重新打开供应商编辑器")
+    return value
+
+
+class OAuthCredentialsChanged(ValueError):
+    """The provider's binding changed during the request."""
+
+
+class OAuthTokenRejected(ValueError):
+    """The authorization server definitively rejected the credentials."""
 
 
 def create_pkce_flow() -> dict[str, str]:
@@ -156,7 +173,8 @@ def extract_exp_from_jwt(token: str) -> str:
     claims = decode_jwt_claims(token)
     exp = claims.get("exp")
     if isinstance(exp, int | float) and exp > 0:
-        return datetime.fromtimestamp(float(exp), timezone.utc).isoformat()
+        with suppress(OverflowError, OSError, ValueError):
+            return datetime.fromtimestamp(float(exp), timezone.utc).isoformat()
     return ""
 
 
@@ -269,12 +287,11 @@ def parse_auth_json(raw: str) -> dict[str, Any]:
         or extract_email_from_jwt(access_token)
         or extract_email_from_jwt(id_token)
     )
-    expires_at = (
-        _normalize_expires_at(
-            tokens.get("expires_at") or data.get("expires_at") or data.get("oauth_expires_at")
-        )
-        or extract_exp_from_jwt(access_token)
-    )
+    expires_at = _normalize_expires_at(
+        tokens.get("expires_at")
+        or data.get("expires_at")
+        or data.get("oauth_expires_at")
+    ) or extract_exp_from_jwt(access_token)
 
     return {
         "access_token": access_token,
@@ -344,7 +361,10 @@ async def _request_oauth_token(
                     ).strip()
                 if not detail:
                     detail = safe_log_error_body(text, 160)
-                raise ValueError(
+                error_type = (
+                    OAuthTokenRejected if resp.status in (400, 401, 403) else ValueError
+                )
+                raise error_type(
                     f"OAuth 令牌请求失败 (HTTP {resp.status})"
                     + (f": {detail}" if detail else "")
                 )
@@ -374,7 +394,8 @@ async def _request_oauth_token(
         "access_token": access_token,
         "refresh_token": refresh_token,
         "expires_at": expires_at,
-        "email": extract_email_from_jwt(access_token) or extract_email_from_jwt(id_token),
+        "email": extract_email_from_jwt(access_token)
+        or extract_email_from_jwt(id_token),
         "account_id": extract_account_id_from_jwt(access_token)
         or extract_account_id_from_jwt(id_token),
     }
@@ -417,469 +438,653 @@ async def refresh_access_token(
 
 @dataclass
 class CodexOAuthCredentials:
-    """Stored OAuth credentials and discovered account metadata for one profile."""
+    """One provider's binding and local copy of an OAuth grant."""
 
-    profile: str
-    access_token: str = ""
-    refresh_token: str = ""
+    provider_id: str
+    grant_id: str
+    access_token: str = field(default="", repr=False)
+    refresh_token: str = field(default="", repr=False)
     expires_at: str = ""
     email: str = ""
     account_id: str = ""
-    default_controller_model: str = ""
     discovered_models: list[str] = field(default_factory=list)
     updated_at: str = ""
+    token_updated_at: str = ""
 
     def is_expired(self, *, skew_seconds: float = TOKEN_REFRESH_SKEW_SECONDS) -> bool:
         if not self.access_token:
             return True
-        dt = _parse_iso_datetime(self.expires_at)
-        if dt is None:
-            return False
-        return datetime.now(timezone.utc) + timedelta(seconds=skew_seconds) >= dt
+        expires_at = _parse_iso_datetime(self.expires_at)
+        return expires_at is not None and (
+            datetime.now(timezone.utc) + timedelta(seconds=skew_seconds) >= expires_at
+        )
 
-    def to_status_dict(self) -> dict[str, Any]:
-        """Return safe non-secret authorization metadata for WebUI and logs."""
+    @property
+    def default_controller_model(self) -> str:
+        return next(iter(self.discovered_models), "")
+
+    def status(self) -> dict[str, Any]:
         authorized = bool(self.access_token or self.refresh_token)
         return {
+            "provider_id": self.provider_id,
             "authorized": authorized,
-            "profile": self.profile,
             "email": self.email,
             "account_id_masked": mask_account_id(self.account_id),
-            "has_account_id": bool(self.account_id),
             "expires_at": self.expires_at,
-            "expired": self.is_expired(skew_seconds=0.0) if authorized else False,
+            "expired": authorized and self.is_expired(skew_seconds=0),
             "has_refresh_token": bool(self.refresh_token),
             "default_controller_model": self.default_controller_model,
             "discovered_models": list(self.discovered_models),
             "updated_at": self.updated_at,
         }
 
+    def use_tokens(self, source: CodexOAuthCredentials) -> None:
+        self.access_token = source.access_token
+        self.refresh_token = source.refresh_token
+        self.expires_at = source.expires_at
+        self.email = source.email
+        self.token_updated_at = source.token_updated_at
+        self.updated_at = max(self.updated_at, source.token_updated_at)
+
+
+def _read_credentials(provider_id: str, raw: dict[str, Any]) -> CodexOAuthCredentials:
+    def get(key: str) -> str:
+        return str(raw.get(key) or "").strip()
+
+    models = raw.get("discovered_models")
+    discovered = (
+        [m for m in models if isinstance(m, str) and m]
+        if isinstance(models, list)
+        else []
+    )
+    grant_id = get("grant_id")
+    old_default = get("default_controller_model")
+    if old_default:
+        discovered = [old_default, *(m for m in discovered if m != old_default)]
+    return CodexOAuthCredentials(
+        provider_id=provider_id,
+        grant_id=grant_id if _PROVIDER_ID_RE.fullmatch(grant_id) else provider_id,
+        access_token=get("access_token"),
+        refresh_token=get("refresh_token"),
+        expires_at=get("expires_at"),
+        email=get("email"),
+        account_id=get("account_id"),
+        discovered_models=discovered,
+        updated_at=get("updated_at"),
+        token_updated_at=get("token_updated_at") or get("updated_at"),
+    )
+
 
 class CodexOAuthStore:
-    """Persist and refresh standalone Codex OAuth credentials per auth profile."""
+    """Store bindings by provider, with separate files for credentials copied by the user."""
 
-    def __init__(self, credentials_file: Path):
-        self.credentials_file = Path(credentials_file)
+    def __init__(self, data_dir: Path):
+        self.directory = data_dir / "codex_oauth"
+        self._legacy_file = data_dir / "codex_oauth_credentials.json"
+        self._bindings: dict[str, CodexOAuthCredentials] = {}
+        self._files: dict[str, Path] = {}
+        self._saved_providers: set[str] = set()
+        self._refresh_locks: dict[str, asyncio.Lock] = {}
         self._pending_flows: dict[str, dict[str, Any]] = {}
-        self._profile_locks: dict[str, asyncio.Lock] = {}
-        self._profiles: dict[str, CodexOAuthCredentials] = {}
+        self._completing: dict[str, object] = {}
         self._load()
-
-    def _lock_for(self, profile: str) -> asyncio.Lock:
-        lock = self._profile_locks.get(profile)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._profile_locks[profile] = lock
-        return lock
+        self._migrate_legacy_file()
 
     def _load(self) -> None:
-        if not self.credentials_file.is_file():
+        for path in sorted(self.directory.glob("*/*.json")):
+            provider_id = path.parent.name
+            if not _PROVIDER_ID_RE.fullmatch(provider_id):
+                continue
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    continue
+                creds = _read_credentials(provider_id, raw)
+            except (OSError, ValueError):
+                logger.warning(f"{LOG} 读取供应商 OAuth 凭据失败 (id={provider_id})")
+                continue
+            previous = self._bindings.get(provider_id)
+            if previous is None or creds.updated_at > previous.updated_at:
+                self._bindings[provider_id] = creds
+                self._files[provider_id] = path
+
+        # A refresh may have persisted only some copies before an interruption.
+        latest: dict[str, CodexOAuthCredentials] = {}
+        for creds in self._bindings.values():
+            previous = latest.get(creds.grant_id)
+            if previous is None or creds.token_updated_at > previous.token_updated_at:
+                latest[creds.grant_id] = creds
+        for creds in self._bindings.values():
+            source = latest[creds.grant_id]
+            if source.token_updated_at > creds.token_updated_at:
+                creds.use_tokens(source)
+                try:
+                    self._persist(creds)
+                except OSError:
+                    logger.warning(
+                        f"{LOG} 写入恢复后的 OAuth 令牌失败 (id={creds.provider_id})"
+                    )
+
+    def _migrate_legacy_file(self) -> None:
+        if not self._legacy_file.is_file():
             return
         try:
-            raw = json.loads(self.credentials_file.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                f"{LOG} 读取 Codex OAuth 凭据文件失败，将按未授权状态初始化: "
-                f"{safe_log_error_body(exc, 160)}"
-            )
-            return
+            raw = json.loads(self._legacy_file.read_text(encoding="utf-8"))
+            profiles = raw.get("profiles") if isinstance(raw, dict) else None
+            if not isinstance(profiles, dict):
+                raise TypeError("旧凭据文件格式无效")
+            for profile, data in profiles.items():
+                if not isinstance(data, dict):
+                    raise TypeError("旧凭据记录格式无效")
+                provider_id = _legacy_provider_id(profile)
+                if provider_id not in self._bindings:
+                    creds = _read_credentials(provider_id, data)
+                    if source := self._find_grant(
+                        creds.refresh_token, creds.account_id
+                    ):
+                        creds.grant_id = source.grant_id
+                    self._persist(creds)
+                    self._bindings[provider_id] = creds
+            self._legacy_file.unlink()
+        except (OSError, TypeError, ValueError):
+            logger.warning(f"{LOG} 旧版 OAuth 凭据未完全迁移，已保留旧文件")
+        else:
+            logger.info(f"{LOG} 已迁移旧版 OAuth 凭据至 codex_oauth 目录")
 
-        profiles_raw = raw.get("profiles") if isinstance(raw, dict) else None
-        if not isinstance(profiles_raw, dict):
-            return
-
-        loaded: dict[str, CodexOAuthCredentials] = {}
-        for key, item in profiles_raw.items():
-            if not isinstance(item, dict):
-                continue
-            profile = normalize_auth_profile(key)
-            discovered = [
-                str(m).strip()
-                for m in (item.get("discovered_models") or [])
-                if str(m).strip()
-            ]
-            loaded[profile] = CodexOAuthCredentials(
-                profile=profile,
-                access_token=str(item.get("access_token") or "").strip(),
-                refresh_token=str(item.get("refresh_token") or "").strip(),
-                expires_at=str(item.get("expires_at") or "").strip(),
-                email=str(item.get("email") or "").strip(),
-                account_id=str(item.get("account_id") or "").strip(),
-                default_controller_model=str(
-                    item.get("default_controller_model") or ""
-                ).strip(),
-                discovered_models=discovered,
-                updated_at=str(item.get("updated_at") or "").strip(),
-            )
-        self._profiles = loaded
-
-    def _save(self) -> None:
-        self.credentials_file.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "version": 1,
-            "profiles": {
-                profile: {
-                    "access_token": creds.access_token,
-                    "refresh_token": creds.refresh_token,
-                    "expires_at": creds.expires_at,
-                    "email": creds.email,
-                    "account_id": creds.account_id,
-                    "default_controller_model": creds.default_controller_model,
-                    "discovered_models": list(creds.discovered_models),
-                    "updated_at": creds.updated_at,
-                }
-                for profile, creds in self._profiles.items()
-            },
-        }
-        tmp_path = self.credentials_file.with_suffix(".tmp")
-        tmp_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
+    def _persist(self, creds: CodexOAuthCredentials) -> None:
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory = self.directory / creds.provider_id
+        directory.mkdir(mode=0o700, exist_ok=True)
+        label = quote(creds.email, safe="@._+-").strip(".") if creds.email else ""
+        if len(label) > 180:
+            label = f"{label[:150]}-{hashlib.sha256(label.encode()).hexdigest()[:16]}"
+        is_device_name = re.fullmatch(
+            r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", label.split(".")[0], re.IGNORECASE
         )
-        with suppress(OSError):
-            os.chmod(tmp_path, 0o600)
-        os.replace(tmp_path, self.credentials_file)
-        with suppress(OSError):
-            os.chmod(self.credentials_file, 0o600)
+        if is_device_name:
+            label = "_" + label
+        path = directory / f"{label or 'unknown-email'}.json"
+        fd, temp_name = mkstemp(dir=directory, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(asdict(creds), stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+            os.replace(temp_name, path)
+        finally:
+            Path(temp_name).unlink(missing_ok=True)
+        self._files[creds.provider_id] = path
+        # Persist the new binding before removing a previous email filename.
+        for previous in directory.glob("*.json"):
+            if previous != path and previous.resolve() != path.resolve():
+                with suppress(OSError):
+                    previous.unlink()
 
-    def _prune_pending_flows(self) -> None:
-        now = time.monotonic()
-        expired = [
-            state
-            for state, info in self._pending_flows.items()
-            if now - float(info.get("created_at", 0.0)) > PENDING_FLOW_TTL_SECONDS
+    def prepare_providers(self, providers: Any, *, legacy_config: bool = False) -> bool:
+        """Assign stable IDs and persist bindings for providers saved in settings."""
+        if not isinstance(providers, list):
+            return False
+        items = [
+            item
+            for item in providers
+            if isinstance(item, dict) and item.get("__template_key") == "codex_oauth"
         ]
-        for state in expired:
-            self._pending_flows.pop(state, None)
+        occupied = {
+            item[PROVIDER_ID_FIELD]
+            for item in items
+            if isinstance(item.get(PROVIDER_ID_FIELD), str)
+            and _PROVIDER_ID_RE.fullmatch(item[PROVIDER_ID_FIELD])
+        }
+        saved: set[str] = set()
+        changed = False
+        for item in items:
+            provider_id = item.get(PROVIDER_ID_FIELD)
+            has_legacy_profile = "auth_profile" in item
+            old_profile = item.pop("auth_profile", None)
+            changed |= has_legacy_profile
+            if not isinstance(provider_id, str) or provider_id not in occupied:
+                legacy_id = (
+                    _legacy_provider_id(old_profile)
+                    if has_legacy_profile or legacy_config
+                    else ""
+                )
+                if (
+                    legacy_id in self._bindings
+                    and legacy_id not in occupied
+                    and legacy_id not in saved
+                ):
+                    provider_id = legacy_id
+                else:
+                    provider_id = uuid4().hex
+                    if source := self._bindings.get(legacy_id):
+                        self._bind(self._copy(source, provider_id))
+                item[PROVIDER_ID_FIELD] = provider_id
+                changed = True
+            elif provider_id in saved:
+                source_id, provider_id = provider_id, uuid4().hex
+                if source := self._bindings.get(source_id):
+                    self._bind(self._copy(source, provider_id))
+                item[PROVIDER_ID_FIELD] = provider_id
+                changed = True
+            if provider_id not in self._files and (
+                creds := self._bindings.get(provider_id)
+            ):
+                self._persist(creds)
+            saved.add(provider_id)
+        self._saved_providers = saved
+        return changed
 
-    def get_status(self, profile: str | None = None) -> dict[str, Any]:
-        """Return safe non-secret authorization status for one profile."""
-        key = normalize_auth_profile(profile)
-        creds = self._profiles.get(key)
-        if creds is None:
-            return CodexOAuthCredentials(profile=key).to_status_dict()
-        return creds.to_status_dict()
+    def get_status(self, provider_id: str) -> dict[str, Any]:
+        validate_provider_id(provider_id)
+        creds = self._bindings.get(provider_id)
+        return (creds or CodexOAuthCredentials(provider_id, "")).status()
 
-    def start_flow(self, profile: str | None = None) -> dict[str, str]:
-        """Start a PKCE authorization flow and return the login URL."""
-        self._prune_pending_flows()
-        key = normalize_auth_profile(profile)
+    def list_credentials(self, target_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "provider_id": creds.provider_id,
+                "email": creds.email,
+                "account_id_masked": mask_account_id(creds.account_id),
+            }
+            for creds in sorted(
+                self._bindings.values(), key=lambda item: item.email.casefold()
+            )
+            if creds.provider_id != target_id
+            and creds.provider_id in self._files
+            and creds.account_id
+            and (creds.access_token or creds.refresh_token)
+            and (creds.refresh_token or not creds.is_expired(skew_seconds=0))
+        ]
+
+    def _bind(self, creds: CodexOAuthCredentials) -> None:
+        if (
+            creds.provider_id in self._saved_providers
+            or creds.provider_id in self._files
+        ):
+            self._persist(creds)
+        self._bindings[creds.provider_id] = creds
+
+    @staticmethod
+    def _copy(source: CodexOAuthCredentials, provider_id: str) -> CodexOAuthCredentials:
+        return replace(
+            source,
+            provider_id=provider_id,
+            discovered_models=list(source.discovered_models),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+    def copy_credentials(
+        self,
+        source_id: str,
+        target_id: str,
+        *,
+        required: bool = True,
+    ) -> dict[str, Any]:
+        source = self._bindings.get(validate_provider_id(source_id))
+        validate_provider_id(target_id)
+        if source_id == target_id:
+            raise ValueError("请选择另一份登录凭据")
+        if not source or not (source.access_token or source.refresh_token):
+            if required:
+                raise ValueError("所选登录凭据已失效或已被解除")
+        else:
+            self._cancel_flow(target_id)
+            self._bind(self._copy(source, target_id))
+        return self.get_status(target_id)
+
+    def _find_grant(
+        self,
+        refresh_token: str,
+        account_id: str,
+    ) -> CodexOAuthCredentials | None:
+        if not refresh_token:
+            return None
+        return next(
+            (
+                binding
+                for binding in self._bindings.values()
+                if binding.refresh_token == refresh_token
+                and binding.account_id
+                and (not account_id or binding.account_id == account_id)
+            ),
+            None,
+        )
+
+    def _cancel_flow(self, provider_id: str) -> None:
+        self._pending_flows.pop(provider_id, None)
+        self._completing.pop(provider_id, None)
+
+    def start_flow(self, provider_id: str) -> dict[str, str]:
+        validate_provider_id(provider_id)
+        self._cancel_flow(provider_id)
+        now = time.monotonic()
+        self._pending_flows = {
+            key: value
+            for key, value in self._pending_flows.items()
+            if value["expires_at"] > now
+        }
         flow = create_pkce_flow()
-        self._pending_flows[flow["state"]] = {
+        self._pending_flows[provider_id] = {
             "verifier": flow["verifier"],
-            "profile": key,
-            "created_at": time.monotonic(),
-        }
-        logger.info(f"{LOG} 已创建 Codex OAuth 授权流程 (profile={key})")
-        return {
-            "profile": key,
             "state": flow["state"],
-            "authorize_url": flow["authorize_url"],
+            "expires_at": now + PENDING_FLOW_TTL_SECONDS,
         }
+        return {"authorize_url": flow["authorize_url"]}
 
     async def complete_flow(
         self,
         raw_input: str,
         *,
-        profile: str | None = None,
+        provider_id: str,
         proxy: str | None = None,
     ) -> dict[str, Any]:
-        """Complete authorization from callback URL, `code#state`, or `auth.json`."""
-        self._prune_pending_flows()
-        key = normalize_auth_profile(profile)
-        stripped = str(raw_input or "").strip()
-        if not stripped:
-            raise ValueError("请粘贴授权后的回调地址、code#state 或 auth.json 内容")
-
-        if stripped.startswith("{"):
-            parsed_data = parse_auth_json(stripped)
-            token_data = dict(parsed_data)
-            if not parsed_data.get("access_token") and parsed_data.get("refresh_token"):
-                refreshed = await refresh_access_token(
-                    parsed_data["refresh_token"],
-                    proxy=proxy,
-                )
-                token_data = {
-                    "access_token": refreshed.get("access_token") or "",
-                    "refresh_token": refreshed.get("refresh_token")
-                    or parsed_data.get("refresh_token")
-                    or "",
-                    "expires_at": refreshed.get("expires_at")
-                    or parsed_data.get("expires_at")
-                    or "",
-                    "email": refreshed.get("email") or parsed_data.get("email") or "",
-                    "account_id": refreshed.get("account_id")
-                    or parsed_data.get("account_id")
-                    or "",
-                }
+        validate_provider_id(provider_id)
+        raw_input = raw_input.strip()
+        if not raw_input:
+            raise ValueError("请粘贴授权回调地址或 auth.json 内容")
+        importing = raw_input.startswith("{")
+        if importing:
+            tokens = parse_auth_json(raw_input)
         else:
-            code, state = parse_authorization_input(stripped)
-            pending = self._pop_pending_flow(key, state)
-            token_data = await exchange_authorization_code(
-                code,
-                pending["verifier"],
-                proxy=proxy,
-            )
+            code, state = parse_authorization_input(raw_input)
+            flow = self._pending_flows.get(provider_id)
+            if not flow or flow["expires_at"] <= time.monotonic():
+                if provider_id in self._completing:
+                    raise ValueError("正在完成授权，请稍后刷新授权状态")
+                raise ValueError("授权链接已过期或不存在，请重新获取授权链接")
+            if state and not secrets.compare_digest(
+                state.encode(), flow["state"].encode()
+            ):
+                raise ValueError("授权回调与当前供应商的登录链接不匹配")
 
-        now_iso = datetime.now(timezone.utc).isoformat()
-        existing = self._profiles.get(key)
-        incoming_account_id = str(token_data.get("account_id") or "").strip()
-        same_account = bool(
-            existing
-            and existing.account_id
-            and incoming_account_id
-            and existing.account_id == incoming_account_id
-        )
-        creds = CodexOAuthCredentials(
-            profile=key,
-            access_token=token_data.get("access_token", ""),
-            refresh_token=token_data.get("refresh_token")
-            or (existing.refresh_token if same_account else ""),
-            expires_at=token_data.get("expires_at", ""),
-            email=token_data.get("email") or (existing.email if same_account else ""),
-            account_id=incoming_account_id,
-            default_controller_model=(
-                existing.default_controller_model if same_account else ""
-            ),
-            discovered_models=(
-                list(existing.discovered_models) if same_account else []
-            ),
-            updated_at=now_iso,
-        )
-        if not creds.account_id:
-            raise ValueError(
-                "授权成功但未能从令牌中解析 chatgpt_account_id，请确认使用 OpenAI/ChatGPT 账号完成登录"
-            )
-
-        async with self._lock_for(key):
-            self._profiles[key] = creds
-            self._save()
-
-        logger.info(
-            f"{LOG} Codex OAuth 授权成功 (profile={key}, account={mask_account_id(creds.account_id)})"
-        )
-
-        # Best-effort catalog fetch so default controller model is immediately ready.
-        with suppress(Exception):
-            await self.fetch_models(
-                key,
-                proxy=proxy,
-            )
-
-        return self.get_status(key)
-
-    def _pop_pending_flow(self, profile: str, state: str) -> dict[str, Any]:
-        if state:
-            pending = self._pending_flows.get(state)
-            if pending is None:
-                raise ValueError(
-                    "授权流程不存在、已过期或 state 不匹配，请重新点击「获取授权链接」"
+        self._pending_flows.pop(provider_id, None)
+        operation = object()
+        self._completing[provider_id] = operation
+        try:
+            if not importing:
+                tokens = await exchange_authorization_code(
+                    code, flow["verifier"], proxy=proxy
                 )
-            if pending.get("profile") != profile:
-                raise ValueError("回调 state 与当前配置档不匹配，请重新获取授权链接")
-            self._pending_flows.pop(state, None)
-            return pending
+            elif not tokens["access_token"]:
+                refreshed = await refresh_access_token(
+                    tokens["refresh_token"], proxy=proxy
+                )
+                tokens.update({key: value for key, value in refreshed.items() if value})
 
-        matching = [
-            (st, info)
-            for st, info in self._pending_flows.items()
-            if info.get("profile") == profile
-        ]
-        if not matching:
-            raise ValueError("请先点击「获取授权链接」生成登录地址，再粘贴回调内容")
-        if len(matching) > 1:
-            raise ValueError("存在多个未完成的授权流程，请粘贴包含 state 的完整回调地址")
-        st, info = matching[0]
-        self._pending_flows.pop(st, None)
-        return info
+            if self._completing.get(provider_id) is not operation:
+                raise OAuthCredentialsChanged("授权已变更，请重新打开供应商编辑器")
+            if not tokens["account_id"]:
+                raise ValueError("凭据缺少 chatgpt_account_id，请重新授权")
+            old = self._bindings.get(provider_id)
+            same_account = old is not None and old.account_id == tokens["account_id"]
+            if same_account:
+                tokens["email"] = tokens["email"] or old.email
+                tokens["refresh_token"] = tokens["refresh_token"] or old.refresh_token
+            source = self._find_grant(tokens["refresh_token"], tokens["account_id"])
+            now = datetime.now(timezone.utc).isoformat()
+            creds = CodexOAuthCredentials(
+                provider_id,
+                source.grant_id if source else uuid4().hex,
+                **tokens,
+                discovered_models=list(old.discovered_models) if same_account else [],
+                updated_at=now,
+                token_updated_at=now,
+            )
+            self._bind(creds)
+            return creds.status()
+        finally:
+            if self._completing.get(provider_id) is operation:
+                self._completing.pop(provider_id, None)
+
+    def require_binding(
+        self,
+        provider_id: str,
+        expected: CodexOAuthCredentials | None = None,
+    ) -> CodexOAuthCredentials:
+        creds = self._bindings.get(validate_provider_id(provider_id))
+        if expected is not None and creds is not expected:
+            raise OAuthCredentialsChanged("供应商 OAuth 授权已变更，请重新发起请求")
+        if not creds or not (creds.access_token or creds.refresh_token):
+            raise OAuthTokenRejected("当前 Codex OAuth 供应商尚未授权")
+        if not creds.account_id:
+            raise OAuthTokenRejected(
+                "当前 Codex OAuth 凭据缺少 chatgpt_account_id，请重新授权"
+            )
+        return creds
 
     async def get_valid_credentials(
         self,
-        profile: str | None = None,
+        provider_id: str,
         *,
         proxy: str | None = None,
         force_refresh: bool = False,
+        expected: CodexOAuthCredentials | None = None,
+        rejected_token: str | None = None,
     ) -> CodexOAuthCredentials:
-        """Return valid credentials for `profile`, refreshing automatically if needed."""
-        key = normalize_auth_profile(profile)
-        async with self._lock_for(key):
-            creds = self._profiles.get(key)
-            if creds is None or not (creds.access_token or creds.refresh_token):
-                raise ValueError(
-                    "当前 Codex OAuth 供应商尚未授权，请在通用生图控制台点击「获取授权链接」完成登录"
-                )
-
-            if not force_refresh and not creds.is_expired():
-                if not creds.account_id:
-                    raise ValueError(
-                        "当前 Codex OAuth 凭据缺少 chatgpt_account_id，请重新授权"
-                    )
-                return creds
-
-            if not creds.refresh_token:
-                raise ValueError(
-                    "当前 Codex OAuth 访问令牌已过期且无刷新令牌，请重新授权"
-                )
-
-            refreshed = await refresh_access_token(
-                creds.refresh_token,
-                proxy=proxy,
-            )
-            creds.access_token = refreshed["access_token"]
-            if refreshed.get("refresh_token"):
-                creds.refresh_token = refreshed["refresh_token"]
-            if refreshed.get("expires_at"):
-                creds.expires_at = refreshed["expires_at"]
-            if refreshed.get("email"):
-                creds.email = refreshed["email"]
-            if refreshed.get("account_id"):
-                creds.account_id = refreshed["account_id"]
-            creds.updated_at = datetime.now(timezone.utc).isoformat()
-            self._save()
-            logger.info(
-                f"{LOG} Codex OAuth 令牌刷新成功 (profile={key}, account={mask_account_id(creds.account_id)})"
-            )
+        creds = self.require_binding(provider_id, expected)
+        skew = TOKEN_REFRESH_SKEW_SECONDS if creds.refresh_token else 0
+        if not force_refresh and not creds.is_expired(skew_seconds=skew):
             return creds
+        if force_refresh and rejected_token is None:
+            rejected_token = creds.access_token
+        lock = self._refresh_locks.setdefault(creds.grant_id, asyncio.Lock())
+        async with lock:
+            self.require_binding(provider_id, creds)
+            if not creds.is_expired(skew_seconds=skew) and (
+                not force_refresh or creds.access_token != rejected_token
+            ):
+                return creds
+            if not creds.refresh_token:
+                raise OAuthTokenRejected("当前 Codex OAuth 无刷新令牌，请重新授权")
+            tokens = await refresh_access_token(creds.refresh_token, proxy=proxy)
+            if tokens.get("account_id") not in (None, "", creds.account_id):
+                raise OAuthTokenRejected("OAuth 令牌对应的账号已变化，请重新授权")
+            now = datetime.now(timezone.utc).isoformat()
+            latest = replace(
+                creds,
+                access_token=tokens["access_token"],
+                refresh_token=tokens.get("refresh_token") or creds.refresh_token,
+                expires_at=tokens.get("expires_at") or "",
+                email=tokens.get("email") or creds.email,
+                token_updated_at=now,
+            )
+            copies = [
+                binding
+                for binding in self._bindings.values()
+                if binding.grant_id == creds.grant_id
+            ]
+            for binding in copies:
+                binding.use_tokens(latest)
+            failed: OSError | None = None
+            for binding in copies:
+                if binding.provider_id in self._files:
+                    try:
+                        self._persist(binding)
+                    except OSError as exc:
+                        logger.warning(
+                            f"{LOG} 保存 OAuth 令牌失败 (id={binding.provider_id})"
+                        )
+                        if binding is creds:
+                            failed = exc
+            if failed is not None:
+                raise failed
+            return self.require_binding(provider_id, creds)
 
-    async def refresh_profile(
-        self,
-        profile: str | None = None,
-        *,
-        proxy: str | None = None,
-    ) -> dict[str, Any]:
-        """Force-refresh credentials for `profile` and return updated safe status."""
-        key = normalize_auth_profile(profile)
-        await self.get_valid_credentials(key, proxy=proxy, force_refresh=True)
-        return self.get_status(key)
-
-    def disconnect(self, profile: str | None = None) -> dict[str, Any]:
-        """Remove stored OAuth credentials and pending flows for `profile`."""
-        key = normalize_auth_profile(profile)
-        self._profiles.pop(key, None)
-        for state in [
-            st
-            for st, info in self._pending_flows.items()
-            if info.get("profile") == key
-        ]:
-            self._pending_flows.pop(state, None)
-        self._save()
-        logger.info(f"{LOG} 已解除 Codex OAuth 授权 (profile={key})")
-        return self.get_status(key)
+    def disconnect(self, provider_id: str) -> dict[str, Any]:
+        validate_provider_id(provider_id)
+        self._cancel_flow(provider_id)
+        if provider_id in self._files:
+            directory = self.directory / provider_id
+            for path in directory.glob("*.json"):
+                path.unlink()
+            self._files.pop(provider_id, None)
+            with suppress(OSError):
+                directory.rmdir()
+        self._bindings.pop(provider_id, None)
+        return self.get_status(provider_id)
 
     async def fetch_models(
         self,
-        profile: str | None = None,
+        provider_id: str,
         *,
         proxy: str | None = None,
+        expected: CodexOAuthCredentials | None = None,
     ) -> dict[str, Any]:
-        """Query Codex `/models` using the profile's OAuth credentials.
-
-        Updates cached `discovered_models` and `default_controller_model`, and
-        returns selectable GPT Image models plus discovered controller models.
-        """
-        key = normalize_auth_profile(profile)
-        root = CODEX_DEFAULT_BASE_URL.strip().rstrip("/")
-        url = f"{root}/models"
-        proxy_url = str(proxy or "").strip() or None
-
-        status_code, payload = await self._fetch_catalog_once(
-            key, url, proxy_url=proxy_url, force_refresh=False
+        url = f"{CODEX_DEFAULT_BASE_URL}/models"
+        creds, payload = await self._fetch_account_json(
+            provider_id,
+            url,
+            operation="拉取 Codex 账号模型目录",
+            proxy=proxy,
+            expected=expected,
+            params={"client_version": CODEX_CLIENT_VERSION},
         )
-        if status_code == 401:
-            status_code, payload = await self._fetch_catalog_once(
-                key, url, proxy_url=proxy_url, force_refresh=True
-            )
-
-        if not 200 <= status_code < 300:
-            raise ValueError(
-                f"拉取 Codex 账号模型目录失败 (HTTP {status_code})"
-            )
-
         discovered = self._parse_catalog_slugs(payload)
-        async with self._lock_for(key):
-            creds = self._profiles.get(key)
-            if creds is not None and discovered:
-                creds.discovered_models = discovered
-                if (
-                    not creds.default_controller_model
-                    or creds.default_controller_model not in discovered
-                ):
-                    creds.default_controller_model = discovered[0]
-                creds.updated_at = datetime.now(timezone.utc).isoformat()
-                self._save()
-
-        models: list[dict[str, Any]] = [
+        if discovered != creds.discovered_models:
+            creds.discovered_models = discovered
+            creds.updated_at = datetime.now(timezone.utc).isoformat()
+            self._bind(creds)
+        models = [
             {
                 "id": model_id,
                 "name": model_id,
                 "owned_by": "openai-codex-oauth",
-                "description": "GPT Image 模型（通过 Codex OAuth image_generation 工具调用）",
+                "description": "GPT Image 模型",
                 "likely_image": True,
             }
             for model_id in KNOWN_GPT_IMAGE_MODELS
         ]
-        seen = {m["id"] for m in models}
-        for slug in discovered:
-            if slug in seen:
-                continue
-            seen.add(slug)
-            models.append(
-                {
-                    "id": slug,
-                    "name": slug,
-                    "owned_by": "openai-codex-oauth",
-                    "description": "账号可用的 Codex 主控模型（生图时使用默认图片模型）",
-                    "likely_image": False,
-                }
-            )
-
+        models.extend(
+            {
+                "id": slug,
+                "name": slug,
+                "owned_by": "openai-codex-oauth",
+                "description": "Codex 主控聊天模型",
+                "likely_image": False,
+            }
+            for slug in discovered
+            if slug not in KNOWN_GPT_IMAGE_MODELS
+        )
         return {
             "models": models,
             "total": len(models),
             "source_url": url,
-            "discovered_controller_models": discovered,
-            "default_controller_model": discovered[0] if discovered else "",
+            "discovered_models": list(discovered),
+            "default_controller_model": creds.default_controller_model,
         }
 
-    async def _fetch_catalog_once(
+    async def fetch_usage(
         self,
-        profile: str,
+        provider_id: str,
+        *,
+        proxy: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read the included Codex usage windows for the bound account."""
+        _, payload = await self._fetch_account_json(
+            provider_id,
+            f"{CHATGPT_BACKEND_URL}/wham/usage",
+            operation="查询 Codex 额度",
+            proxy=proxy,
+        )
+        limits = payload.get("rate_limit")
+        if not isinstance(limits, dict):
+            return []
+        windows = []
+        for key in ("primary_window", "secondary_window"):
+            window = limits.get(key)
+            if not isinstance(window, dict):
+                continue
+            used_percent = window.get("used_percent")
+            if (
+                isinstance(used_percent, bool)
+                or not isinstance(used_percent, int | float)
+                or not 0 <= used_percent < float("inf")
+            ):
+                continue
+            duration = window.get("limit_window_seconds")
+            reset_at = window.get("reset_at")
+            windows.append(
+                {
+                    "key": key,
+                    "remaining_percent": round(max(0, 100 - used_percent), 1),
+                    "limit_window_seconds": duration
+                    if type(duration) is int and duration > 0
+                    else None,
+                    "reset_at": reset_at
+                    if type(reset_at) is int and 0 < reset_at <= 8_640_000_000_000
+                    else None,
+                }
+            )
+        return windows
+
+    async def _fetch_account_json(
+        self,
+        provider_id: str,
         url: str,
         *,
-        proxy_url: str | None,
-        force_refresh: bool,
-    ) -> tuple[int, Any]:
+        operation: str,
+        proxy: str | None,
+        expected: CodexOAuthCredentials | None = None,
+        params: dict[str, str] | None = None,
+    ) -> tuple[CodexOAuthCredentials, dict[str, Any]]:
         creds = await self.get_valid_credentials(
-            profile,
-            proxy=proxy_url,
-            force_refresh=force_refresh,
+            provider_id, proxy=proxy, expected=expected
         )
+        rejected_token = creds.access_token
+        status_code, payload = await self._get_account_json(
+            creds, url, proxy=proxy, params=params
+        )
+        if status_code == 401:
+            creds = await self.get_valid_credentials(
+                provider_id,
+                proxy=proxy,
+                force_refresh=True,
+                expected=creds,
+                rejected_token=rejected_token,
+            )
+            status_code, payload = await self._get_account_json(
+                creds, url, proxy=proxy, params=params
+            )
+        self.require_binding(provider_id, creds)
+        if not 200 <= status_code < 300:
+            raise ValueError(f"{operation}失败 (HTTP {status_code})")
+        if not isinstance(payload, dict):
+            raise ValueError(f"{operation}失败，服务端返回格式异常")
+        return creds, payload
+
+    async def _get_account_json(
+        self,
+        creds: CodexOAuthCredentials,
+        url: str,
+        *,
+        proxy: str | None,
+        params: dict[str, str] | None,
+    ) -> tuple[int, Any]:
         headers = build_codex_backend_headers(
             creds.access_token,
             creds.account_id,
             accept="application/json",
         )
         timeout = aiohttp.ClientTimeout(total=OPENAI_OAUTH_TIMEOUT)
-        async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
-            async with session.get(
+        async with (
+            aiohttp.ClientSession(timeout=timeout, trust_env=True) as session,
+            session.get(
                 url,
-                params={"client_version": CODEX_CLIENT_VERSION},
+                params=params,
                 headers=headers,
-                proxy=proxy_url,
-            ) as resp:
-                if not 200 <= resp.status < 300:
-                    return resp.status, {}
-                raw = bytearray()
-                async for chunk in resp.content.iter_chunked(65536):
-                    if len(raw) + len(chunk) > MAX_CATALOG_BYTES:
-                        raise ValueError("Codex 模型目录响应超出大小限制")
-                    raw.extend(chunk)
-                try:
-                    return resp.status, json.loads(raw.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                    raise ValueError(
-                        f"解析 Codex 模型目录失败: {safe_log_text(exc, 120)}"
-                    ) from None
+                proxy=proxy,
+            ) as resp,
+        ):
+            if not 200 <= resp.status < 300:
+                return resp.status, None
+            raw = bytearray()
+            async for chunk in resp.content.iter_chunked(65536):
+                if len(raw) + len(chunk) > MAX_ACCOUNT_RESPONSE_BYTES:
+                    raise ValueError("Codex 账号接口响应超出大小限制")
+                raw.extend(chunk)
+            try:
+                return resp.status, json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise ValueError("解析 Codex 账号接口响应失败") from None
 
     @staticmethod
     def _parse_catalog_slugs(payload: Any) -> list[str]:

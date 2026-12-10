@@ -1037,8 +1037,8 @@
     }
   },
   "codex_oauth": {
-    "name": "Codex OAuth（OpenAI 账号授权）",
-    "hint": "内置独立 OpenAI OAuth2 PKCE 授权登录，直接在通用生图控制台登录自己的 Codex / ChatGPT 账号并调用 GPT Image 生图与多参考图编辑，无需额外购买 API 密钥或依赖第三方插件。",
+    "name": "Codex OAuth",
+    "hint": "使用 OpenAI 账号登录，支持 GPT Image 生图和参考图编辑。",
     "display_item": "name",
     "hide_hint_in_list": true,
     "items": {
@@ -1054,15 +1054,9 @@
         "type": "string",
         "default": ""
       },
-      "auth_profile": {
-        "description": "授权配置档名称",
-        "hint": "用于区分多账号 OAuth 凭据（默认 default）；独立保存在插件数据目录，不写入导出配置。",
-        "type": "string",
-        "default": "default"
-      },
       "controller_model": {
         "description": "主控聊天模型覆盖（可选）",
-        "hint": "调用 Codex Responses 的主控模型（如 gpt-6.2-sol、gpt-5.4）；留空时自动使用授权账号拉取到的默认模型。",
+        "hint": "在可用模型列表中拉取模型后，可从这里选择聊天模型。留空时自动选择。",
         "type": "string",
         "default": ""
       },

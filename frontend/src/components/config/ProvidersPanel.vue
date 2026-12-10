@@ -68,6 +68,8 @@
                 size="small"
                 variant="text"
                 :title="t('config.providers.duplicate', '复制')"
+                :loading="duplicatingProvider === item"
+                :disabled="!!duplicatingProvider && duplicatingProvider !== item"
                 @click="duplicateProvider(index)"
               />
               <v-btn
@@ -89,7 +91,7 @@
             </span>
             <span v-if="item.__template_key === 'codex_oauth'">
               <v-icon icon="$shield" size="16" />
-              OAuth 授权（{{ item.auth_profile || "default" }}）
+              OAuth 授权
             </span>
             <span v-else>
               <v-icon icon="$key" size="16" />
@@ -324,158 +326,143 @@
         </div>
       </section>
 
-      <!-- Section 2B: Codex OAuth Authorization -->
       <section
         v-if="editor.templateKey === 'codex_oauth'"
         class="stat-card panel-card"
       >
         <div class="card-head compact">
-          <div>
-            <div class="eyebrow-label">OAuth Authorization</div>
-            <h3 class="section-title">OpenAI Codex 账号授权</h3>
-            <p class="section-subtitle">
-              通过 OpenAI OAuth2 PKCE 独立登录你的 Codex / ChatGPT 账号，授权凭据单独保存在插件数据目录，无需填写 API Key，也不依赖其他 OAuth 插件。
-            </p>
-          </div>
-
-          <div class="inline-actions">
-            <v-btn
-              variant="text"
-              rounded="lg"
-              prepend-icon="$refresh"
-              :loading="codexAuth.loadingStatus"
-              @click="loadCodexOAuthStatus"
-            >
-              刷新状态
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="flat"
-              rounded="lg"
-              prepend-icon="$shield"
-              :loading="codexAuth.starting"
-              @click="startCodexOAuth"
-            >
-              获取授权链接
-            </v-btn>
-          </div>
+          <h3 class="section-title">OpenAI Codex 账号授权</h3>
+          <v-btn
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="$shield"
+            :loading="codexAuth.busy === 'start'"
+            :disabled="oauthActionsDisabled"
+            @click="runCodexAction('start')"
+          >
+            {{ codexAuth.status?.authorized ? "重新登录" : "获取授权链接" }}
+          </v-btn>
         </div>
 
-        <div
-          class="oauth-status-box"
-          :class="{
-            'oauth-status-box--ok': codexAuth.status?.authorized && !codexAuth.status?.expired,
-            'oauth-status-box--warn': !codexAuth.status?.authorized || codexAuth.status?.expired,
-          }"
-        >
-          <v-icon
-            :icon="
-              codexAuth.status?.authorized && !codexAuth.status?.expired
-                ? '$success'
-                : '$alert'
-            "
-            size="20"
-          />
+        <div class="oauth-status-box" aria-live="polite">
           <div class="oauth-status-box__body">
-            <template v-if="codexAuth.status?.authorized">
-              <div class="oauth-status-box__title">
-                {{
-                  codexAuth.status.expired
-                    ? codexAuth.status.has_refresh_token
-                      ? "已授权（访问令牌已过期，将自动刷新）"
-                      : "访问令牌已过期（无刷新令牌，请重新授权）"
-                    : "已完成 OpenAI Codex 账号授权"
-                }}
-              </div>
-              <div class="oauth-status-box__meta">
-                <span>配置档：{{ codexAuth.status.profile || "default" }}</span>
-                <span v-if="codexAuth.status.email">
-                  邮箱：{{ codexAuth.status.email }}
-                </span>
-                <span v-if="codexAuth.status.account_id_masked">
-                  账号：{{ codexAuth.status.account_id_masked }}
-                </span>
-                <span v-if="codexAuth.status.default_controller_model">
-                  默认主控模型：{{ codexAuth.status.default_controller_model }}
-                </span>
-              </div>
-            </template>
-            <template v-else>
-              <div class="oauth-status-box__title">尚未授权</div>
-              <div class="oauth-status-box__meta">
-                点击右上角「获取授权链接」完成浏览器登录，或直接在下方粘贴 Codex CLI 的 auth.json 导入凭据。
-              </div>
-            </template>
+            <div class="oauth-status-box__title">
+              {{
+                codexAuth.busy === "status"
+                  ? "正在读取授权状态"
+                  : codexAuth.status?.authorized
+                    ? codexAuth.status.email || codexAuth.status.account_id_masked
+                    : "尚未授权"
+              }}
+            </div>
+            <div v-if="codexAuth.status?.expired" class="oauth-status-box__meta">
+              {{
+                codexAuth.status.has_refresh_token
+                  ? "访问令牌已过期，使用时会自动刷新"
+                  : "访问令牌已过期，请重新登录"
+              }}
+            </div>
           </div>
 
-          <div
-            v-if="codexAuth.status?.authorized"
-            class="inline-actions"
-          >
+          <div v-if="codexAuth.status?.authorized" class="inline-actions">
+            <v-btn
+              size="small"
+              variant="tonal"
+              :loading="codexAuth.busy === 'usage'"
+              :disabled="oauthActionsDisabled"
+              @click="runCodexAction('usage')"
+            >
+              查询 Codex 额度
+            </v-btn>
             <v-btn
               v-if="codexAuth.status.has_refresh_token"
               size="small"
-              variant="tonal"
-              color="primary"
+              variant="text"
               prepend-icon="$refresh"
-              :loading="codexAuth.refreshing"
-              @click="refreshCodexOAuth"
+              :loading="codexAuth.busy === 'refresh'"
+              :disabled="oauthActionsDisabled"
+              @click="runCodexAction('refresh')"
             >
               刷新令牌
             </v-btn>
             <v-btn
               size="small"
-              variant="tonal"
+              variant="text"
               color="error"
-              prepend-icon="$delete"
-              :loading="codexAuth.disconnecting"
-              @click="disconnectCodexOAuth"
+              :loading="codexAuth.busy === 'disconnect'"
+              :disabled="oauthActionsDisabled"
+              @click="runCodexAction('disconnect')"
             >
               解除授权
             </v-btn>
           </div>
         </div>
 
+        <div v-if="codexAuth.limits" class="codex-usage" aria-live="polite">
+          <p v-if="!codexAuth.limits.length" class="codex-usage__empty">
+            当前账号未返回额度数据。
+          </p>
+          <dl v-else class="codex-usage__windows">
+            <div v-for="limit in codexAuth.limits" :key="limit.key">
+              <dt>{{ usageWindowLabel(limit) }}</dt>
+              <dd>
+                <strong>剩余 {{ limit.remaining_percent }}%</strong>
+                <span v-if="limit.reset_at > 0">
+                  {{ formatUsageReset(limit.reset_at) }} 重置
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <v-select
+          v-if="!codexAuth.status?.authorized && reusableCodexCredentials.length"
+          class="oauth-reuse"
+          label="使用已有登录"
+          :items="reusableCodexCredentials"
+          :loading="codexAuth.busy === 'reuse'"
+          :disabled="oauthActionsDisabled"
+          variant="outlined"
+          density="comfortable"
+          hide-details="auto"
+          @update:model-value="reuseCodexCredentials"
+        />
+
         <div v-if="codexAuth.authorizeUrl" class="oauth-link-box">
           <div class="oauth-link-box__head">
-            <span class="oauth-link-box__label">
-              步骤 1：复制下方 OpenAI 登录链接，在浏览器新标签页打开并完成登录
-            </span>
-            <div class="inline-actions">
-              <v-btn
-                size="small"
-                color="primary"
-                variant="tonal"
-                prepend-icon="$copy"
-                @click="copyCodexAuthorizeUrl"
-              >
-                复制链接
-              </v-btn>
-            </div>
+            <span class="oauth-link-box__label">在新标签页打开登录链接</span>
+            <v-btn
+              size="small"
+              color="primary"
+              variant="tonal"
+              prepend-icon="$copy"
+              @click="copyCodexAuthorizeUrl"
+            >
+              复制链接
+            </v-btn>
           </div>
           <textarea
             ref="codexAuthUrlInput"
             :value="codexAuth.authorizeUrl"
+            aria-label="OpenAI 登录链接"
             readonly
-            rows="3"
+            rows="2"
             class="oauth-link-box__textarea mono"
-            @focus="selectCodexAuthorizeUrl"
-            @click="selectCodexAuthorizeUrl"
+            @focus="$event.target.select()"
           />
           <div class="oauth-link-box__tip">
-            受插件页面沙箱限制无法直接弹出新窗口，请点击“复制链接”（或点击上方链接框后按 <code>Ctrl/Cmd + C</code>）并在新标签页打开。登录完成后浏览器会跳转到 <code>http://localhost:1455/auth/callback?code=...&amp;state=...</code>（页面打不开属正常现象），复制地址栏完整 URL 粘贴到下方即可。
+            登录后复制浏览器地址栏的完整回调地址，粘贴到下方。回调页面可能无法打开。
           </div>
         </div>
 
-        <div class="oauth-complete-row">
+        <div v-if="!codexAuth.status?.authorized || codexAuth.authorizeUrl" class="oauth-complete-row">
           <v-textarea
             v-model="codexAuth.callbackInput"
-            label="步骤 2：粘贴回调完整 URL、code#state 或 auth.json 凭据"
-            placeholder="http://localhost:1455/auth/callback?code=...&state=...  或直接粘贴 auth.json"
+            label="回调地址或 auth.json"
             variant="outlined"
             density="comfortable"
             rows="2"
-            auto-grow
             hide-details="auto"
             class="mono-textarea"
           />
@@ -484,18 +471,15 @@
             variant="flat"
             height="44"
             rounded="lg"
-            prepend-icon="$check"
-            :loading="codexAuth.completing"
-            :disabled="!codexAuth.callbackInput.trim()"
-            @click="completeCodexOAuth"
+            :loading="codexAuth.busy === 'complete'"
+            :disabled="oauthActionsDisabled || !codexAuth.callbackInput.trim()"
+            @click="runCodexAction('complete', { input: codexAuth.callbackInput.trim() })"
           >
             完成授权
           </v-btn>
         </div>
-
-        <div v-if="codexAuth.error" class="oauth-error-banner">
-          <v-icon icon="$alert" size="18" />
-          <span>{{ codexAuth.error }}</span>
+        <div v-if="codexAuth.error" class="oauth-error-banner" role="alert">
+          {{ codexAuth.error }}
         </div>
       </section>
 
@@ -525,6 +509,7 @@
               rounded="lg"
               prepend-icon="$cloudDownload"
               :loading="remote.loading"
+              :disabled="editor.templateKey === 'codex_oauth' && !canFetchCodexModels"
               @click="fetchRemoteModels"
             >
               {{
@@ -811,8 +796,26 @@
 
         <div class="editor-stack">
           <template v-for="key in extraFieldKeys" :key="key">
+            <ConfigField
+              v-if="editor.templateKey === 'codex_oauth' && key === 'controller_model'"
+              class="codex-controller-model"
+              :label="fieldLabel(key)"
+              :description="fieldHint(key)"
+            >
+              <v-combobox
+                v-model="editor.form[key]"
+                :aria-label="fieldLabel(key)"
+                :items="codexControllerModels"
+                :placeholder="codexAuth.status?.default_controller_model || '自动选择'"
+                variant="outlined"
+                density="comfortable"
+                clearable
+                hide-details="auto"
+              />
+            </ConfigField>
+
             <div
-              v-if="fieldMeta(key).type === 'bool'"
+              v-else-if="fieldMeta(key).type === 'bool'"
               class="setting-switch-card"
             >
               <div class="setting-switch-card__text">
@@ -1007,7 +1010,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, reactive, ref } from "vue";
 import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";
@@ -1035,6 +1038,7 @@ const pickerOpen = ref(false);
 const showKeys = ref(false);
 const manualModelInput = ref("");
 const codexAuthUrlInput = ref(null);
+const duplicatingProvider = ref(null);
 
 const editor = reactive({
   open: false,
@@ -1054,256 +1058,143 @@ const remote = reactive({
 });
 
 const codexAuth = reactive({
-  loadingStatus: false,
-  starting: false,
-  completing: false,
-  refreshing: false,
-  disconnecting: false,
+  busy: "",
+  status: null,
+  reusable: [],
+  limits: null,
   authorizeUrl: "",
   callbackInput: "",
   error: "",
-  status: null,
 });
 
-let codexStatusTimer = null;
-let codexStatusRequestSeq = 0;
+let editorVersion = 0;
 
-function clearCodexStatusTimer() {
-  if (codexStatusTimer !== null) {
-    window.clearTimeout(codexStatusTimer);
-    codexStatusTimer = null;
-  }
+const oauthActionsDisabled = computed(() => !!codexAuth.busy || remote.loading);
+const canFetchCodexModels = computed(
+  () => !codexAuth.busy && !!codexAuth.status?.authorized,
+);
+const codexControllerModels = computed(
+  () => codexAuth.status?.discovered_models || [],
+);
+const reusableCodexCredentials = computed(() =>
+  codexAuth.reusable.map((credential) => {
+    const provider = props.modelValue.find(
+      (item) => item.__oauth_id === credential.provider_id,
+    );
+    return {
+      title: [
+        credential.email || credential.account_id_masked,
+        provider?.name || credential.account_id_masked,
+      ].filter((label, index, labels) => label && labels.indexOf(label) === index).join(" · "),
+      value: credential.provider_id,
+    };
+  }),
+);
+
+function newOAuthId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 function resetCodexAuthState() {
-  clearCodexStatusTimer();
-  codexStatusRequestSeq += 1;
-  codexAuth.loadingStatus = false;
-  codexAuth.starting = false;
-  codexAuth.completing = false;
-  codexAuth.refreshing = false;
-  codexAuth.disconnecting = false;
-  codexAuth.authorizeUrl = "";
-  codexAuth.callbackInput = "";
-  codexAuth.error = "";
-  codexAuth.status = null;
+  editorVersion += 1;
+  Object.assign(codexAuth, {
+    busy: "", status: null, reusable: [], limits: null, authorizeUrl: "", callbackInput: "", error: "",
+  });
 }
 
-function currentCodexProfile() {
-  return String(editor.form.auth_profile || "default").trim() || "default";
-}
-
-async function loadCodexOAuthStatus() {
-  clearCodexStatusTimer();
-  if (!editor.open || editor.templateKey !== "codex_oauth") {
-    return;
-  }
-  const requestSeq = ++codexStatusRequestSeq;
-  const profile = currentCodexProfile();
-  codexAuth.loadingStatus = true;
+async function runCodexAction(action, payload = {}) {
+  if (oauthActionsDisabled.value) return;
+  const version = editorVersion;
+  const providerId = editor.form.__oauth_id;
+  const path = "page/codex-oauth/" + action;
+  codexAuth.busy = action;
   codexAuth.error = "";
+  if (action === "usage") codexAuth.limits = null;
   try {
-    const status = await apiGet("page/codex-oauth/status", {
-      profile,
-    });
-    if (
-      requestSeq !== codexStatusRequestSeq ||
-      !editor.open ||
-      editor.templateKey !== "codex_oauth"
-    ) {
+    const result = action === "status"
+      ? await apiGet(path, { provider_id: providerId })
+      : await apiPost(path, {
+          provider_id: providerId,
+          proxy: editor.form.proxy || "",
+          ...payload,
+        });
+    if (editorVersion !== version) return;
+    if (action === "usage") {
+      codexAuth.limits = result.limits || [];
       return;
     }
-    codexAuth.status = status;
-  } catch (error) {
-    if (
-      requestSeq !== codexStatusRequestSeq ||
-      !editor.open ||
-      editor.templateKey !== "codex_oauth"
-    ) {
+    codexAuth.reusable = result.reusable_credentials || [];
+    if (action === "start") {
+      codexAuth.authorizeUrl = result.authorize_url;
+      codexAuth.callbackInput = "";
       return;
     }
-    codexAuth.error = error?.message || "读取 Codex OAuth 状态失败";
-  } finally {
-    if (requestSeq === codexStatusRequestSeq) {
-      codexAuth.loadingStatus = false;
+    codexAuth.status = result;
+    if (["complete", "reuse", "disconnect"].includes(action)) {
+      codexAuth.limits = null;
+      codexAuth.authorizeUrl = "";
+      codexAuth.callbackInput = "";
+      resetRemoteState();
     }
-  }
-}
-
-async function startCodexOAuth() {
-  codexAuth.starting = true;
-  codexAuth.error = "";
-  try {
-    const res = await apiPost("page/codex-oauth/start", {
-      profile: currentCodexProfile(),
-    });
-    codexAuth.authorizeUrl = res?.authorize_url || "";
-    notify("已生成 OpenAI 授权链接，请在浏览器完成登录后粘贴回调地址");
   } catch (error) {
-    codexAuth.error = error?.message || "生成授权链接失败";
-    notify(codexAuth.error, "error");
+    if (editorVersion === version) {
+      codexAuth.error = error?.message || "授权操作失败";
+    }
   } finally {
-    codexAuth.starting = false;
+    if (editorVersion === version) codexAuth.busy = "";
   }
 }
 
-function selectCodexAuthorizeUrl() {
-  const el = codexAuthUrlInput.value;
-  if (!el) {
-    return;
+function usageWindowLabel(limit) {
+  const seconds = limit.limit_window_seconds;
+  if (seconds > 0) {
+    if (seconds % 86400 === 0) return (seconds / 86400) + " 天额度";
+    if (seconds % 3600 === 0) return (seconds / 3600) + " 小时额度";
+    if (seconds % 60 === 0) return (seconds / 60) + " 分钟额度";
   }
-  el.focus();
-  el.select();
-  try {
-    el.setSelectionRange(0, el.value.length);
-  } catch {
-    // Ignore selection errors on unsupported inputs.
-  }
+  return limit.key === "primary_window" ? "主要额度" : "次要额度";
+}
+
+function formatUsageReset(seconds) {
+  return new Date(seconds * 1000).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function reuseCodexCredentials(sourceId) {
+  if (sourceId) runCodexAction("reuse", { source_provider_id: sourceId });
 }
 
 async function copyCodexAuthorizeUrl() {
   const url = codexAuth.authorizeUrl;
-  if (!url) {
-    return;
-  }
-  // 1. Try modern Clipboard API when allowed by origin/permissions.
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(url);
-      notify("授权链接已复制到剪贴板，请在新标签页打开");
-      return;
-    } catch {
-      // Fall through to execCommand fallback inside sandboxed iframes.
-    }
-  }
-  // 2. Fallback to selecting the readonly textarea + execCommand("copy").
-  selectCodexAuthorizeUrl();
   try {
-    if (document.execCommand("copy")) {
-      notify("授权链接已复制到剪贴板，请在新标签页打开");
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      notify("已复制登录链接");
       return;
     }
   } catch {
-    // Fall through to manual copy hint with text already selected.
+    // Sandboxed plugin pages may block clipboard access.
   }
-  notify("当前沙箱环境限制自动复制，已为你全选链接，请按 Ctrl/Cmd + C 复制", "warning");
-}
-
-async function completeCodexOAuth() {
-  const input = codexAuth.callbackInput.trim();
-  if (!input) {
-    return;
-  }
-  codexAuth.completing = true;
-  codexAuth.error = "";
+  const input = codexAuthUrlInput.value;
+  if (!input) return;
+  input.focus();
+  input.select();
   try {
-    clearCodexStatusTimer();
-    const requestSeq = ++codexStatusRequestSeq;
-    const res = await apiPost("page/codex-oauth/complete", {
-      profile: currentCodexProfile(),
-      input,
-      proxy: editor.form.proxy || "",
-    });
-    if (
-      requestSeq !== codexStatusRequestSeq ||
-      !editor.open ||
-      editor.templateKey !== "codex_oauth"
-    ) {
+    if (document.execCommand("copy")) {
+      notify("已复制登录链接");
       return;
     }
-    codexAuth.status = res;
-    codexAuth.callbackInput = "";
-    codexAuth.authorizeUrl = "";
-    notify("Codex OAuth 授权成功，现在可以直接拉取模型并生图");
-  } catch (error) {
-    codexAuth.error = error?.message || "完成授权失败";
-    notify(codexAuth.error, "error");
-  } finally {
-    codexAuth.completing = false;
+  } catch {
+    // The selected text can still be copied manually.
   }
+  notify("已选中登录链接，请按 Ctrl/Cmd + C 复制");
 }
 
-async function refreshCodexOAuth() {
-  codexAuth.refreshing = true;
-  codexAuth.error = "";
-  try {
-    clearCodexStatusTimer();
-    const requestSeq = ++codexStatusRequestSeq;
-    const status = await apiPost("page/codex-oauth/refresh", {
-      profile: currentCodexProfile(),
-      proxy: editor.form.proxy || "",
-    });
-    if (
-      requestSeq !== codexStatusRequestSeq ||
-      !editor.open ||
-      editor.templateKey !== "codex_oauth"
-    ) {
-      return;
-    }
-    codexAuth.status = status;
-    notify("Codex OAuth 令牌已刷新");
-  } catch (error) {
-    codexAuth.error = error?.message || "刷新令牌失败";
-    notify(codexAuth.error, "error");
-  } finally {
-    codexAuth.refreshing = false;
-  }
-}
-
-async function disconnectCodexOAuth() {
-  codexAuth.disconnecting = true;
-  codexAuth.error = "";
-  try {
-    clearCodexStatusTimer();
-    const requestSeq = ++codexStatusRequestSeq;
-    const status = await apiPost("page/codex-oauth/disconnect", {
-      profile: currentCodexProfile(),
-    });
-    if (
-      requestSeq !== codexStatusRequestSeq ||
-      !editor.open ||
-      editor.templateKey !== "codex_oauth"
-    ) {
-      return;
-    }
-    codexAuth.status = status;
-    codexAuth.authorizeUrl = "";
-    codexAuth.callbackInput = "";
-    notify("已解除 Codex OAuth 授权");
-  } catch (error) {
-    codexAuth.error = error?.message || "解除授权失败";
-    notify(codexAuth.error, "error");
-  } finally {
-    codexAuth.disconnecting = false;
-  }
-}
-
-watch(
-  () =>
-    editor.open && editor.templateKey === "codex_oauth"
-      ? currentCodexProfile()
-      : null,
-  (val, oldVal) => {
-    clearCodexStatusTimer();
-    if (val === null) {
-      codexStatusRequestSeq += 1;
-      return;
-    }
-    if (oldVal === null) {
-      loadCodexOAuthStatus();
-      return;
-    }
-    codexStatusTimer = window.setTimeout(() => {
-      codexStatusTimer = null;
-      loadCodexOAuthStatus();
-    }, 350);
-  },
-);
-
-onBeforeUnmount(() => {
-  clearCodexStatusTimer();
-  codexStatusRequestSeq += 1;
-});
+onBeforeUnmount(resetCodexAuthState);
 
 const providers = computed(() => props.modelValue || []);
 const templates = computed(
@@ -1315,7 +1206,9 @@ const currentTemplateItems = computed(
 );
 
 const extraFieldKeys = computed(() =>
-  Object.keys(currentTemplateItems.value).filter((key) => !COMMON_KEYS.has(key)),
+  Object.keys(currentTemplateItems.value).filter(
+    (key) => !COMMON_KEYS.has(key),
+  ),
 );
 
 function templateTitle(key) {
@@ -1370,6 +1263,7 @@ function jsonError(key) {
 }
 
 const canSaveEditor = computed(() => {
+  if (codexAuth.busy || remote.loading) return false;
   if (!String(editor.form.name || "").trim()) {
     return false;
   }
@@ -1506,12 +1400,18 @@ function resetRemoteState() {
 }
 
 async function fetchRemoteModels() {
+  const version = editorVersion;
   remote.loading = true;
   remote.error = "";
   try {
     const res = await apiPost("page/providers/fetch-models", {
       provider: editor.form,
     });
+    if (editorVersion !== version) return;
+    if (editor.templateKey === "codex_oauth" && codexAuth.status) {
+      codexAuth.status.discovered_models = res.discovered_models || [];
+      codexAuth.status.default_controller_model = res.default_controller_model || "";
+    }
     remote.models = Array.isArray(res?.models) ? res.models : [];
     remote.sourceUrl = res?.source_url || "";
     remote.fetched = true;
@@ -1521,16 +1421,20 @@ async function fetchRemoteModels() {
         : "all";
     notify(`已拉取 ${remote.models.length} 个远程模型`);
   } catch (error) {
+    if (editorVersion !== version) return;
     remote.error = error?.message || "拉取远程模型失败";
     notify(remote.error, "error");
   } finally {
-    remote.loading = false;
+    if (editorVersion === version) remote.loading = false;
   }
 }
 
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
   const form = { __template_key: templateKey };
+  if (templateKey === "codex_oauth") {
+    form.__oauth_id = existing?.__oauth_id || newOAuthId();
+  }
   for (const [key, meta] of Object.entries(items)) {
     if (existing && key in existing) {
       form[key] = JSON.parse(JSON.stringify(existing[key]));
@@ -1562,6 +1466,7 @@ function startCreate(templateKey) {
     editor.form.name = templateTitle(templateKey).replace(/接口.*$/, "").trim();
   }
   editor.open = true;
+  if (templateKey === "codex_oauth") runCodexAction("status");
 }
 
 function openEdit(index) {
@@ -1577,6 +1482,7 @@ function openEdit(index) {
   editor.templateKey = item.__template_key || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
   editor.open = true;
+  if (editor.templateKey === "codex_oauth") runCodexAction("status");
 }
 
 function closeEditor() {
@@ -1585,15 +1491,37 @@ function closeEditor() {
   resetCodexAuthState();
 }
 
-function duplicateProvider(index) {
+async function duplicateProvider(index) {
   const item = providers.value[index];
-  if (!item) {
-    return;
-  }
+  if (!item || duplicatingProvider.value) return;
+
   const cloned = JSON.parse(JSON.stringify(item));
-  cloned.name = `${cloned.name || "Provider"}_copy`;
+  if (item.__template_key === "codex_oauth") {
+    duplicatingProvider.value = item;
+    cloned.__oauth_id = newOAuthId();
+    try {
+      await apiPost("page/codex-oauth/duplicate", {
+        provider_id: cloned.__oauth_id,
+        source_provider_id: item.__oauth_id,
+      });
+    } catch (error) {
+      notify(error?.message || "复制供应商凭据失败", "error");
+      return;
+    } finally {
+      duplicatingProvider.value = null;
+    }
+  }
+
   const next = [...providers.value];
-  next.splice(index + 1, 0, cloned);
+  const currentIndex = next.indexOf(item);
+  if (currentIndex < 0) return;
+  const name = (cloned.name || "Provider") + "_copy";
+  const names = new Set(next.map((provider) => provider.name));
+  cloned.name = name;
+  for (let suffix = 2; names.has(cloned.name); suffix += 1) {
+    cloned.name = name + "_" + suffix;
+  }
+  next.splice(currentIndex + 1, 0, cloned);
   emit("update:modelValue", next);
 }
 
@@ -1605,6 +1533,9 @@ function removeProvider(index) {
 function saveEditor() {
   const cleaned = JSON.parse(JSON.stringify(editor.form));
   cleaned.name = String(cleaned.name || "").trim();
+  if (cleaned.__template_key === "codex_oauth") {
+    cleaned.controller_model = String(cleaned.controller_model || "").trim();
+  }
   if (Array.isArray(cleaned.api_keys)) {
     cleaned.api_keys = cleaned.api_keys
       .map((item) => String(item || "").trim())
@@ -1638,8 +1569,7 @@ function saveEditor() {
     next.push(cleaned);
   }
   emit("update:modelValue", next);
-  editor.open = false;
-  resetRemoteState();
+  closeEditor();
 }
 </script>
 
@@ -2140,12 +2070,39 @@ function saveEditor() {
   flex-wrap: wrap;
 }
 
-.oauth-status-box--ok {
-  border-color: rgba(var(--v-theme-success), 0.45);
+.oauth-reuse {
+  margin: 12px 0;
 }
 
-.oauth-status-box--warn {
-  border-color: rgba(var(--v-theme-warning), 0.45);
+.codex-usage {
+  margin-top: 12px;
+}
+
+.codex-usage__windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+}
+
+.codex-usage__windows > div {
+  padding: 10px 14px;
+  border: 1px solid var(--stats-border);
+  border-radius: 10px;
+}
+
+.codex-usage__windows dt,
+.codex-usage__windows span,
+.codex-usage__empty {
+  color: var(--stats-muted);
+  font-size: 12.5px;
+}
+
+.codex-usage__windows dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 4px;
 }
 
 .oauth-status-box__body {

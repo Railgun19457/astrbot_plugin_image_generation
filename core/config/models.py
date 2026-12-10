@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..shared.constants import (
-    ALL_LLM_TOOLS,
     DEFAULT_ASPECT_RATIO,
     DEFAULT_AUDIT_MAX_RETRY_ATTEMPTS,
     DEFAULT_DAILY_LIMIT_COUNT,
     DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
     DEFAULT_ENABLE_FALLBACK_MODELS,
     DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
+    DEFAULT_ENABLED_LLM_TOOLS,
     DEFAULT_GENERATION_IMAGE_COUNT,
     DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
     DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
@@ -174,7 +174,7 @@ class PluginConfig:
     presets: dict[str, PresetTemplate] = field(default_factory=dict)
     personas: dict[str, PersonaTemplate] = field(default_factory=dict)
     prompt_body_template_match: set[str] = field(default_factory=set)
-    enabled_llm_tools: set[str] = field(default_factory=lambda: set(ALL_LLM_TOOLS))
+    enabled_llm_tools: set[str] = field(default_factory=lambda: set(DEFAULT_ENABLED_LLM_TOOLS))
 
 
 __all__ = (

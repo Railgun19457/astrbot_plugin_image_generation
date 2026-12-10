@@ -14,6 +14,7 @@ from astrbot.api.web import PluginUploadFile, error_response, json_response, req
 
 from ..config.store import load_provider_templates
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
+from ..oauth.codex_oauth import validate_provider_id
 from ..shared.logging import log_prefix, safe_log_text
 from .model_fetcher import fetch_provider_models
 
@@ -537,71 +538,69 @@ class PageConfigMixin:
         )
 
     async def page_codex_oauth_status(self):
-        """Return safe non-secret Codex OAuth status for one auth profile."""
-        profile = str(request.query.get("profile", "") or "default").strip()
-        status = self.plugin.codex_oauth_store.get_status(profile)
-        return json_response({"ok": True, **status})
-
-    async def page_codex_oauth_start(self):
-        """Start one Codex OAuth2 PKCE login flow and return the authorize URL."""
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体必须是 JSON 对象", status_code=400)
-        profile = str(payload.get("profile") or "default").strip()
-        flow = self.plugin.codex_oauth_store.start_flow(profile)
-        return json_response({"ok": True, **flow})
-
-    async def page_codex_oauth_complete(self):
-        """Exchange callback URL / code#state or import auth.json for Codex OAuth."""
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体必须是 JSON 对象", status_code=400)
-        profile = str(payload.get("profile") or "default").strip()
-        raw_input = str(payload.get("input") or "").strip()
-        proxy = str(payload.get("proxy") or "").strip() or None
+        """Return the supplier status and reusable credential labels."""
+        store = self.plugin.codex_oauth_store
         try:
-            status = await self.plugin.codex_oauth_store.complete_flow(
-                raw_input,
-                profile=profile,
-                proxy=proxy,
-            )
+            provider_id = validate_provider_id(request.query.get("provider_id"))
+            status = store.get_status(provider_id)
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        return json_response(
+            {
+                "ok": True,
+                **status,
+                "reusable_credentials": store.list_credentials(provider_id),
+            }
+        )
+
+    async def page_codex_oauth_action(self, action: str):
+        """Manage a supplier's authorization and read its Codex usage."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        store = self.plugin.codex_oauth_store
+        try:
+            provider_id = validate_provider_id(payload.get("provider_id"))
+            proxy = str(payload.get("proxy") or "").strip() or None
+            if action == "start":
+                status = store.start_flow(provider_id)
+            elif action == "complete":
+                status = await store.complete_flow(
+                    str(payload.get("input") or ""),
+                    provider_id=provider_id,
+                    proxy=proxy,
+                )
+            elif action == "refresh":
+                await store.get_valid_credentials(
+                    provider_id, proxy=proxy, force_refresh=True
+                )
+                status = store.get_status(provider_id)
+            elif action == "usage":
+                limits = await store.fetch_usage(provider_id, proxy=proxy)
+                return json_response({"ok": True, "limits": limits})
+            elif action == "disconnect":
+                status = store.disconnect(provider_id)
+            elif action in {"reuse", "duplicate"}:
+                status = store.copy_credentials(
+                    validate_provider_id(payload.get("source_provider_id")),
+                    provider_id,
+                    required=action == "reuse",
+                )
+            else:
+                return error_response("不支持的授权操作", status_code=404)
         except ValueError as exc:
             return error_response(str(exc), status_code=400)
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                f"{LOG} Codex OAuth 完成授权失败: {safe_log_text(exc, 200)}",
-                exc_info=True,
+                f"{LOG} Codex OAuth {action} 失败: {safe_log_text(exc, 160)}"
             )
-            return error_response(f"完成授权失败: {exc}", status_code=500)
-        return json_response({"ok": True, **status})
-
-    async def page_codex_oauth_refresh(self):
-        """Force-refresh Codex OAuth tokens for one auth profile."""
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体必须是 JSON 对象", status_code=400)
-        profile = str(payload.get("profile") or "default").strip()
-        proxy = str(payload.get("proxy") or "").strip() or None
-        try:
-            status = await self.plugin.codex_oauth_store.refresh_profile(
-                profile,
-                proxy=proxy,
+            return error_response(
+                "Codex OAuth 操作失败，请检查网络和插件日志", status_code=500
             )
-        except ValueError as exc:
-            return error_response(str(exc), status_code=400)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                f"{LOG} Codex OAuth 刷新令牌失败: {safe_log_text(exc, 200)}",
-                exc_info=True,
-            )
-            return error_response(f"刷新令牌失败: {exc}", status_code=500)
-        return json_response({"ok": True, **status})
-
-    async def page_codex_oauth_disconnect(self):
-        """Disconnect and remove stored Codex OAuth credentials for one profile."""
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体必须是 JSON 对象", status_code=400)
-        profile = str(payload.get("profile") or "default").strip()
-        status = self.plugin.codex_oauth_store.disconnect(profile)
-        return json_response({"ok": True, **status})
+        return json_response(
+            {
+                "ok": True,
+                **status,
+                "reusable_credentials": store.list_credentials(provider_id),
+            }
+        )
