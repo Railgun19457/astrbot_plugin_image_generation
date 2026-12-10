@@ -53,6 +53,7 @@ from .core.llm.tools import (
     PresetQueryTool,
     adjust_tool_parameters,
 )
+from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
 from .core.shared.logging import (
     log_prefix,
@@ -97,7 +98,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         self.session_model_store = SessionModelStore(
             self.data_dir / "session_models.json"
         )
-        self.generator_pool = ImageGeneratorPool()
+        self.codex_oauth_store = CodexOAuthStore(
+            self.data_dir / "codex_oauth_credentials.json"
+        )
+        self.generator_pool = ImageGeneratorPool(oauth_store=self.codex_oauth_store)
 
         # Initialize usage accounting.
         self.usage_manager = UsageManager(
@@ -347,7 +351,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         combined = ImageCapability.NONE
         for provider_cfg in self.config_manager.all_provider_configs:
             try:
-                combined |= create_adapter(provider_cfg).get_capabilities()
+                combined |= create_adapter(
+                    provider_cfg, oauth_store=self.codex_oauth_store
+                ).get_capabilities()
             except ValueError:
                 continue
         if (

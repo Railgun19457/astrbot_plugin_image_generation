@@ -46,6 +46,11 @@ ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
     },
     AdapterType.AGNES_AI: {"response_format": "base64"},
     AdapterType.CODEX_RESPONSES: {"endpoint": "/codex/responses"},
+    AdapterType.CODEX_OAUTH: {
+        "auth_profile": "default",
+        "controller_model": "",
+        "output_format": "",
+    },
 }
 LOG = log_prefix("Config")
 
@@ -79,7 +84,11 @@ class ConfigProviderParserMixin:
         if not adapter_type:
             return None
 
-        base_url = str(provider_item.get("base_url") or "").strip()
+        base_url = (
+            ""
+            if adapter_type == AdapterType.CODEX_OAUTH
+            else str(provider_item.get("base_url") or "").strip()
+        )
         proxy = str(provider_item.get("proxy") or "").strip() or None
 
         return AdapterConfig(

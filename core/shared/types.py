@@ -18,6 +18,7 @@ class AdapterType(str, enum.Enum):
     AGNES_AI = "agnes_ai"
     GROK = "grok"
     CODEX_RESPONSES = "codex_responses"
+    CODEX_OAUTH = "codex_oauth"
     MODELSCOPE = "modelscope"
     CUSTOM_HTTP = "custom_http"
     COMFYUI = "comfyui"

@@ -227,12 +227,17 @@ def _build_candidate_requests(
     return [(f"{base}/v1/models", bearer_headers, "openai")]
 
 
-async def fetch_provider_models(provider: dict[str, Any]) -> dict[str, Any]:
+async def fetch_provider_models(
+    provider: dict[str, Any],
+    *,
+    oauth_store: Any = None,
+) -> dict[str, Any]:
     """Fetch remote selectable models for one draft or saved provider config.
 
     Args:
         provider: Provider dictionary containing `__template_key`, `base_url`,
             `api_keys`, optional `proxy`, and optional `timeout`.
+        oauth_store: Optional standalone Codex OAuth credential store.
 
     Returns:
         A dict with `models`, `source_url`, and `total` on success.
@@ -243,6 +248,16 @@ async def fetch_provider_models(provider: dict[str, Any]) -> dict[str, Any]:
     template_key = str(provider.get("__template_key") or "").strip().lower()
     if not template_key:
         raise ValueError("缺少供应商类型")
+
+    if template_key == "codex_oauth":
+        if oauth_store is None:
+            raise ValueError("Codex OAuth 凭据管理器未初始化")
+        profile = str(provider.get("auth_profile") or "default").strip() or "default"
+        proxy = str(provider.get("proxy") or "").strip() or None
+        return await oauth_store.fetch_models(
+            profile,
+            proxy=proxy,
+        )
 
     base_url = _resolve_base_url(template_key, provider)
     if not base_url:

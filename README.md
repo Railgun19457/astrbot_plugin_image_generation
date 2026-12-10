@@ -50,6 +50,7 @@
 | `agnes_ai` | Agnes AI Images API | ✅ | ✅ | ✅ | `agnes-image-2.0/2.1/2.5-flash`，支持国际版/中国版。 |
 | `grok` | xAI Images API | ✅ | ✅ | ✅ | 单图用 `image`，多图用 `images`（最多 3 张）。 |
 | `codex_responses` | Codex / OpenAI Responses API | ✅ | ✅ | ❌ | 固定 Responses 请求，仅支持同步结果。 |
+| `codex_oauth` | OpenAI Codex OAuth（内置 PKCE 授权） | ✅ | ✅ | 宽高比 | 控制台直接登录 OpenAI 账号调用 GPT Image 与多图编辑，无需 API Key，详见 [Codex OAuth 配置](docs/codex-oauth.md)。 |
 | `modelscope` | API-Inference + 任务轮询 | ✅ | 按配置 | 按配置 | 异步提交与轮询，详见 [ModelScope 配置](docs/modelscope.md)。 |
 | `custom_http` | 自定义 HTTP JSON 接口 | ✅ | ✅ | ✅ | 高级模板，详见 [自定义 HTTP 配置](docs/custom-http.md)。 |
 | `comfyui` | ComfyUI `/prompt` + `/history` | ✅ | 按配置 | 按配置 | 上传 API 格式工作流并轮询结果，详见 [ComfyUI 配置](docs/comfyui.md)。 |
@@ -60,7 +61,7 @@
 > 具体配置细节见如下文件（如在AstrBot打不开，可以到仓库查看）
 - [配置说明](docs/configuration.md)：所有配置项、默认值、占位符与适配器专属参数。
 - [使用说明](docs/usage.md)：尺寸参数识别、引用/转发取词、任务体系。
-- 接口配置：[ModelScope](docs/modelscope.md) · [Codex Responses](docs/codex-responses.md) · [自定义 HTTP](docs/custom-http.md) · [ComfyUI](docs/comfyui.md)
+- 接口配置：[ModelScope](docs/modelscope.md) · [Codex Responses](docs/codex-responses.md) · [Codex OAuth](docs/codex-oauth.md) · [自定义 HTTP](docs/custom-http.md) · [ComfyUI](docs/comfyui.md)
 
 ## 使用示例
 

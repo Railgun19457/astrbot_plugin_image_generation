@@ -87,7 +87,11 @@
               {{ (item.available_models || []).length }}
               {{ t("config.providers.modelsUnit", "个模型") }}
             </span>
-            <span>
+            <span v-if="item.__template_key === 'codex_oauth'">
+              <v-icon icon="$shield" size="16" />
+              OAuth 授权（{{ item.auth_profile || "default" }}）
+            </span>
+            <span v-else>
               <v-icon icon="$key" size="16" />
               {{ (item.api_keys || []).length }}
               {{ t("config.providers.keysUnit", "个密钥") }}
@@ -95,7 +99,7 @@
           </div>
 
           <div
-            v-if="item.base_url"
+            v-if="item.base_url && item.__template_key !== 'codex_oauth'"
             class="provider-card__url"
             :title="item.base_url"
           >
@@ -317,6 +321,181 @@
               @click="editor.form.api_keys.splice(kIdx, 1)"
             />
           </div>
+        </div>
+      </section>
+
+      <!-- Section 2B: Codex OAuth Authorization -->
+      <section
+        v-if="editor.templateKey === 'codex_oauth'"
+        class="stat-card panel-card"
+      >
+        <div class="card-head compact">
+          <div>
+            <div class="eyebrow-label">OAuth Authorization</div>
+            <h3 class="section-title">OpenAI Codex 账号授权</h3>
+            <p class="section-subtitle">
+              通过 OpenAI OAuth2 PKCE 独立登录你的 Codex / ChatGPT 账号，授权凭据单独保存在插件数据目录，无需填写 API Key，也不依赖其他 OAuth 插件。
+            </p>
+          </div>
+
+          <div class="inline-actions">
+            <v-btn
+              variant="text"
+              rounded="lg"
+              prepend-icon="$refresh"
+              :loading="codexAuth.loadingStatus"
+              @click="loadCodexOAuthStatus"
+            >
+              刷新状态
+            </v-btn>
+            <v-btn
+              color="primary"
+              variant="flat"
+              rounded="lg"
+              prepend-icon="$shield"
+              :loading="codexAuth.starting"
+              @click="startCodexOAuth"
+            >
+              获取授权链接
+            </v-btn>
+          </div>
+        </div>
+
+        <div
+          class="oauth-status-box"
+          :class="{
+            'oauth-status-box--ok': codexAuth.status?.authorized && !codexAuth.status?.expired,
+            'oauth-status-box--warn': !codexAuth.status?.authorized || codexAuth.status?.expired,
+          }"
+        >
+          <v-icon
+            :icon="
+              codexAuth.status?.authorized && !codexAuth.status?.expired
+                ? '$success'
+                : '$alert'
+            "
+            size="20"
+          />
+          <div class="oauth-status-box__body">
+            <template v-if="codexAuth.status?.authorized">
+              <div class="oauth-status-box__title">
+                {{
+                  codexAuth.status.expired
+                    ? codexAuth.status.has_refresh_token
+                      ? "已授权（访问令牌已过期，将自动刷新）"
+                      : "访问令牌已过期（无刷新令牌，请重新授权）"
+                    : "已完成 OpenAI Codex 账号授权"
+                }}
+              </div>
+              <div class="oauth-status-box__meta">
+                <span>配置档：{{ codexAuth.status.profile || "default" }}</span>
+                <span v-if="codexAuth.status.email">
+                  邮箱：{{ codexAuth.status.email }}
+                </span>
+                <span v-if="codexAuth.status.account_id_masked">
+                  账号：{{ codexAuth.status.account_id_masked }}
+                </span>
+                <span v-if="codexAuth.status.default_controller_model">
+                  默认主控模型：{{ codexAuth.status.default_controller_model }}
+                </span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="oauth-status-box__title">尚未授权</div>
+              <div class="oauth-status-box__meta">
+                点击右上角「获取授权链接」完成浏览器登录，或直接在下方粘贴 Codex CLI 的 auth.json 导入凭据。
+              </div>
+            </template>
+          </div>
+
+          <div
+            v-if="codexAuth.status?.authorized"
+            class="inline-actions"
+          >
+            <v-btn
+              v-if="codexAuth.status.has_refresh_token"
+              size="small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="$refresh"
+              :loading="codexAuth.refreshing"
+              @click="refreshCodexOAuth"
+            >
+              刷新令牌
+            </v-btn>
+            <v-btn
+              size="small"
+              variant="tonal"
+              color="error"
+              prepend-icon="$delete"
+              :loading="codexAuth.disconnecting"
+              @click="disconnectCodexOAuth"
+            >
+              解除授权
+            </v-btn>
+          </div>
+        </div>
+
+        <div v-if="codexAuth.authorizeUrl" class="oauth-link-box">
+          <div class="oauth-link-box__head">
+            <span class="oauth-link-box__label">
+              步骤 1：复制下方 OpenAI 登录链接，在浏览器新标签页打开并完成登录
+            </span>
+            <div class="inline-actions">
+              <v-btn
+                size="small"
+                color="primary"
+                variant="tonal"
+                prepend-icon="$copy"
+                @click="copyCodexAuthorizeUrl"
+              >
+                复制链接
+              </v-btn>
+            </div>
+          </div>
+          <textarea
+            ref="codexAuthUrlInput"
+            :value="codexAuth.authorizeUrl"
+            readonly
+            rows="3"
+            class="oauth-link-box__textarea mono"
+            @focus="selectCodexAuthorizeUrl"
+            @click="selectCodexAuthorizeUrl"
+          />
+          <div class="oauth-link-box__tip">
+            受插件页面沙箱限制无法直接弹出新窗口，请点击“复制链接”（或点击上方链接框后按 <code>Ctrl/Cmd + C</code>）并在新标签页打开。登录完成后浏览器会跳转到 <code>http://localhost:1455/auth/callback?code=...&amp;state=...</code>（页面打不开属正常现象），复制地址栏完整 URL 粘贴到下方即可。
+          </div>
+        </div>
+
+        <div class="oauth-complete-row">
+          <v-textarea
+            v-model="codexAuth.callbackInput"
+            label="步骤 2：粘贴回调完整 URL、code#state 或 auth.json 凭据"
+            placeholder="http://localhost:1455/auth/callback?code=...&state=...  或直接粘贴 auth.json"
+            variant="outlined"
+            density="comfortable"
+            rows="2"
+            auto-grow
+            hide-details="auto"
+            class="mono-textarea"
+          />
+          <v-btn
+            color="primary"
+            variant="flat"
+            height="44"
+            rounded="lg"
+            prepend-icon="$check"
+            :loading="codexAuth.completing"
+            :disabled="!codexAuth.callbackInput.trim()"
+            @click="completeCodexOAuth"
+          >
+            完成授权
+          </v-btn>
+        </div>
+
+        <div v-if="codexAuth.error" class="oauth-error-banner">
+          <v-icon icon="$alert" size="18" />
+          <span>{{ codexAuth.error }}</span>
         </div>
       </section>
 
@@ -828,8 +1007,8 @@
 </template>
 
 <script setup>
-import { computed, inject, reactive, ref } from "vue";
-import { apiPost } from "../../api";
+import { computed, inject, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";
 
@@ -855,6 +1034,7 @@ const notify = inject("notify", () => {});
 const pickerOpen = ref(false);
 const showKeys = ref(false);
 const manualModelInput = ref("");
+const codexAuthUrlInput = ref(null);
 
 const editor = reactive({
   open: false,
@@ -871,6 +1051,258 @@ const remote = reactive({
   models: [],
   keyword: "",
   filter: "all",
+});
+
+const codexAuth = reactive({
+  loadingStatus: false,
+  starting: false,
+  completing: false,
+  refreshing: false,
+  disconnecting: false,
+  authorizeUrl: "",
+  callbackInput: "",
+  error: "",
+  status: null,
+});
+
+let codexStatusTimer = null;
+let codexStatusRequestSeq = 0;
+
+function clearCodexStatusTimer() {
+  if (codexStatusTimer !== null) {
+    window.clearTimeout(codexStatusTimer);
+    codexStatusTimer = null;
+  }
+}
+
+function resetCodexAuthState() {
+  clearCodexStatusTimer();
+  codexStatusRequestSeq += 1;
+  codexAuth.loadingStatus = false;
+  codexAuth.starting = false;
+  codexAuth.completing = false;
+  codexAuth.refreshing = false;
+  codexAuth.disconnecting = false;
+  codexAuth.authorizeUrl = "";
+  codexAuth.callbackInput = "";
+  codexAuth.error = "";
+  codexAuth.status = null;
+}
+
+function currentCodexProfile() {
+  return String(editor.form.auth_profile || "default").trim() || "default";
+}
+
+async function loadCodexOAuthStatus() {
+  clearCodexStatusTimer();
+  if (!editor.open || editor.templateKey !== "codex_oauth") {
+    return;
+  }
+  const requestSeq = ++codexStatusRequestSeq;
+  const profile = currentCodexProfile();
+  codexAuth.loadingStatus = true;
+  codexAuth.error = "";
+  try {
+    const status = await apiGet("page/codex-oauth/status", {
+      profile,
+    });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
+  } catch (error) {
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.error = error?.message || "读取 Codex OAuth 状态失败";
+  } finally {
+    if (requestSeq === codexStatusRequestSeq) {
+      codexAuth.loadingStatus = false;
+    }
+  }
+}
+
+async function startCodexOAuth() {
+  codexAuth.starting = true;
+  codexAuth.error = "";
+  try {
+    const res = await apiPost("page/codex-oauth/start", {
+      profile: currentCodexProfile(),
+    });
+    codexAuth.authorizeUrl = res?.authorize_url || "";
+    notify("已生成 OpenAI 授权链接，请在浏览器完成登录后粘贴回调地址");
+  } catch (error) {
+    codexAuth.error = error?.message || "生成授权链接失败";
+    notify(codexAuth.error, "error");
+  } finally {
+    codexAuth.starting = false;
+  }
+}
+
+function selectCodexAuthorizeUrl() {
+  const el = codexAuthUrlInput.value;
+  if (!el) {
+    return;
+  }
+  el.focus();
+  el.select();
+  try {
+    el.setSelectionRange(0, el.value.length);
+  } catch {
+    // Ignore selection errors on unsupported inputs.
+  }
+}
+
+async function copyCodexAuthorizeUrl() {
+  const url = codexAuth.authorizeUrl;
+  if (!url) {
+    return;
+  }
+  // 1. Try modern Clipboard API when allowed by origin/permissions.
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify("授权链接已复制到剪贴板，请在新标签页打开");
+      return;
+    } catch {
+      // Fall through to execCommand fallback inside sandboxed iframes.
+    }
+  }
+  // 2. Fallback to selecting the readonly textarea + execCommand("copy").
+  selectCodexAuthorizeUrl();
+  try {
+    if (document.execCommand("copy")) {
+      notify("授权链接已复制到剪贴板，请在新标签页打开");
+      return;
+    }
+  } catch {
+    // Fall through to manual copy hint with text already selected.
+  }
+  notify("当前沙箱环境限制自动复制，已为你全选链接，请按 Ctrl/Cmd + C 复制", "warning");
+}
+
+async function completeCodexOAuth() {
+  const input = codexAuth.callbackInput.trim();
+  if (!input) {
+    return;
+  }
+  codexAuth.completing = true;
+  codexAuth.error = "";
+  try {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
+    const res = await apiPost("page/codex-oauth/complete", {
+      profile: currentCodexProfile(),
+      input,
+      proxy: editor.form.proxy || "",
+    });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = res;
+    codexAuth.callbackInput = "";
+    codexAuth.authorizeUrl = "";
+    notify("Codex OAuth 授权成功，现在可以直接拉取模型并生图");
+  } catch (error) {
+    codexAuth.error = error?.message || "完成授权失败";
+    notify(codexAuth.error, "error");
+  } finally {
+    codexAuth.completing = false;
+  }
+}
+
+async function refreshCodexOAuth() {
+  codexAuth.refreshing = true;
+  codexAuth.error = "";
+  try {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
+    const status = await apiPost("page/codex-oauth/refresh", {
+      profile: currentCodexProfile(),
+      proxy: editor.form.proxy || "",
+    });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
+    notify("Codex OAuth 令牌已刷新");
+  } catch (error) {
+    codexAuth.error = error?.message || "刷新令牌失败";
+    notify(codexAuth.error, "error");
+  } finally {
+    codexAuth.refreshing = false;
+  }
+}
+
+async function disconnectCodexOAuth() {
+  codexAuth.disconnecting = true;
+  codexAuth.error = "";
+  try {
+    clearCodexStatusTimer();
+    const requestSeq = ++codexStatusRequestSeq;
+    const status = await apiPost("page/codex-oauth/disconnect", {
+      profile: currentCodexProfile(),
+    });
+    if (
+      requestSeq !== codexStatusRequestSeq ||
+      !editor.open ||
+      editor.templateKey !== "codex_oauth"
+    ) {
+      return;
+    }
+    codexAuth.status = status;
+    codexAuth.authorizeUrl = "";
+    codexAuth.callbackInput = "";
+    notify("已解除 Codex OAuth 授权");
+  } catch (error) {
+    codexAuth.error = error?.message || "解除授权失败";
+    notify(codexAuth.error, "error");
+  } finally {
+    codexAuth.disconnecting = false;
+  }
+}
+
+watch(
+  () =>
+    editor.open && editor.templateKey === "codex_oauth"
+      ? currentCodexProfile()
+      : null,
+  (val, oldVal) => {
+    clearCodexStatusTimer();
+    if (val === null) {
+      codexStatusRequestSeq += 1;
+      return;
+    }
+    if (oldVal === null) {
+      loadCodexOAuthStatus();
+      return;
+    }
+    codexStatusTimer = window.setTimeout(() => {
+      codexStatusTimer = null;
+      loadCodexOAuthStatus();
+    }, 350);
+  },
+);
+
+onBeforeUnmount(() => {
+  clearCodexStatusTimer();
+  codexStatusRequestSeq += 1;
 });
 
 const providers = computed(() => props.modelValue || []);
@@ -1122,6 +1554,7 @@ function startCreate(templateKey) {
   showKeys.value = false;
   manualModelInput.value = "";
   resetRemoteState();
+  resetCodexAuthState();
   editor.index = -1;
   editor.templateKey = templateKey;
   editor.form = buildDefaultForm(templateKey);
@@ -1139,6 +1572,7 @@ function openEdit(index) {
   showKeys.value = false;
   manualModelInput.value = "";
   resetRemoteState();
+  resetCodexAuthState();
   editor.index = index;
   editor.templateKey = item.__template_key || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
@@ -1148,6 +1582,7 @@ function openEdit(index) {
 function closeEditor() {
   editor.open = false;
   resetRemoteState();
+  resetCodexAuthState();
 }
 
 function duplicateProvider(index) {
@@ -1692,5 +2127,117 @@ function saveEditor() {
   font-size: 13px;
   color: var(--stats-muted);
   line-height: 1.5;
+}
+
+.oauth-status-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--stats-border);
+  background: var(--stats-soft);
+  flex-wrap: wrap;
+}
+
+.oauth-status-box--ok {
+  border-color: rgba(var(--v-theme-success), 0.45);
+}
+
+.oauth-status-box--warn {
+  border-color: rgba(var(--v-theme-warning), 0.45);
+}
+
+.oauth-status-box__body {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.oauth-status-box__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--stats-text);
+}
+
+.oauth-status-box__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--stats-muted);
+}
+
+.oauth-link-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--stats-border);
+  background: var(--stats-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oauth-link-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.oauth-link-box__label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--stats-text);
+}
+
+.oauth-link-box__textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--stats-border);
+  background: var(--stats-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  color: var(--stats-text);
+  resize: none;
+  outline: none;
+}
+
+.oauth-link-box__textarea:focus {
+  border-color: rgb(var(--v-theme-primary));
+}
+
+.oauth-link-box__tip {
+  font-size: 12.5px;
+  color: var(--stats-muted);
+  line-height: 1.5;
+}
+
+.oauth-complete-row {
+  margin-top: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.oauth-complete-row > :first-child {
+  flex: 1 1 320px;
+}
+
+.oauth-error-banner {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--v-theme-error), 0.45);
+  color: rgb(var(--v-theme-error));
+  font-size: 13px;
 }
 </style>
