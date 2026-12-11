@@ -370,8 +370,8 @@ const form = reactive({
   prompt: "",
   model: "",
   imageCount: 1,
-  aspectRatio: "不指定",
-  resolution: "不指定",
+  aspectRatio: "",
+  resolution: "",
 });
 
 const selectedPresets = ref([]);
@@ -423,19 +423,26 @@ const modelHint = computed(() =>
   modelOptions.value.length ? "" : t("form.noModels", "使用当前配置模型"),
 );
 
-const aspectRatioOptions = computed(() =>
-  ASPECT_RATIOS.map((value) => ({
-    title: value === "不指定" ? t("form.unspecified", "不指定") : value,
-    value,
-  })),
-);
+const automaticSize = computed(() => ({
+  title: t("form.automaticSize", "自动（预设优先）"),
+  value: "",
+}));
 
-const resolutionOptions = computed(() =>
-  RESOLUTIONS.map((value) => ({
+const aspectRatioOptions = computed(() => [
+  automaticSize.value,
+  ...ASPECT_RATIOS.map((value) => ({
     title: value === "不指定" ? t("form.unspecified", "不指定") : value,
     value,
   })),
-);
+]);
+
+const resolutionOptions = computed(() => [
+  automaticSize.value,
+  ...RESOLUTIONS.map((value) => ({
+    title: value === "不指定" ? t("form.unspecified", "不指定") : value,
+    value,
+  })),
+]);
 
 const referenceHint = computed(() =>
   supportsImageToImage.value
@@ -511,8 +518,8 @@ async function submit() {
       prompt: form.prompt.trim(),
       model: form.model || "",
       image_count: form.imageCount || 1,
-      aspect_ratio: form.aspectRatio,
-      resolution: form.resolution,
+      aspect_ratio: form.aspectRatio || undefined,
+      resolution: form.resolution || undefined,
       presets: selectedPresets.value,
       personas: selectedPersonas.value,
       reference_tokens: uploads.value.map((item) => item.token),
@@ -654,8 +661,6 @@ watch(
       Math.max(1, state.default_image_count || 1),
       state.max_image_count || 8,
     );
-    form.aspectRatio = state.default_aspect_ratio || "不指定";
-    form.resolution = state.default_resolution || "不指定";
   },
   { immediate: true },
 );
