@@ -1,4 +1,10 @@
 ### 更新日志
+- **v2.2.0-2026-12-11**
+  - 插件间公共 API 迁移到 AstrBot 的 `image-generation` 服务，最低要求为 AstrBot 4.30.4。调用方通过 `context.service.require()` 获取服务，所有方法异步调用并返回可序列化数据。
+  - 新增 `list_models()` 查询可用模型、会话模型和全局默认模型。服务提交任务时使用统一的模型校验，并支持 Base64 参考图。
+  - LLM 生图工具 `generate_image` 新增可选 `model` 参数，可为单次任务指定模型。省略时使用当前会话模型。
+  - 新增 LLM 工具 `list_image_models`，可查看可用模型标识、当前会话模型和全局默认模型。它与 `generate_image` 共用「生图工具」开关。
+
 - **v2.1.0-2026-12-10**
   - **新增 Codex OAuth 供应商**：通过 OpenAI 账号登录，支持 GPT Image 文生图与多参考图编辑。可拉取并选择主控聊天模型，查看 Codex 套餐额度的剩余比例和重置时间。([#81](https://github.com/Railgun19457/astrbot_plugin_image_generation/pull/81))
   - **独立保存 OAuth 凭据**：复制供应商或复用已有登录时，为新供应商保存独立凭据文件。旧凭据自动迁移到插件数据目录的 codex_oauth 子目录。

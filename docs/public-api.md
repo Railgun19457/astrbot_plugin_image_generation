@@ -1,40 +1,52 @@
 # 插件间公共 API
 
-`plugin.public_api` 是供其他 AstrBot 插件调用的 Python API。它复用本插件的生图任务、审核、参考图处理和结果保存流程，但不会主动向用户发送图片；调用方通过任务 ID 或等待接口获取生成图片的本地路径。
+通用生图 v2.2.0 通过 AstrBot 4.30.4 的 `image-generation` 服务向其他插件提供异步 API。服务复用审核、任务队列和参考图处理流程。调用方用任务 ID 取回本地图片路径，并决定是否发送图片。
 
-公共 API 的返回对象只保留插件间调用常用字段：状态、任务 ID、图片路径、失败原因和少量任务元信息；内部调试字段不对外暴露。
+服务返回可序列化的字典，任务时间使用 ISO 8601 字符串。完整签名见[服务契约](../service_protocol.py)。调用方可以将[类型存根](../contract/image-generation/__init__.pyi)放在 `typings/image_generation_contract/__init__.pyi`，用于类型检查和补全。
 
 ## 获取 API 实例
 
 ```python
-meta = self.context.get_registered_star("astrbot_plugin_image_generation")
-image_plugin = meta.star_cls if meta and meta.activated else None
+from astrbot.api.star import ServiceUnavailableError
 
-if not image_plugin:
-    return
+try:
+    api = await self.context.service.require(
+        "railgun19457/astrbot_plugin_image_generation",
+        "image-generation",
+        timeout=0,
+    )
+    model_info = await api.list_models(event.unified_msg_origin)
+except ServiceUnavailableError:
+    model_info = None
+```
 
-api = image_plugin.public_api
+旧版调用方应在执行时重新获取服务句柄，并用 `await` 调用查询和取消方法。用 `result["ok"]` 等字典键读取字段。提供方重载后需要重新获取句柄。如果消费插件必须依赖通用生图才能运行，在消费方的 `metadata.yaml` 声明硬依赖，并按已验证的兼容范围选择版本。
+
+```yaml
+astrbot_version: ">=4.30.4"
+dependencies:
+  railgun19457/astrbot_plugin_image_generation: ">=2.2,<3"
 ```
 
 ## 注意事项
 
-- 公共 API 只返回任务信息或本地图片路径
+- 任务接口返回任务信息或本地图片路径，模型列表接口返回可选模型标识
 - `unified_msg_origin` 可选：
   - 传入时执行会话黑白名单、冷却与群聊/兼容会话额度；同时传入真实 `sender_id` 才能执行个人额度。按实际保存数量结算
   - 不传入时沿用系统调用，不计会话或个人额度；不能携带 `sender_id`
 - 提示词审核和图片审核仍按插件配置执行
 - `task_id` 由 API 自动生成
 - 提交任务会在收集参考图和预约额度前预检查队列容量；队列满时直接返回 `queue_full`
-- 任务历史元数据默认会持久化，插件重载后最近的已结束任务仍可查询；重启前未完成的任务会恢复为 `cancelled`，不会继续执行
+- 任务历史元数据默认会持久化，插件重载后最近的已结束任务仍可查询。开启重载续跑时，符合恢复条件的任务会使用原模型继续执行
 - 历史持久化内容包括会话标识、提示词摘要、结果路径和错误摘要，可通过“任务持久化”配置关闭或调整保留条数/天数；未结算额度任务仍保存不含提示词和图片路径的最小恢复记录
 - 生成的图片默认持久化到插件数据目录的 `generated_images/`，可通过“持久化生成的图片”和“持久化图片数量上限”控制
 - 关闭图片持久化或超出数量上限后，历史任务的 `result_paths` 可能指向已被清理的临时文件，调用方需要自行检查路径是否仍存在
 - `requested_count` 是请求的主图数量上限。`result_count` 是实际保存的主图数量。GIF 附带的分镜会出现在结果路径中，单独保存且不计入这两个数量。
-- 返回对象的 `code` 来自 `core.public_api.PublicAPIResultCode`，调用方可直接与字符串值比较，也可导入该枚举避免手写返回码
+- 调用方可直接用字符串比较返回字典的 `code` 字段
 
 ## 调用身份与额度
 
-`submit_generation_task` 与 `generate_image_files` 使用同一身份与额度规则，新增参数均为可选关键字，不要求旧版第三方插件立即修改：
+`submit_generation_task` 和 `generate_image_files` 使用同一套身份与额度规则。
 
 | 调用形态 | 任务记录中的身份 | 额度处理 |
 | :--- | :--- | :--- |
@@ -61,6 +73,17 @@ api = image_plugin.public_api
 | `cancel_generation_task(task_id, *, unified_msg_origin=None)` | `ImageGenerationOperationResult` | 取消任务。 |
 | `wait_generation_result(task_id, *, timeout_seconds=None, poll_interval_seconds=0.5)` | `ImageGenerationResult` | 等待任务结束并返回图片路径。 |
 | `generate_image_files(...)` | `ImageGenerationResult` | 提交任务并等待完成的快捷方法。 |
+| `list_models(unified_msg_origin=None)` | `ImageGenerationModelList` | 查询可选模型、会话当前模型及全局默认模型。 |
+
+## `list_models(unified_msg_origin=None)`
+
+无需参数即可获取全局模型列表。传入会话 UMO 时，`current_model` 为该会话实际使用的模型。没有会话绑定时使用全局默认值。返回字段如下。
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `available_models` | `list[str]` | 按插件配置排序的 `供应商/模型` 标识，可原样传给 `model` 参数。 |
+| `current_model` | `str` | 当前会话生效的模型，未配置时为空字符串。 |
+| `global_default_model` | `str` | 全局默认模型，未配置时为空字符串。 |
 
 ## `submit_generation_task(...)`
 
@@ -77,14 +100,15 @@ async def submit_generation_task(
     image_count: int | None = None,
     aspect_ratio: str | None = None,
     resolution: str | None = None,
-    reference_image_sources: Any = None,
-    reference_image_data: list[ImageData | tuple[bytes, str]] | None = None,
+    reference_image_sources: ReferenceImageSource | None = None,
+    reference_image_data: list[ReferenceImageData] | None = None,
     presets: str | list[str] | None = None,
     personas: str | list[str] | None = None,
     is_admin: bool = False,
     sender_id: str | None = None,
     group_id: str | None = None,
     caller_type: str = "auto",
+    model: str | None = None,
 ) -> ImageGenerationSubmitResult
 ```
 
@@ -96,22 +120,23 @@ async def submit_generation_task(
 | `unified_msg_origin` | 可选会话作用域。传入后按该会话检查并扣减额度。 |
 | `source` | 任务来源，仅用于日志和任务记录，建议填调用方插件名。 |
 | `image_count` | 生成数量；不传使用插件默认值，超过插件配置上限会被截断。 |
-| `aspect_ratio` | 宽高比；不传使用插件默认值，如 `"1:1"`、`"16:9"`、`"不指定"`。 |
-| `resolution` | 分辨率；不传使用插件默认值，如 `"1K"`、`"1.5K"`、`"2K"`、`"4K"`、`"不指定"`。 |
+| `aspect_ratio` | 宽高比，如 `"1:1"` 或 `"16:9"`。省略时优先采用预设，再使用全局默认。 |
+| `resolution` | 分辨率，如 `"1K"`、`"1.5K"`、`"2K"` 或 `"4K"`。省略时优先采用预设，再使用全局默认。 |
 | `reference_image_sources` | 参考图来源。支持字符串、列表、嵌套列表、包含 `url`/`path`/`file`/`name` 的字典；可为 HTTP(S) URL、本地路径、`file://` URL 或插件数据目录下 `files/...` 路径。本地路径仅允许当前会话 workspace、AstrBot temp 目录和本插件数据目录，并会校验真实图片类型。 |
-| `reference_image_data` | 已读取的参考图二进制列表，推荐传入 `ImageData`；仍兼容旧格式 `(image_bytes, mime_type)`。 |
+| `reference_image_data` | 参考图字典列表。每项含 `data_base64` 和 `mime_type`，可加 `source_url`。`data_base64` 使用不带数据 URL 前缀的标准 Base64。 |
 | `presets` | 一个或多个预设名。字符串可用空格分隔多个名称。 |
 | `personas` | 一个或多个人设名。字符串可用空格分隔多个名称；人设参考图会在模型支持图生图时自动加入。 |
 | `is_admin` | 仅在传入 `unified_msg_origin` 时生效，用于 AstrBot 管理员额度豁免判断，豁免后仍记录用量。 |
 | `sender_id` | 可选真实发送者 ID；请直接传 `event.get_sender_id()`。与 UMO 一起用于个人额度，不接受昵称、提示词推断或群 UMO 冒充个人。 |
 | `group_id` | 可选实际群或频道 ID，取自 `event.get_group_id()`。用于标准群聊 UMO 的共享群额度。 |
 | `caller_type` | 默认 `"auto"`：根据是否提供 UMO / sender_id 区分用户、旧版会话和系统调用。可显式传 `"user"`、`"legacy"`、`"system"`，见下文。 |
+| `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识。省略时使用会话模型或全局默认模型。 |
 
 ### 行为
 
 - 最终提示词按 `presets` → `personas` → `prompt` 顺序拼接。
 - 插件默认不扫描 `prompt` 正文中的模板名称；开启“提示词正文匹配”后才会按勾选项补匹配。
-- 预设可以覆盖 `aspect_ratio` 和 `resolution`。
+- 出图尺寸按显式参数、预设和全局默认值的顺序选取。
 - 参考图会自动下载、读取、大小检查和去重。
 - 当前适配器不支持图生图时，所有参考图会被忽略。
 - 创建的任务不会主动发送结果，结果路径写入任务快照的 `result_paths`。
@@ -123,6 +148,8 @@ async def submit_generation_task(
 | `accepted` | `True` | 任务已提交。 |
 | `generator_not_initialized` | `False` | 生成器未初始化。 |
 | `api_key_missing` | `False` | 未配置 API Key。 |
+| `model_not_found` | `False` | 指定模型不在可用模型列表中，或在入队前已被移除。 |
+| `invalid_reference_image` | `False` | 二进制参考图的格式、编码、文件类型或大小校验失败。 |
 | `template_not_found` | `False` | 指定预设或人设不存在。 |
 | `empty_prompt` | `False` | 最终提示词为空。 |
 | `rate_limited` | `False` | 命中额度、频率或黑名单限制。 |
@@ -142,11 +169,11 @@ submit = await api.submit_generation_task(
     aspect_ratio="16:9",
 )
 
-if not submit.ok:
-    error_message = submit.message
+if not submit["ok"]:
+    error_message = submit["message"]
     return
 
-task_id = submit.task_id
+task_id = submit["task_id"]
 ```
 
 ## `get_generation_task(task_id)`
@@ -156,16 +183,16 @@ task_id = submit.task_id
 ### 签名
 
 ```python
-def get_generation_task(task_id: str) -> ImageGenerationTaskSnapshot | None
+async def get_generation_task(task_id: str) -> ImageGenerationTaskSnapshot | None
 ```
 
 ### 示例
 
 ```python
-snapshot = api.get_generation_task(task_id)
+snapshot = await api.get_generation_task(task_id)
 
-if snapshot and snapshot.status == "succeeded":
-    image_paths = snapshot.result_paths
+if snapshot and snapshot["status"] == "succeeded":
+    image_paths = snapshot["result_paths"]
 ```
 
 ## `cancel_generation_task(...)`
@@ -175,7 +202,7 @@ if snapshot and snapshot.status == "succeeded":
 ### 签名
 
 ```python
-def cancel_generation_task(
+async def cancel_generation_task(
     task_id: str,
     *,
     unified_msg_origin: str | None = None,
@@ -199,10 +226,10 @@ def cancel_generation_task(
 ### 示例
 
 ```python
-cancel_result = api.cancel_generation_task(task_id)
+cancel_result = await api.cancel_generation_task(task_id)
 
-if not cancel_result.ok:
-    error_message = cancel_result.message
+if not cancel_result["ok"]:
+    error_message = cancel_result["message"]
 ```
 
 ## `wait_generation_result(...)`
@@ -249,10 +276,10 @@ result = await api.wait_generation_result(
     timeout_seconds=180,
 )
 
-if result.ok:
-    image_paths = result.paths
+if result["ok"]:
+    image_paths = result["paths"]
 else:
-    error_message = result.message
+    error_message = result["message"]
 ```
 
 ## `generate_image_files(...)`
@@ -270,14 +297,15 @@ async def generate_image_files(
     image_count: int | None = None,
     aspect_ratio: str | None = None,
     resolution: str | None = None,
-    reference_image_sources: Any = None,
-    reference_image_data: list[ImageData | tuple[bytes, str]] | None = None,
+    reference_image_sources: ReferenceImageSource | None = None,
+    reference_image_data: list[ReferenceImageData] | None = None,
     presets: str | list[str] | None = None,
     personas: str | list[str] | None = None,
     is_admin: bool = False,
     sender_id: str | None = None,
     group_id: str | None = None,
     caller_type: str = "auto",
+    model: str | None = None,
     timeout_seconds: float | None = None,
     poll_interval_seconds: float = 0.5,
 ) -> ImageGenerationResult
@@ -294,13 +322,15 @@ async def generate_image_files(
 
 ## 返回码总览
 
-这些返回码由 `core.public_api.PublicAPIResultCode` 定义，所有返回对象的 `code` 字段均使用下表中的字符串值。
+返回字典的 `code` 字段可以与下列字符串比较。
 
 | `code` | 适用接口 | `ok` | 说明 |
 | :--- | :--- | :---: | :--- |
 | `accepted` | `submit_generation_task` | `True` | 任务已提交。 |
 | `generator_not_initialized` | `submit_generation_task`、`generate_image_files` | `False` | 生成器未初始化。 |
 | `api_key_missing` | `submit_generation_task`、`generate_image_files` | `False` | 当前适配器需要 API Key，但未配置。 |
+| `model_not_found` | `submit_generation_task`、`generate_image_files` | `False` | 指定生图模型不可用。 |
+| `invalid_reference_image` | `submit_generation_task`、`generate_image_files` | `False` | 二进制参考图校验失败。 |
 | `template_not_found` | `submit_generation_task`、`generate_image_files` | `False` | 指定预设或人设不存在。 |
 | `empty_prompt` | `submit_generation_task`、`generate_image_files` | `False` | 拼接预设、人设和额外提示词后仍为空。 |
 | `rate_limited` | `submit_generation_task`、`generate_image_files` | `False` | 命中黑名单、频率限制或每日额度限制。 |
@@ -329,10 +359,10 @@ result = await api.generate_image_files(
     timeout_seconds=180,
 )
 
-if result.ok:
-    image_paths = result.paths
+if result["ok"]:
+    image_paths = result["paths"]
 else:
-    error_message = result.message
+    error_message = result["message"]
 ```
 
 ### 示例：同时执行群聊与个人额度
@@ -357,7 +387,7 @@ result = await api.generate_image_files(
     presets=["头像", "二次元"],
     personas="看板娘",
     prompt="蓝色眼睛，微笑",
-    reference_image_sources=["file:///E:/images/ref.png"],
+    reference_image_sources=["files/ref.png"],
     source="astrbot_plugin_example",
     timeout_seconds=180,
 )
@@ -366,12 +396,14 @@ result = await api.generate_image_files(
 ### 示例：直接传入图片二进制
 
 ```python
+from base64 import b64encode
+
 with open("E:/images/ref.png", "rb") as f:
-    ref_bytes = f.read()
+    ref_data_base64 = b64encode(f.read()).decode("ascii")
 
 result = await api.generate_image_files(
     prompt="改成像素风",
-    reference_image_data=[(ref_bytes, "image/png")],
+    reference_image_data=[{"data_base64": ref_data_base64, "mime_type": "image/png"}],
     source="astrbot_plugin_example",
     timeout_seconds=180,
 )
@@ -426,9 +458,9 @@ result = await api.generate_image_files(
 | `result_paths` | `list[str]` | 生成结果的文件路径，可包含 GIF 分镜。 |
 | `error` | `str` | 失败原因。 |
 | `message` | `str` | 当前任务说明。 |
-| `created_at` | `datetime` | 创建时间。 |
-| `started_at` | `datetime \| None` | 开始运行时间。 |
-| `finished_at` | `datetime \| None` | 结束时间。 |
+| `created_at` | `str` | ISO 8601 格式的创建时间。 |
+| `started_at` | `str \| None` | ISO 8601 格式的开始时间。 |
+| `finished_at` | `str \| None` | ISO 8601 格式的结束时间。 |
 | `duration_seconds` | `float \| None` | 运行耗时；未开始时为 `None`。 |
 | `request_stats` | `dict[str, int]` | 子请求统计，包含 `total`、`finished`、`succeeded`、`failed`、`cancelled`、`running`、`pending`、`result_count`。 |
 | `items` | `list[dict]` | 子请求列表，每项包含 `index`、`status`、`result_count`、`error`、`retry_attempts`、`max_retry_attempts`。 |
@@ -447,19 +479,19 @@ submit = await api.submit_generation_task(
     reference_image_sources=["https://example.com/ref.png"],
 )
 
-if not submit.ok or not submit.task_id:
-    error_message = submit.message
+if not submit["ok"] or not submit["task_id"]:
+    error_message = submit["message"]
     return
 
-snapshot = api.get_generation_task(submit.task_id)
+snapshot = await api.get_generation_task(submit["task_id"])
 
 result = await api.wait_generation_result(
-    submit.task_id,
+    submit["task_id"],
     timeout_seconds=180,
 )
 
-if result.ok:
-    image_paths = result.paths
+if result["ok"]:
+    image_paths = result["paths"]
 else:
-    error_message = result.message
+    error_message = result["message"]
 ```

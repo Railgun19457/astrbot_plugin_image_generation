@@ -10,10 +10,10 @@
 - **文生图与图生图**：自动收集当前消息、引用消息、@ 用户头像、预设参考图和人设参考图；模型不支持图生图时自动忽略参考图。
 - **引用/转发取词**：引用消息或合并转发卡片会取第一层文字并入提示词（最多 1000 字符），不取其中的图片。
 - **任务体系**：支持多图生成、请求级并发、任务级队列和分批发送；可查看/取消任务，任务历史与生成图片均可持久化。
-- **LLM 工具**：`generate_image`、`query_image_presets`、`manage_image_tasks`，可选启用 `edit_image_presets`。
+- **LLM 工具**：`generate_image` 可为本次任务指定模型，`list_image_models` 可查看可用模型。另有 `query_image_presets`、`manage_image_tasks`，可选启用 `edit_image_presets`。
 - **预设与人设**：预设模板支持提示词、宽高比、分辨率和参考图；支持多人设拼接、人设参考图，可选正文名称匹配；旧版 `名称:提示词` 预设仍可正常读取。
 - **限制与审核**：会话黑名单、管理员/白名单绕过、会话频率限制、群聊与个人双层每日额度、参考图大小限制；支持屏蔽词与 AI 提示词/图片审核。
-- **插件间公共 API**：其他插件可提交任务、查询状态、取消任务、等待结果并获取本地图片路径。
+- **插件间公共 API**：通过 AstrBot 插件服务查询模型、提交和管理任务、获取本地图片路径。
 
 ## 群聊与个人每日额度
 
@@ -75,7 +75,7 @@
 
 ## 插件间公共 API
 
-`plugin.public_api` 提供 `submit_generation_task`、`get_generation_task`、`cancel_generation_task`、`wait_generation_result` 和 `generate_image_files`。它复用本插件的任务、审核、参考图与保存流程，但不会主动发送图片。详见 [公共 API 文档](docs/public-api.md)。
+从 v2.2.0 起，插件通过 AstrBot ≥ 4.30.4 的 `image-generation` 服务提供 `list_models`、`submit_generation_task`、`get_generation_task`、`cancel_generation_task`、`wait_generation_result` 和 `generate_image_files`。调用方通过服务句柄异步调用并读取字典结果。详见[公共 API 文档](docs/public-api.md)。
 
 ## 开发
 

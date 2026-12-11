@@ -233,24 +233,23 @@ class CommandHandlerMixin:
         if not task_ref:
             return None
 
-        active_records = self.task_manager.list_generation_tasks(
-            unified_msg_origin=unified_msg_origin,
-            include_finished=False,
-            limit=10,
-        )
-        if task_ref.isdigit():
+        if task_ref.isdecimal():
+            active_records = self.task_manager.list_generation_tasks(
+                unified_msg_origin=unified_msg_origin,
+                include_finished=False,
+                limit=10,
+            )
             index = int(task_ref) - 1
             if 0 <= index < len(active_records):
                 return active_records[index]
 
-        for record in active_records:
-            if record.task_id == task_ref:
-                return record
-
-        if include_finished:
-            record = self.task_manager.get_generation_task(task_ref)
-            if record and record.unified_msg_origin == unified_msg_origin:
-                return record
+        record = self.task_manager.get_generation_task(task_ref)
+        if (
+            record
+            and record.unified_msg_origin == unified_msg_origin
+            and (include_finished or record.is_active)
+        ):
+            return record
         return None
 
     def resolve_active_task_reference(

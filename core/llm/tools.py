@@ -97,11 +97,17 @@ async def _start_generation_task(
     presets: list[str] | None = None,
     personas: list[str] | None = None,
     image_count: int = 1,
+    model: str | None = None,
 ) -> ToolExecResult:
     """Validate request, collect references, and schedule image generation."""
-    generator, model_key = plugin.get_generator_for_session(event.unified_msg_origin)
-    if not generator or not generator.adapter:
-        return "❌ 生图生成器未初始化"
+    try:
+        generator, model_key = plugin.prepare_generation_model(
+            event.unified_msg_origin, requested_model=model
+        )
+    except GenerationTaskCreationError as exc:
+        if exc.code == "model_not_found":
+            return f"❌ {exc.message}。请用 list_image_models 查询可用模型。"
+        return f"❌ {exc.message}"
 
     capabilities = generator.adapter.get_capabilities()
     if use_context_images and not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
@@ -109,10 +115,6 @@ async def _start_generation_task(
 
     image_count = plugin.normalize_image_count(image_count)
     is_usage_limit_admin = plugin.is_usage_limit_admin(event)
-    if not plugin.has_required_api_key(event.unified_msg_origin):
-        masked_uid = mask_sensitive(event.unified_msg_origin)
-        logger.debug(f"{LOG} 工具调用失败: 未配置 API Key (用户: {masked_uid})")
-        return "❌ 未配置 API Key，无法生成图片"
 
     check_result = plugin.usage_manager.check_rate_limit(
         event.unified_msg_origin,
@@ -167,7 +169,7 @@ async def _start_generation_task(
 
         reference_image_count = len(images_data)
 
-        plugin.create_generation_task(
+        record = plugin.create_generation_task(
             task_id=task_id,
             source="LLM工具",
             prompt=prompt,
@@ -184,6 +186,7 @@ async def _start_generation_task(
             source_event=event,
             gif_requested=gif_requested,
             model=model_key,
+            requested_model=model,
         )
     except GenerationTaskCreationError as exc:
         return f"❌ 生图任务提交失败: {exc.message} ({exc.code})"
@@ -207,7 +210,7 @@ async def _start_generation_task(
         resolution=resolution,
         image_count=image_count,
         task_id=task_id,
-        model=model_key,
+        model=record.model,
     )
 
 
@@ -229,6 +232,10 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 "prompt": {
                     "type": "string",
                     "description": "生图时使用的额外提示词。仅在用户明确要求 GIF 动图时，在提示词末尾加空格和 gif。设置 preset 或 persona 时可留空。",
+                },
+                "model": {
+                    "type": "string",
+                    "description": "可选。为本次任务指定生图模型，填写 list_image_models 返回的完整“供应商/模型”标识。省略时使用当前会话模型。",
                 },
                 "preset": {
                     "type": "string",
@@ -424,7 +431,47 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
             personas=matched_personas,
             image_count=kwargs.get("image_count")
             or plugin.config_manager.default_image_count,
+            model=kwargs.get("model"),
         )
+
+
+@pydantic_dataclass
+class ImageModelListTool(FunctionTool[AstrAgentContext]):
+    """List configured image models and the effective model for the session."""
+
+    name: str = "list_image_models"
+    description: str = (
+        "查看可用的生图模型、当前会话使用的模型和全局默认模型。"
+        "列表里的完整模型标识可用于 generate_image 的 model 参数。"
+    )
+    parameters: dict = Field(
+        default_factory=lambda: {"type": "object", "properties": {}, "required": []}
+    )
+
+    plugin: Any = None
+
+    async def call(
+        self, context: ContextWrapper[AstrAgentContext], **kwargs: Any
+    ) -> ToolExecResult:
+        """Read the current model choices without changing model bindings."""
+        plugin = self.plugin
+        if not plugin:
+            return "❌ 插件未正确初始化 (Plugin instance missing)"
+
+        event = extract_event(context)
+        models, session_model, global_model = plugin.get_generation_models(
+            event.unified_msg_origin if event else None
+        )
+        lines = [f"全局默认模型: {global_model or '未配置'}"]
+        if event:
+            lines.insert(0, f"当前会话模型: {session_model or '未配置'}")
+
+        if models:
+            lines.append("可用生图模型:")
+            lines.extend(f"- {model}" for model in models)
+        else:
+            lines.append("当前没有配置可用生图模型")
+        return "\n".join(lines)
 
 
 @pydantic_dataclass
@@ -881,6 +928,7 @@ def adjust_tool_parameters(
 
 __all__ = (
     "ImageGenerationTool",
+    "ImageModelListTool",
     "ImageTaskTool",
     "PresetEditTool",
     "PresetQueryTool",

@@ -18,6 +18,7 @@ from astrbot.api.web import (
 )
 
 from ..adapters.generator import create_adapter
+from ..api.submission import submit_image_generation
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability
@@ -617,12 +618,8 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             return error_response("请求体必须是 JSON 对象", status_code=400)
         prompt = str(payload.get("prompt") or "").strip()
         image_count = plugin.normalize_image_count(payload.get("image_count"))
-        aspect_ratio = str(
-            payload.get("aspect_ratio") or plugin.config_manager.default_aspect_ratio
-        ).strip()
-        resolution = str(
-            payload.get("resolution") or plugin.config_manager.default_resolution
-        ).strip()
+        aspect_ratio = str(payload.get("aspect_ratio") or "").strip() or None
+        resolution = str(payload.get("resolution") or "").strip() or None
         model = str(payload.get("model") or "").strip()
         presets = payload.get("presets") or None
         personas = payload.get("personas") or None
@@ -632,9 +629,6 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             for token in upload_tokens
             if (path := self._uploaded_image_path(str(token)))
         ]
-        if model and model not in self._available_models():
-            return error_response(f"未知模型: {model}", status_code=400)
-
         # Page generation runs from Dashboard auth context. Prefer the signed-in
         # WebUI username so overview statistics can attribute tasks correctly.
         webui_username = str(getattr(request, "username", None) or "").strip()
@@ -642,7 +636,8 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             f"webui:{webui_username}" if webui_username else "webui:admin"
         )
 
-        result = await plugin.public_api.submit_generation_task(
+        result = await submit_image_generation(
+            plugin,
             prompt=prompt,
             source="Page",
             unified_msg_origin=page_user_origin,
@@ -653,7 +648,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             presets=presets,
             personas=personas,
             is_admin=True,
-            model=model or None,
+            requested_model=model,
         )
         if not result.ok:
             return error_response(
