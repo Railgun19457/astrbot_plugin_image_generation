@@ -10,7 +10,11 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any
 
-from ..tasks.models import GenerationTaskRecord
+from ..tasks.models import (
+    TERMINAL_GENERATION_STATUSES,
+    GenerationTaskRecord,
+    GenerationTaskStatus,
+)
 
 
 class PageStatsMixin:
@@ -89,10 +93,9 @@ class PageStatsMixin:
 
         day_counts: Counter[str] = Counter()
         for stamp in stamps:
-            day_key = stamp.date().isoformat()
-            if stamp.date() < start_day or stamp.date() > end_day:
-                continue
-            day_counts[day_key] += 1
+            day = stamp.date()
+            if start_day <= day <= end_day:
+                day_counts[day.isoformat()] += 1
 
         points = []
         cursor_day = start_day
@@ -120,13 +123,6 @@ class PageStatsMixin:
             include_finished=True,
             limit=1000,
         )
-        filtered: list[GenerationTaskRecord] = []
-        for record in records:
-            stamp = self._record_stamp(record)
-            if since and stamp and stamp < since:
-                continue
-            filtered.append(record)
-
         status_counter: Counter[str] = Counter()
         source_counter: Counter[str] = Counter()
         model_counter: Counter[str] = Counter()
@@ -134,16 +130,19 @@ class PageStatsMixin:
         model_terminal_counter: Counter[str] = Counter()
         user_counter: Counter[str] = Counter()
         stamps: list[datetime] = []
+        total_tasks = 0
         total_images = 0
         available_images = 0
         total_duration = 0.0
         duration_samples = 0
         active_count = 0
-        success_count = 0
-        failed_count = 0
-        cancelled_count = 0
-
-        for record in filtered:
+        for record in records:
+            stamp = self._record_stamp(record)
+            if since and stamp and stamp < since:
+                continue
+            if stamp:
+                stamps.append(stamp)
+            total_tasks += 1
             model_name = record.model or "unknown"
             status_counter[record.status.value] += 1
             source_counter[record.source or "unknown"] += 1
@@ -151,29 +150,24 @@ class PageStatsMixin:
             user_counter[
                 str(record.unified_msg_origin or "").strip() or "anonymous"
             ] += 1
-            stamp = self._record_stamp(record)
-            if stamp:
-                stamps.append(stamp)
             if record.is_active:
                 active_count += 1
-            if record.status.value == "succeeded":
-                success_count += 1
+            if record.status == GenerationTaskStatus.SUCCEEDED:
                 model_success_counter[model_name] += 1
-                model_terminal_counter[model_name] += 1
-            elif record.status.value == "failed":
-                failed_count += 1
-                model_terminal_counter[model_name] += 1
-            elif record.status.value == "cancelled":
-                cancelled_count += 1
+            if record.status in TERMINAL_GENERATION_STATUSES:
                 model_terminal_counter[model_name] += 1
             total_images += record.result_count or len(record.result_paths)
             for index in range(1, len(record.result_paths) + 1):
                 if self._result_image_path(record, index):
                     available_images += 1
-            if record.duration_seconds is not None:
-                total_duration += float(record.duration_seconds)
+            duration = record.duration_seconds
+            if duration is not None:
+                total_duration += duration
                 duration_samples += 1
 
+        success_count = status_counter[GenerationTaskStatus.SUCCEEDED.value]
+        failed_count = status_counter[GenerationTaskStatus.FAILED.value]
+        cancelled_count = status_counter[GenerationTaskStatus.CANCELLED.value]
         terminal_count = success_count + failed_count + cancelled_count
         success_rate = (
             round((success_count / terminal_count) * 100, 1) if terminal_count else 0.0
@@ -190,7 +184,7 @@ class PageStatsMixin:
             "days": safe_days,
             "trend_granularity": granularity,
             "summary": {
-                "total_tasks": len(filtered),
+                "total_tasks": total_tasks,
                 "active_tasks": active_count,
                 "success_tasks": success_count,
                 "failed_tasks": failed_count,

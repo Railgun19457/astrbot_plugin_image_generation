@@ -14,7 +14,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "../pages/dashboard",
+    outDir: "../views/dashboard",
     emptyOutDir: true,
     // Single page bundle: one JS chunk keeps the sandboxed iframe simple.
     chunkSizeWarningLimit: 1500,

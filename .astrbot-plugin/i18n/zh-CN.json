@@ -4,9 +4,10 @@
     "short_desc": "多供应商通用图像生成插件。",
     "desc": "通用图像生成插件，支持多种图像生成模型和多样化的生成方式。"
   },
-  "pages": {
+  "views": {
     "dashboard": {
       "title": "通用生图控制台",
+      "description": "生成图片、查看任务和作品、管理模型与配置。",
       "refresh": "刷新",
       "submit": "开始生成",
       "submitting": "提交中...",

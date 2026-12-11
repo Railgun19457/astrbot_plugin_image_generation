@@ -19,6 +19,7 @@ from ..core.shared.logging import safe_log_error_body, safe_log_url
 from ..core.shared.types import GenerationRequest, GenerationResult, ImageCapability
 
 _COMPLETED_REQUEST_ERROR = "生成请求已完成，请勿自动重试"
+_MAX_IMAGE_URL_LENGTH = 20_971_520
 
 
 def _as_bool(value: Any) -> bool:
@@ -127,7 +128,17 @@ class OpenAIAdapter(BaseImageAdapter):
 
         url = f"{base}/v1/images/{'edits' if use_edit else 'generations'}"
         kwargs: dict[str, Any]
-        if use_edit and payload["output_format"] == "gif":
+        # Base64 每 3 字节占 4 个字符，发请求前检查完整 data URL 的长度。
+        use_json_edit = (
+            use_edit
+            and payload["output_format"] == "gif"
+            and all(
+                len(f"data:{img.mime_type};base64,") + 4 * ((len(img.data) + 2) // 3)
+                <= _MAX_IMAGE_URL_LENGTH
+                for img in request.images
+            )
+        )
+        if use_json_edit:
             # 参考图使用数据 URL，使帧数和帧时长以数字类型发送
             images = [
                 {

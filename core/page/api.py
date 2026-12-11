@@ -153,14 +153,6 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 description,
             )
 
-    def _available_models(self) -> list[str]:
-        """Return every selectable generation model in `provider/model` form.
-
-        Returns:
-            Model choices in the same format the Dashboard Page offers.
-        """
-        return self.plugin.config_manager.available_models
-
     def _model_capabilities(self) -> dict[str, dict[str, bool]]:
         """Return the adapter capabilities declared by each selectable model.
 
@@ -169,9 +161,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             to enable or disable the per-model form controls.
         """
         capabilities: dict[str, dict[str, bool]] = {}
-        for provider in getattr(
-            self.plugin.config_manager, "_all_provider_configs", []
-        ):
+        for provider in self.plugin.config_manager.all_provider_configs:
             try:
                 provider_capabilities = create_adapter(
                     provider, oauth_store=self.plugin.codex_oauth_store
@@ -218,7 +208,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "initialized": bool(plugin.generator and plugin.generator.adapter),
                 "has_api_key": plugin.has_required_api_key(),
                 "current_model": current_model,
-                "available_models": self._available_models(),
+                "available_models": plugin.config_manager.available_models,
                 "model_capabilities": self._model_capabilities(),
                 "default_image_count": plugin.config_manager.default_image_count,
                 "max_image_count": plugin.config_manager.max_image_count,
@@ -684,7 +674,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             return error_response("缺少 model 参数", status_code=400)
 
         adapter_config = plugin.config_manager.adapter_config
-        if model not in self._available_models():
+        if model not in plugin.config_manager.available_models:
             return error_response(f"未知模型: {model}", status_code=400)
 
         current_model = (

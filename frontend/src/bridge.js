@@ -69,21 +69,15 @@ function createDevFallbackBridge() {
       anchor.click();
       URL.revokeObjectURL(blobUrl);
     },
-    subscribeSSE: async () => "",
-    unsubscribeSSE: async () => undefined,
   };
 }
 
 export function getBridge() {
-  if (window.AstrBotPluginView) {
-    if (cachedBridge !== window.AstrBotPluginView) {
-      cachedBridge = window.AstrBotPluginView;
-    }
-    return cachedBridge;
+  const sdk = window.AstrBotPluginView;
+  if (sdk) {
+    cachedBridge = sdk;
   }
-  if (!cachedBridge) {
-    cachedBridge = createDevFallbackBridge();
-  }
+  cachedBridge ??= createDevFallbackBridge();
   return cachedBridge;
 }
 
@@ -101,12 +95,4 @@ export async function waitForBridge() {
     // A ready() failure only means the dashboard did not answer in time.
   }
   return bridge;
-}
-
-/** Recover once if a dev fallback instance was captured before injection. */
-export function refreshBridge() {
-  if (window.AstrBotPluginView) {
-    cachedBridge = window.AstrBotPluginView;
-  }
-  return getBridge();
 }

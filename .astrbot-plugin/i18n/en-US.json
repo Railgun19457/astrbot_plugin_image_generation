@@ -4,9 +4,10 @@
     "short_desc": "Generate images with multiple providers and models.",
     "desc": "A universal image generation plugin that supports multiple image generation providers, models, and generation workflows."
   },
-  "pages": {
+  "views": {
     "dashboard": {
       "title": "Universal Image Generation Dashboard",
+      "description": "Generate images, view tasks and results, and manage models and settings.",
       "refresh": "Refresh",
       "submit": "Generate",
       "submitting": "Submitting...",
