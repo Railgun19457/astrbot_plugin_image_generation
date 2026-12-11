@@ -20,13 +20,21 @@ except ServiceUnavailableError:
     model_info = None
 ```
 
-旧版调用方应在执行时重新获取服务句柄，并用 `await` 调用查询和取消方法。用 `result["ok"]` 等字典键读取字段。提供方重载后需要重新获取句柄。如果消费插件必须依赖通用生图才能运行，在消费方的 `metadata.yaml` 声明硬依赖，并按已验证的兼容范围选择版本。
+提供方重载后，旧句柄会失效。每次处理指令或执行后台任务时重新获取句柄，并在获取和调用时处理 `ServiceUnavailableError`。如果生图只是消费插件的可选功能，可以在服务不可用时提示用户，其他功能照常使用。
+
+如果消费插件必须依赖通用生图才能运行，在消费方的 `metadata.yaml` 声明硬依赖，并按已验证的兼容范围选择版本。加载消费插件前，先安装并启用符合该范围的通用生图版本。
 
 ```yaml
 astrbot_version: ">=4.30.4"
 dependencies:
   railgun19457/astrbot_plugin_image_generation: ">=2.2,<3"
 ```
+
+### 从旧版公共 API 迁移
+
+- 将 `plugin.public_api` 替换为 `self.context.service.require(...)` 获取的服务句柄。
+- 给 `get_generation_task()` 和 `cancel_generation_task()` 加上 `await`。将 `result.ok`、`snapshot.result_paths` 等属性访问改为 `result["ok"]`、`snapshot["result_paths"]`。
+- 旧版 `reference_image_data` 中的 `ImageData` 或 `(bytes, mime_type)` 元组改传 Base64 字典。见[直接传入图片二进制](#示例直接传入图片二进制)。
 
 ## 注意事项
 
@@ -62,7 +70,12 @@ dependencies:
 
 开启跨会话共享后，个人额度在同一适配器实例内按发送者汇总。群聊调用可同时传入 `group_id=event.get_group_id()`，让群额度使用实际群或频道标识，尤其适用于隔离 UMO。
 
-任务记录持久化调用身份、发送者、两层额度键、提交日期、预留数量和豁免状态。结果仍通过原 UMO 归属，取消/查询的会话权限不改为 sender_id。等待接口超时只代表调用方停止等待，任务仍执行并保留额度，最终按实际结果结算；需取消时调用取消接口。
+任务记录持久化调用身份、发送者、两层额度键、提交日期、预留数量和豁免状态。等待超时只结束本次等待，任务继续由后台队列管理并保留额度，最终按实际结果结算。需要结束任务时，另行调用取消接口。
+
+### 任务会话归属
+
+- `get_generation_task()` 和 `wait_generation_result()` 只按 `task_id` 读取任务。面向用户的命令应保存提交时的 `task_id` 和 UMO，并在查询或返回图片前校验当前会话。
+- `cancel_generation_task()` 传入非空 UMO 时，服务会与任务提交时的 UMO 比对。省略 UMO 或传空字符串时，取消仅按任务 ID 匹配。聊天命令应传 `event.unified_msg_origin`。需要限制为任务发起人才能操作时，由调用方校验发送者 ID。
 
 ## 接口总览
 
@@ -137,9 +150,13 @@ async def submit_generation_task(
 - 最终提示词按 `presets` → `personas` → `prompt` 顺序拼接。
 - 插件默认不扫描 `prompt` 正文中的模板名称；开启“提示词正文匹配”后才会按勾选项补匹配。
 - 出图尺寸按显式参数、预设和全局默认值的顺序选取。
-- 参考图会自动下载、读取、大小检查和去重。
-- 当前适配器不支持图生图时，所有参考图会被忽略。
 - 创建的任务不会主动发送结果，结果路径写入任务快照的 `result_paths`。
+
+### 参考图处理
+
+所选模型支持图生图时，插件会收集参考图，校验图片类型和大小并去重。传入的 Base64 图片解码或校验失败时，返回 `invalid_reference_image`。
+
+所选适配器未启用图生图能力时，插件会跳过 `reference_image_sources`、`reference_image_data` 以及预设、人设中的参考图，仍可提交任务并成功生成图片。任务快照中的 `reference_image_count` 表示入队时实际收集的参考图数量，此时为 `0`。依赖参考图的调用方应选择已配置图生图能力的模型，并通过任务快照检查收集到的参考图数量。`generate_image_files()` 也遵循这套规则，可用返回的 `task_id` 获取快照。
 
 ### 返回码
 
@@ -149,7 +166,7 @@ async def submit_generation_task(
 | `generator_not_initialized` | `False` | 生成器未初始化。 |
 | `api_key_missing` | `False` | 未配置 API Key。 |
 | `model_not_found` | `False` | 指定模型不在可用模型列表中，或在入队前已被移除。 |
-| `invalid_reference_image` | `False` | 二进制参考图的格式、编码、文件类型或大小校验失败。 |
+| `invalid_reference_image` | `False` | 处理图生图请求时，Base64 参考图的格式、编码、文件类型或大小校验失败。 |
 | `template_not_found` | `False` | 指定预设或人设不存在。 |
 | `empty_prompt` | `False` | 最终提示词为空。 |
 | `rate_limited` | `False` | 命中额度、频率或黑名单限制。 |
@@ -214,7 +231,7 @@ async def cancel_generation_task(
 | 参数 | 说明 |
 | :--- | :--- |
 | `task_id` | 要取消的任务 ID。 |
-| `unified_msg_origin` | 可选。传入时只允许取消同一会话作用域的任务。 |
+| `unified_msg_origin` | 可选。非空时只允许取消同一 UMO 下的任务。省略或留空时仅按任务 ID 匹配。 |
 
 ### 返回码
 
@@ -226,7 +243,10 @@ async def cancel_generation_task(
 ### 示例
 
 ```python
-cancel_result = await api.cancel_generation_task(task_id)
+cancel_result = await api.cancel_generation_task(
+    task_id,
+    unified_msg_origin=event.unified_msg_origin,
+)
 
 if not cancel_result["ok"]:
     error_message = cancel_result["message"]
@@ -330,7 +350,7 @@ async def generate_image_files(
 | `generator_not_initialized` | `submit_generation_task`、`generate_image_files` | `False` | 生成器未初始化。 |
 | `api_key_missing` | `submit_generation_task`、`generate_image_files` | `False` | 当前适配器需要 API Key，但未配置。 |
 | `model_not_found` | `submit_generation_task`、`generate_image_files` | `False` | 指定生图模型不可用。 |
-| `invalid_reference_image` | `submit_generation_task`、`generate_image_files` | `False` | 二进制参考图校验失败。 |
+| `invalid_reference_image` | `submit_generation_task`、`generate_image_files` | `False` | 处理图生图请求时，Base64 参考图校验失败。 |
 | `template_not_found` | `submit_generation_task`、`generate_image_files` | `False` | 指定预设或人设不存在。 |
 | `empty_prompt` | `submit_generation_task`、`generate_image_files` | `False` | 拼接预设、人设和额外提示词后仍为空。 |
 | `rate_limited` | `submit_generation_task`、`generate_image_files` | `False` | 命中黑名单、频率限制或每日额度限制。 |

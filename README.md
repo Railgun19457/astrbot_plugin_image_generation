@@ -15,14 +15,6 @@
 - **限制与审核**：会话黑名单、管理员/白名单绕过、会话频率限制、群聊与个人双层每日额度、参考图大小限制；支持屏蔽词与 AI 提示词/图片审核。
 - **插件间公共 API**：通过 AstrBot 插件服务查询模型、提交和管理任务、获取本地图片路径。
 
-## 群聊与个人每日额度
-
-在“使用限制”中可独立启用“群聊每日额度”和“个人每日额度”。例如群聊上限为 30 张、个人上限为 3 张时，同群每人各有 3 张，同时全群合计不能超过 30 张。个人额度默认按会话独立统计。开启「个人每日额度跨会话共享」后，同一适配器实例内的同一用户在各群、频道和私聊共用这 3 张。任务按请求数量预留，按实际保存图片数量结算。
-
-旧版每日额度和已有 UMO 用量自动继承为群聊额度，新增个人额度默认关闭。为避免升级后私聊无限制，开启群聊额度也保留私聊的旧会话限额；私聊可同时受个人额度限制。两项均关闭才是不设每日额度。管理员和 UMO 白名单仍绕过限制并记录用量。
-
-公共 API 的用户请求应传 `sender_id=event.get_sender_id()`，群聊请求可同时传 `group_id=event.get_group_id()`。仅传 UMO 的旧调用继续执行群聊或会话限额。详见[配置说明](docs/configuration.md#使用限制配置)和[公共 API 文档](docs/public-api.md#调用身份与额度)。
-
 ## 命令
 
 | 命令 | 说明 |
@@ -83,7 +75,7 @@ PR 请提交到 `dev` 分支，不要直接提交到主分支。
 
 ### 页面构建
 
-WebUI 页面使用 Vue 3 + Vuetify 3，源码位于 `frontend/`，构建产物位于 `pages/dashboard/`。
+WebUI 页面使用 Vue 3 + Vuetify 3，源码位于 `frontend/`，构建产物位于 `views/dashboard/`。
 
 修改 `frontend/` 后必须重新构建并提交产物，插件安装流程不会执行构建：
 
@@ -94,7 +86,3 @@ npm run build
 ```
 
 页面运行在 sandbox iframe 中，所有请求都必须经 `window.AstrBotPluginView`（见 `frontend/src/bridge.js`）；主题色从 `frontend/src/theme/index.js` 复制自 AstrBot 主站，主站主题变更后需要同步。图标使用 `@mdi/js`，模板中必须写成 `$alias` 形式（如 `icon="$refresh"`），可用别名见 `frontend/src/theme/index.js`。
-
-### 离线额度测试
-
-安装 `requirements.txt` 与 `pytest` 后执行 `python -m pytest tests -q`。测试 mock AstrBot 和模型结果，直接运行插件的真实额度、任务、命令、LLM 工具与公共 API 代码，不连接生图服务。基础静态检查可执行 `ruff check --isolated --select E4,E7,E9,F,I main.py core tests`。

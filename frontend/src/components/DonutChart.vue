@@ -2,47 +2,36 @@
   <div class="donut-wrap">
     <div v-if="!total" class="empty-line">{{ emptyText }}</div>
     <template v-else>
-      <svg
-        :width="size"
-        :height="size"
-        :viewBox="`0 0 ${size} ${size}`"
-        class="donut-svg"
-        role="img"
-      >
-        <circle
-          :cx="center"
-          :cy="center"
-          :r="radius"
-          fill="none"
-          :stroke-width="thickness"
-          class="donut-track"
-        />
-        <circle
-          v-for="segment in segments"
-          :key="segment.name"
-          :cx="center"
-          :cy="center"
-          :r="radius"
-          fill="none"
-          :stroke="segment.color"
-          :stroke-width="hoveredName === segment.name ? thickness + 2 : thickness"
-          :stroke-dasharray="`${segment.length} ${circumference - segment.length}`"
-          :stroke-dashoffset="segment.offset"
-          :transform="`rotate(-90 ${center} ${center})`"
-          class="donut-segment"
-          :class="{ 'donut-segment--dim': hoveredName && hoveredName !== segment.name }"
-          @pointerenter="hoveredName = segment.name"
-          @pointerleave="hoveredName = ''"
+      <div class="donut-figure">
+        <svg
+          :width="size"
+          :height="size"
+          :viewBox="`0 0 ${size} ${size}`"
+          :aria-label="`${totalLabel} ${total}`"
+          role="img"
         >
-          <title>{{ segment.name }}: {{ segment.count }} ({{ segment.percent }}%)</title>
-        </circle>
-        <text :x="center" :y="center - 2" text-anchor="middle" class="donut-total">
-          {{ activeSegment ? activeSegment.count : total }}
-        </text>
-        <text :x="center" :y="center + 16" text-anchor="middle" class="donut-caption">
-          {{ activeSegment ? activeSegment.name : totalLabel }}
-        </text>
-      </svg>
+          <path
+            v-for="segment in segments"
+            :key="segment.name"
+            :d="segment.path"
+            :fill="segment.color"
+            class="donut-segment"
+            :class="{ 'donut-segment--dim': activeSegment && activeSegment !== segment }"
+            @pointerenter="hoveredName = segment.name"
+            @pointerleave="hoveredName = ''"
+          >
+            <title>{{ segment.name }}: {{ segment.count }} ({{ segment.percent }})</title>
+          </path>
+        </svg>
+        <div
+          class="donut-center"
+          :style="{ maxWidth: `${2 * innerRadius - 12}px` }"
+          aria-hidden="true"
+        >
+          <div class="donut-total">{{ activeSegment?.count ?? total }}</div>
+          <div class="donut-caption">{{ activeSegment?.name ?? totalLabel }}</div>
+        </div>
+      </div>
 
       <ul class="donut-legend">
         <li
@@ -57,7 +46,7 @@
           <span class="legend-name" :title="segment.name">{{ segment.name }}</span>
           <span class="legend-value">
             <strong>{{ segment.count }}</strong>
-            <span class="legend-percent">{{ segment.percent }}%</span>
+            <span class="legend-percent">{{ segment.percent }}</span>
           </span>
         </li>
       </ul>
@@ -77,90 +66,131 @@ const props = defineProps({
 });
 
 const PALETTE = [
-  "rgb(var(--v-theme-primary))",
-  "rgb(var(--v-theme-success))",
-  "rgb(var(--v-theme-warning))",
-  "rgb(var(--v-theme-error))",
-  "rgb(var(--v-theme-info))",
-  "rgb(var(--v-theme-secondary))",
-  "rgba(var(--v-theme-on-surface), 0.45)",
+  "#3286d5",
+  "#139c87",
+  "#d6942d",
+  "#e07858",
+  "#8466ca",
+  "#7a9c54",
+  "#be669b",
+  "#499cae",
+  "#a98669",
+  "#78879e",
 ];
 
 const hoveredName = ref("");
 
 const center = computed(() => props.size / 2);
-const radius = computed(() => props.size / 2 - props.thickness / 2 - 4);
-const circumference = computed(() => 2 * Math.PI * radius.value);
+const outerRadius = computed(() => center.value - 4);
+const innerRadius = computed(() => outerRadius.value - props.thickness);
 
+const visibleItems = computed(() =>
+  props.items
+    .map((item) => ({ ...item, count: Number(item.count) }))
+    .filter(({ count }) => Number.isFinite(count) && count > 0),
+);
 const total = computed(() =>
-  props.items.reduce((sum, item) => sum + (Number(item.count) || 0), 0),
+  visibleItems.value.reduce((sum, { count }) => sum + count, 0),
 );
 
 const segments = computed(() => {
-  let accumulated = 0;
-  return props.items
-    .filter((item) => Number(item.count) > 0)
-    .map((item, index) => {
-      const count = Number(item.count) || 0;
-      const length = (count / total.value) * circumference.value;
-      const segment = {
-        name: item.name,
-        count,
-        color: item.color || PALETTE[index % PALETTE.length],
-        length,
-        offset: -accumulated,
-        percent: Math.round((count / total.value) * 1000) / 10,
-      };
-      accumulated += length;
-      return segment;
-    });
+  let precedingCount = 0;
+  return visibleItems.value.map((item, index) => {
+    const start = precedingCount / total.value;
+    precedingCount += item.count;
+    const end = precedingCount / total.value;
+    const percent = Math.round((item.count / total.value) * 1000) / 10;
+    return {
+      name: item.name,
+      count: item.count,
+      color: item.color || PALETTE[index % PALETTE.length],
+      path: sectorPath(start, end),
+      percent: percent === 0 ? "<0.1%" : `${percent}%`,
+    };
+  });
 });
 
 const activeSegment = computed(
   () => segments.value.find((item) => item.name === hoveredName.value) || null,
 );
+
+function sectorPath(start, end) {
+  const outer = outerRadius.value;
+  const inner = innerRadius.value;
+  const point = (radius, turn) => {
+    const angle = ((turn % 1) - 0.25) * 2 * Math.PI;
+    return `${center.value + radius * Math.cos(angle)} ${center.value + radius * Math.sin(angle)}`;
+  };
+  const outerStart = point(outer, start);
+  const innerStart = point(inner, start);
+
+  // SVG arcs with coincident endpoints are empty. Use two arcs for a full ring.
+  if (start === 0 && end === 1) {
+    return [
+      `M ${outerStart} A ${outer} ${outer} 0 0 1 ${point(outer, 0.5)}`,
+      `A ${outer} ${outer} 0 0 1 ${outerStart} Z`,
+      `M ${innerStart} A ${inner} ${inner} 0 0 0 ${point(inner, 0.5)}`,
+      `A ${inner} ${inner} 0 0 0 ${innerStart} Z`,
+    ].join(" ");
+  }
+
+  const largeArc = end - start > 0.5 ? 1 : 0;
+  return [
+    `M ${outerStart} A ${outer} ${outer} 0 ${largeArc} 1 ${point(outer, end)}`,
+    `L ${point(inner, end)} A ${inner} ${inner} 0 ${largeArc} 0 ${innerStart} Z`,
+  ].join(" ");
+}
 </script>
 
 <style scoped>
 .donut-wrap {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 16px 24px;
   flex-wrap: wrap;
 }
 
-.donut-svg {
+.donut-figure {
+  display: grid;
   flex: none;
-  overflow: visible;
+  margin-inline: auto;
+  place-items: center;
 }
 
-.donut-track {
-  stroke: var(--stats-border);
+.donut-figure > * {
+  grid-area: 1 / 1;
+}
+
+.donut-center {
+  pointer-events: none;
+  text-align: center;
 }
 
 .donut-segment {
   cursor: pointer;
-  transition:
-    stroke-dasharray 0.3s ease,
-    stroke-width 0.16s ease,
-    opacity 0.16s ease;
+  transition: opacity 0.16s ease;
 }
 
 .donut-segment--dim {
-  opacity: 0.38;
+  opacity: 0.62;
 }
 
 .donut-total {
-  fill: var(--stats-text);
+  color: var(--stats-text);
   font-size: 22px;
   font-weight: 700;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .donut-caption {
-  fill: var(--stats-subtle);
+  color: var(--stats-subtle);
   font-size: 11px;
   font-weight: 500;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .donut-legend {
@@ -168,7 +198,7 @@ const activeSegment = computed(
   margin: 0;
   padding: 0;
   flex: 1 1 160px;
-  min-width: 160px;
+  min-width: min(160px, 100%);
 }
 
 .donut-legend__item {
@@ -176,18 +206,16 @@ const activeSegment = computed(
   align-items: center;
   gap: 9px;
   padding: 8px 6px;
-  border-bottom: 1px solid var(--stats-border);
   font-size: 13px;
-  border-radius: 8px;
   transition: background-color 0.15s ease;
 }
 
-.donut-legend__item:last-child {
-  border-bottom: 0;
+.donut-legend__item + .donut-legend__item {
+  border-top: 1px solid var(--stats-border);
 }
 
 .donut-legend__item--active {
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--stats-soft);
 }
 
 .legend-dot {

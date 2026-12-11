@@ -17,7 +17,7 @@ export function syncContext(context) {
 /**
  * Translate a page string.
  *
- * @param {string} key Dot path relative to `pages.dashboard`.
+ * @param {string} key Dot path relative to `views.dashboard`.
  * @param {string} fallback Text used when the plugin i18n has no entry.
  * @param {Record<string, unknown>} vars Values for `{name}` placeholders.
  * @returns {string} The resolved text.
@@ -29,7 +29,7 @@ export function t(key, fallback = "", vars = {}) {
   try {
     const bridge = getBridge();
     if (typeof bridge.t === "function") {
-      text = bridge.t(`pages.dashboard.${key}`, fallback) || fallback;
+      text = bridge.t(`views.dashboard.${key}`, fallback) || fallback;
     }
   } catch {
     text = fallback;

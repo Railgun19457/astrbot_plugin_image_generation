@@ -108,7 +108,7 @@
             {{ t("overview.modelChart", "模型使用") }}
           </div>
         </div>
-        <BarList
+        <RankingList
           :items="modelItems"
           :empty-text="t('overview.noData', '暂无统计数据')"
         />
@@ -120,9 +120,10 @@
             {{ t("overview.userChart", "活跃用户") }}
           </div>
         </div>
-        <BarList
+        <RankingList
           :items="stats?.user_distribution || []"
           :empty-text="t('overview.noData', '暂无统计数据')"
+          class="user-ranking"
         />
       </section>
     </div>
@@ -133,11 +134,21 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { apiGet } from "../api";
 import { t } from "../i18n";
-import { formatDuration, statusCssColor, statusLabel } from "../utils";
+import { formatDuration, statusLabel } from "../utils";
 import StatCard from "../components/StatCard.vue";
-import BarList from "../components/BarList.vue";
+import RankingList from "../components/RankingList.vue";
 import TrendLineChart from "../components/TrendLineChart.vue";
 import DonutChart from "../components/DonutChart.vue";
+
+const STATUS_CHART_COLORS = {
+  queued: "#8466ca",
+  pending: "#499cae",
+  running: "#3286d5",
+  cancelling: "#d6942d",
+  succeeded: "#139c87",
+  failed: "#db6d64",
+  cancelled: "#78879e",
+};
 
 const props = defineProps({
   refreshKey: { type: Number, default: 0 },
@@ -221,7 +232,7 @@ const statusItems = computed(() =>
   (stats.value?.status_distribution || []).map((item) => ({
     name: statusLabel(item.name),
     count: item.count,
-    color: statusCssColor(item.name),
+    color: STATUS_CHART_COLORS[item.name] || STATUS_CHART_COLORS.cancelled,
   })),
 );
 
@@ -255,5 +266,9 @@ onMounted(load);
 <style scoped>
 .trend-panel {
   margin-bottom: 20px;
+}
+
+.user-ranking {
+  --ranking-accent: #139c87;
 }
 </style>
