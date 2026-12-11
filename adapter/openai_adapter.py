@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 import time
@@ -124,8 +125,23 @@ class OpenAIAdapter(BaseImageAdapter):
         base = self.base_url.rstrip("/") if self.base_url else "https://api.openai.com"
         headers = {"Authorization": f"Bearer {self._get_current_api_key()}"}
 
-        if use_edit:
-            url = f"{base}/v1/images/edits"
+        url = f"{base}/v1/images/{'edits' if use_edit else 'generations'}"
+        kwargs: dict[str, Any]
+        if use_edit and payload["output_format"] == "gif":
+            # 参考图使用数据 URL，使帧数和帧时长以数字类型发送
+            images = [
+                {
+                    "image_url": (
+                        f"data:{img.mime_type};base64,"
+                        f"{base64.b64encode(img.data).decode('ascii')}"
+                    )
+                }
+                for img in request.images
+            ]
+            kwargs = {"json": {**payload, "images": images}}
+            self._log_request_overview(request, url, payload=kwargs["json"])
+            self._log_debug_json("请求", payload, request.task_id)
+        elif use_edit:
             form = aiohttp.FormData()
             for key, value in payload.items():
                 form.add_field(key, str(value))
@@ -136,9 +152,14 @@ class OpenAIAdapter(BaseImageAdapter):
                     content_type=img.mime_type,
                     filename=self._image_filename(img.mime_type, index),
                 )
-            kwargs: dict = {"data": form}
+            kwargs = {"data": form}
+            self._log_request_overview(
+                request,
+                url,
+                form_fields=[*payload, "image[]"],
+            )
+            self._log_debug_json("请求表单参数", payload, request.task_id)
         else:
-            url = f"{base}/v1/images/generations"
             headers["Content-Type"] = "application/json"
             enable_streaming = self.config.extra.get("enable_streaming", True)
             if isinstance(enable_streaming, str):
@@ -154,13 +175,6 @@ class OpenAIAdapter(BaseImageAdapter):
             kwargs = {"json": payload}
             self._log_request_overview(request, url, payload=payload)
             self._log_debug_json("请求", payload, request.task_id)
-        if use_edit:
-            self._log_request_overview(
-                request,
-                url,
-                form_fields=[*payload, "image[]"],
-            )
-            self._log_debug_json("请求表单参数", payload, request.task_id)
 
         received_success = False
         try:
