@@ -1,7 +1,7 @@
 name: astrbot_plugin_image_generation
 display_name: 通用生图
 desc: 现代化的图像生成插件，支持多供应商、文生图、图生图、LLM 工具调用、预设/人设、任务队列、限流、历史记录和安全审核。
-version: v2.2.1
+version: v2.2.2
 author: Railgun19457
 repo: https://github.com/Railgun19457/astrbot_plugin_image_generation
 category: media

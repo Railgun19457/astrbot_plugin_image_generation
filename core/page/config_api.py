@@ -248,7 +248,7 @@ class PageConfigMixin:
             "config": self._raw_plugin_config(),
             "schema": self._plugin_config_schema(),
             "current_model": current_model,
-            "available_models": self._available_models(),
+            "available_models": self.plugin.config_manager.available_models,
             "model_capabilities": self._model_capabilities(),
             "session_models": self.plugin.session_model_store.all(),
             "known_sessions": await self._collect_known_sessions(),
@@ -312,7 +312,7 @@ class PageConfigMixin:
             return error_response("请求体必须是 JSON 对象", status_code=400)
 
         action = str(payload.get("action") or "set").strip().lower()
-        available_models = set(self._available_models())
+        available_models = set(self.plugin.config_manager.available_models)
         config_mutated = False
 
         if action == "set":
