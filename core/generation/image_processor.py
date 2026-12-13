@@ -13,6 +13,7 @@ import shutil
 import time
 from collections.abc import Iterable
 from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
@@ -64,6 +65,13 @@ GENERATED_IMAGE_EXTENSIONS = {
 }
 
 
+def ensure_image_dir(directory: str | os.PathLike[str]) -> Path:
+    """Prepare an image directory at write time, even after AstrBot cache cleanup."""
+    path = Path(directory)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 class ImageProcessor:
     """Download, extract, validate, and store image files."""
 
@@ -90,7 +98,7 @@ class ImageProcessor:
         self._persist_dir = ""
         self._persist_limit = 0
         self._generated_dir = self._temp_dir
-        os.makedirs(self._temp_dir, exist_ok=True)
+        ensure_image_dir(self._temp_dir)
 
     def configure_generated_output(
         self,
@@ -111,7 +119,7 @@ class ImageProcessor:
         self._persist_limit = max(0, int(limit or 0))
         if self._persist_enabled:
             self._persist_dir = os.path.realpath(str(persist_dir))
-            os.makedirs(self._persist_dir, exist_ok=True)
+            ensure_image_dir(self._persist_dir)
             self._allowed_local_base_dirs = self._normalize_allowed_base_dirs(
                 (*self._allowed_local_base_dirs, self._persist_dir)
             )
@@ -341,9 +349,8 @@ class ImageProcessor:
                     return None
                 # Use the plugin temporary directory for downloaded references.
                 file_name = f"ref_{hashlib.md5(url.encode()).hexdigest()[:10]}"
-                path = os.path.join(self._temp_dir, file_name)
-                os.makedirs(self._temp_dir, exist_ok=True)
-                path = await download_image_by_url(url, path=path)
+                target = ensure_image_dir(self._temp_dir) / file_name
+                path = await download_image_by_url(url, path=str(target))
                 if path:
                     with open(path, "rb") as f:
                         data = f.read()
@@ -426,9 +433,8 @@ class ImageProcessor:
         url = f"https://q4.qlogo.cn/headimg_dl?dst_uin={user_id}&spec=640"
         try:
             file_name = f"avatar_{user_id}.jpg"
-            path = os.path.join(self._temp_dir, file_name)
-            os.makedirs(self._temp_dir, exist_ok=True)
-            path = await download_image_by_url(url, path=path)
+            target = ensure_image_dir(self._temp_dir) / file_name
+            path = await download_image_by_url(url, path=str(target))
             if path:
                 with open(path, "rb") as f:
                     data = f.read()
@@ -624,10 +630,8 @@ class ImageProcessor:
             file_name = f"gen_{task_id}_{int(time.time())}_{hashlib.md5(img_bytes).hexdigest()[:6]}{extension}"
             target_dir = self._generated_dir
             try:
-                os.makedirs(target_dir, exist_ok=True)
-                file_path = os.path.join(target_dir, file_name)
-                with open(file_path, "wb") as f:
-                    f.write(img_bytes)
+                file_path = ensure_image_dir(target_dir) / file_name
+                file_path.write_bytes(img_bytes)
             except OSError as exc:
                 if target_dir == self._temp_dir:
                     raise
@@ -635,13 +639,11 @@ class ImageProcessor:
                     f"{LOG} 持久化目录不可写，回退到临时目录: {safe_log_error_body(exc)}"
                 )
                 target_dir = self._temp_dir
-                os.makedirs(target_dir, exist_ok=True)
-                file_path = os.path.join(target_dir, file_name)
-                with open(file_path, "wb") as f:
-                    f.write(img_bytes)
+                file_path = ensure_image_dir(target_dir) / file_name
+                file_path.write_bytes(img_bytes)
             if target_dir == self._persist_dir:
                 self._prune_persisted_images()
-            return file_path
+            return str(file_path)
         except Exception as exc:
             logger.error(
                 f"{LOG} 保存图片失败: {safe_log_error_body(exc)}", exc_info=True
@@ -676,11 +678,11 @@ class ImageProcessor:
             ):
                 delivery_paths.append(path)
                 continue
-            target = os.path.join(self._temp_dir, os.path.basename(local_path))
             try:
-                if os.path.exists(target) and not os.path.samefile(target, local_path):
-                    os.remove(target)
-                if not os.path.exists(target):
+                target = ensure_image_dir(self._temp_dir) / os.path.basename(local_path)
+                if target.exists() and not target.samefile(local_path):
+                    target.unlink()
+                if not target.exists():
                     try:
                         # A hardlink avoids a second copy on the same volume.
                         os.link(local_path, target)
@@ -692,5 +694,5 @@ class ImageProcessor:
                 )
                 delivery_paths.append(path)
                 continue
-            delivery_paths.append(target)
+            delivery_paths.append(str(target))
         return delivery_paths

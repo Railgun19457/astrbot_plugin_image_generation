@@ -34,6 +34,7 @@ from .core.generation.executor import GenerationExecutor
 from .core.generation.image_processor import (
     GENERATED_IMAGE_EXTENSIONS,
     ImageProcessor,
+    ensure_image_dir,
 )
 from .core.generation.options import (
     is_explicit_size,
@@ -86,11 +87,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         self.data_dir = StarTools.get_data_dir()
         self.astrbot_temp_dir = Path(get_astrbot_temp_path())
         self.image_temp_dir = self.astrbot_temp_dir / "astrbot_plugin_image_generation"
-        self.image_temp_dir.mkdir(parents=True, exist_ok=True)
         self.persisted_image_dir = self.data_dir / "generated_images"
         self.pending_task_refs_dir = self.data_dir / "pending_task_refs"
-        self.page_upload_dir = self.image_temp_dir / "page_uploads"
-        self.page_upload_dir.mkdir(parents=True, exist_ok=True)
+        self.page_upload_dir = ensure_image_dir(self.image_temp_dir / "page_uploads")
 
         # Initialize configuration management and per-session model bindings.
         self.codex_oauth_store = CodexOAuthStore(self.data_dir)
@@ -593,8 +592,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         """Persist task reference images so a reload can resume image-to-image tasks."""
         if not images_data or not self.config_manager.resume_tasks_on_reload:
             return []
-        target_dir = self.pending_task_refs_dir / task_id
-        target_dir.mkdir(parents=True, exist_ok=True)
+        target_dir = ensure_image_dir(self.pending_task_refs_dir / task_id)
         staged_paths: list[str] = []
         for idx, raw_image in enumerate(images_data):
             image = ensure_image_data(raw_image)
