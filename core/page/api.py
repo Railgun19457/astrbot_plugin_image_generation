@@ -19,7 +19,7 @@ from astrbot.api.web import (
 
 from ..adapters.generator import create_adapter
 from ..api.submission import submit_image_generation
-from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
+from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS, ensure_image_dir
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability
 from ..tasks.models import GenerationTaskRecord
@@ -579,14 +579,13 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         token = (
             f"upload_{int(asyncio.get_running_loop().time() * 1000)}_{digest}{suffix}"
         )
-        target = (self.plugin.page_upload_dir / token).resolve()
+        upload_dir = ensure_image_dir(self.plugin.page_upload_dir).resolve()
+        target = (upload_dir / token).resolve()
         try:
-            target.relative_to(self.plugin.page_upload_dir.resolve())
+            target.relative_to(upload_dir)
         except ValueError:
             return error_response("上传路径无效", status_code=400)
-        self.plugin.page_upload_dir.mkdir(parents=True, exist_ok=True)
-        with target.open("wb") as output:
-            output.write(data)
+        target.write_bytes(data)
         return json_response(
             {
                 "token": token,
