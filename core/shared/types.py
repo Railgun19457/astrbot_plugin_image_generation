@@ -82,6 +82,7 @@ class GenerationRequest:
         compare=False,
     )
     gif_requested: bool = False
+    dispatch: object | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -91,3 +92,4 @@ class GenerationResult:
     images: list[bytes] | None = None
     error: str | None = None
     auxiliary_images: list[bytes] = field(default_factory=list)
+    stop_failover: bool = False

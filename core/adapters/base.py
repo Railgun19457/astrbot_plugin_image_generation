@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import re
+from contextlib import nullcontext
 from typing import Any
 
 import aiohttp
@@ -402,7 +403,12 @@ class BaseImageAdapter(abc.ABC):
                     )
                 )
 
-            attempt_result = await self._generate_once(request)
+            async with (
+                request.dispatch.slot(submit=True)
+                if request.dispatch
+                else nullcontext()
+            ):
+                attempt_result = await self._generate_once(request)
             if isinstance(attempt_result, GenerationResult):
                 if attempt_result.images is not None:
                     return attempt_result
@@ -417,6 +423,8 @@ class BaseImageAdapter(abc.ABC):
                 f"{prefix} 生图请求尝试失败 ({attempt + 1}/{self.max_retry_attempts}): "
                 f"{safe_log_text(last_error, 200)}"
             )
+            if self._extract_status_code(last_error) == 429:
+                return GenerationResult(error=last_error, stop_failover=True)
             if not self._is_retryable_error(last_error):
                 logger.warning(
                     f"{prefix} 生图请求错误不可重试，停止重试: "
@@ -430,13 +438,16 @@ class BaseImageAdapter(abc.ABC):
                 )
                 return GenerationResult(images=None, error=last_error)
             if attempt < self.max_retry_attempts - 1:
+                if self.config.extra.get("retry_policy") == "custom":
+                    await asyncio.sleep(
+                        self.config.extra.get("retry_backoff_ms", 1000) / 1000
+                    )
+                    continue
                 self._rotate_api_key()
                 # Apply exponential backoff after rotating through all keys.
                 key_count = max(1, len(self.api_keys))
                 if (attempt + 1) % key_count == 0:
-                    await asyncio.sleep(
-                        min(2 ** ((attempt + 1) // key_count), 10)
-                    )
+                    await asyncio.sleep(min(2 ** ((attempt + 1) // key_count), 10))
 
         logger.warning(
             f"{prefix} 生图请求全部重试失败: "

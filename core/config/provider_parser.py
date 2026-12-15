@@ -91,6 +91,21 @@ class ConfigProviderParserMixin:
         )
         proxy = str(provider_item.get("proxy") or "").strip() or None
 
+        from ..adapters.scheduling import validate_schedule
+
+        validate_schedule(provider_item)
+        policy = provider_item.get("retry_policy", "legacy")
+        attempts = self._get_provider_int_override(
+            provider_item if policy == "legacy" else {},
+            gen_cfg,
+            "max_retry_attempts",
+            DEFAULT_MAX_RETRY_ATTEMPTS,
+            min_value=0,
+        )
+        if policy == "disabled":
+            attempts = 1
+        elif policy == "custom":
+            attempts = 1 + provider_item.get("retry_count", 0)
         return AdapterConfig(
             type=adapter_type,
             name=str(provider_item.get("name", "")).strip(),
@@ -115,13 +130,7 @@ class ConfigProviderParserMixin:
                 DEFAULT_TIMEOUT,
                 min_value=1,
             ),
-            max_retry_attempts=self._get_provider_int_override(
-                provider_item,
-                gen_cfg,
-                "max_retry_attempts",
-                DEFAULT_MAX_RETRY_ATTEMPTS,
-                min_value=0,
-            ),
+            max_retry_attempts=attempts,
             debug_request_logging=self._get_bool(
                 gen_cfg, "debug_request_logging", False
             ),
