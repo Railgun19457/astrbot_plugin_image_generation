@@ -296,6 +296,12 @@ def test_tools(plugin):
     plugin.config_manager.reload()
     listing = asyncio.run(ImageModelListTool(plugin=plugin).call({}))
     assert "fixture-value" not in listing and "untrusted text" not in listing
+    assert plugin.page_api._model_capabilities()["provider_a/second"][
+        "supports_image_to_image"
+    ]
+    assert not plugin.page_api._model_capabilities()["provider_a/first"][
+        "supports_image_to_image"
+    ]
     assert "动漫" in listing and "插画" in listing
     assert (
         plugin._combined_provider_capabilities() & main.ImageCapability.IMAGE_TO_IMAGE

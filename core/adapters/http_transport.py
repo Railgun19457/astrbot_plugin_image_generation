@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import ipaddress
 import re
@@ -77,6 +78,8 @@ def verify_image(data, mime=None):
             ):
                 raise ProtocolError("图片尺寸或 MIME 不匹配")
             image.verify()
+        with Image.open(io.BytesIO(data)) as decoder:
+            decoder.load()
     except (Image.DecompressionBombError, OSError, SyntaxError, KeyError) as exc:
         raise ProtocolError("无效图片") from exc
     return data
@@ -128,6 +131,8 @@ async def download(raw, base, headers, timeout):
         ) as response:
             if response.status != 200 or not response.content_type.startswith("image/"):
                 raise ProtocolError("下载图片失败或出现重定向")
-            return verify_image(
-                await bounded_read(response, MAX_IMAGE), response.content_type
+            return await asyncio.to_thread(
+                verify_image,
+                await bounded_read(response, MAX_IMAGE),
+                response.content_type,
             )

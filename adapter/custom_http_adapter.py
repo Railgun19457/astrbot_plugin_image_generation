@@ -64,6 +64,11 @@ class CustomHTTPAdapter(BaseImageAdapter):
         worker.image_bytes = 0
         try:
             worker.context = self._build_placeholder_context(request)
+            if self.config.extra.get(
+                "request_mode", "sync"
+            ) == "sync" and self.config.extra.get("task_timeout"):
+                async with asyncio.timeout(self.config.extra["task_timeout"]):
+                    return GenerationResult(images=await worker._run())
             return GenerationResult(images=await worker._run())
         except ProtocolError as exc:
             return GenerationResult(error=str(exc), stop_failover=True)
@@ -220,7 +225,9 @@ class CustomHTTPAdapter(BaseImageAdapter):
                                 if response.content_type.startswith(
                                     "image/"
                                 ) and name in ("submit", "result"):
-                                    return verify_image(body, response.content_type)
+                                    return await asyncio.to_thread(
+                                        verify_image, body, response.content_type
+                                    )
                                 data = json.loads(body) if body else {}
                                 if stage.get("success_path"):
                                     actual = self._first(data, stage["success_path"])
@@ -616,6 +623,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         if not raw:
             return []
         mime = None
+        downloaded = False
         if raw.startswith("data:image/"):
             mime = raw[5:].split(";", 1)[0]
             decoded = self._decode_base64(raw)
@@ -629,6 +637,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                 raise ProtocolError("返回图片过多")
             headers = self._object(self.config.extra.get("download_headers_json"), {})
             async with self.dispatch.slot():
+                downloaded = True
                 decoded = await download(
                     raw,
                     self.result_base,
@@ -646,7 +655,11 @@ class CustomHTTPAdapter(BaseImageAdapter):
         self.image_bytes += len(decoded)
         if self.image_bytes > MAX_RESPONSE:
             raise ProtocolError("图片总量过大")
-        return [verify_image(decoded, mime)]
+        return [
+            decoded
+            if downloaded
+            else await asyncio.to_thread(verify_image, decoded, mime)
+        ]
 
     async def _decode_image_dict(
         self, value: dict[str, Any], result_type: str, task_id: str | None

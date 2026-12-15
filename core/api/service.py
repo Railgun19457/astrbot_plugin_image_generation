@@ -102,9 +102,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
     ) -> ImageGenerationOperationResult:
         """Cancel one active image generation task."""
         normalized_task_id = task_id.strip()
-        scope = (
-            str(unified_msg_origin).strip() if unified_msg_origin is not None else None
-        )
+        scope = str(unified_msg_origin or "").strip() or None
         ok, message = self._plugin.task_manager.cancel_generation_task(
             normalized_task_id,
             unified_msg_origin=scope,
