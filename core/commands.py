@@ -72,6 +72,8 @@ class CommandHandlerMixin:
         prompt: str,
         aspect_ratio: str,
         resolution: str,
+        *,
+        target: tuple[str, str] | None = None,
     ) -> tuple[str, str, str, list[str], list[str], list[tuple[str, str]]]:
         """Apply command prompt templates by leading tokens or optional body match.
 
@@ -85,8 +87,40 @@ class CommandHandlerMixin:
             matched persona names, and template reference images.
         """
         raw_prompt = prompt.strip()
-        if not raw_prompt:
+        if not raw_prompt and not target:
             return "", aspect_ratio, resolution, [], [], []
+
+        if target:
+            kind, name = target
+            entries = (
+                self.config_manager.presets
+                if kind == "preset"
+                else self.config_manager.personas
+            )
+            prompts, aspect_ratio, resolution, names, images, error = (
+                resolve_named_templates(
+                    [name],
+                    entries,
+                    kind=kind,
+                    aspect_ratio=aspect_ratio,
+                    resolution=resolution,
+                )
+            )
+            if error:
+                return "", aspect_ratio, resolution, [], [], []
+            content = build_generation_prompt(
+                preset_prompts=prompts if kind == "preset" else [],
+                persona_prompts=prompts if kind == "persona" else [],
+                extra_prompt=raw_prompt,
+            )
+            return (
+                content,
+                aspect_ratio,
+                resolution,
+                names if kind == "preset" else [],
+                names if kind == "persona" else [],
+                images,
+            )
 
         if self.config_manager.match_templates_in_prompt_body:
             (
@@ -208,7 +242,20 @@ class CommandHandlerMixin:
 
     def format_task_detail(self, record: GenerationTaskRecord) -> str:
         """Format one task record for command output."""
-        return render_task_detail(record)
+        details = [render_task_detail(record)]
+        if record.native_size:
+            details.append("请求尺寸：" + record.native_size)
+        for index, status in record.remote_status().items():
+            parts = [f"远端 #{index}: {status.get('stage', 'unknown')}"]
+            for k, label in (
+                ("progress", "进度"),
+                ("position", "队列位置"),
+                ("eta", "预计剩余秒"),
+            ):
+                if k in status:
+                    parts.append(f"{label}: {status[k]}")
+            details.append(" · ".join(parts))
+        return "\n".join(details)
 
     def format_task_list(self, records: list[GenerationTaskRecord]) -> str:
         """Format a compact task list for command output."""

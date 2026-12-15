@@ -75,7 +75,7 @@ def _format_persona_detail(name: str, persona: Any) -> str:
     """Format one persona's full content for query results."""
     lines = [f"👤 人设详情: {name}"]
     lines.append(f"提示词: {persona.prompt}")
-    lines.append(f"参考图: {persona.image or '无'}")
+    lines.append(f"参考图: {len(persona.references)} 张")
     return "\n".join(lines)
 
 

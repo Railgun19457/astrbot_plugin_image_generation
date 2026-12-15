@@ -18,7 +18,7 @@ from ..shared.logging import (
     safe_log_url,
     safe_user_error_detail,
 )
-from ..shared.types import GenerationRequest
+from ..shared.types import GenerationRequest, GenerationResult
 from .base import BaseImageAdapter
 
 DEFAULT_ASYNC_POLL_INTERVAL = 5
@@ -75,6 +75,12 @@ class AsyncPollResult:
 
 class AsyncPollingImageAdapter(BaseImageAdapter):
     """Base adapter for providers that submit, poll, and download images."""
+
+    async def generate(self, request: GenerationRequest) -> GenerationResult:
+        result = await super().generate(request)
+        if result.error and result.error.startswith(ASYNC_TERMINAL_ERROR_PREFIXES):
+            result.stop_failover = True
+        return result
 
     async def _generate_once(
         self, request: GenerationRequest

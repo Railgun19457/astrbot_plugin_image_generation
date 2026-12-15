@@ -58,6 +58,9 @@ class ImageGenerationTaskItem(TypedDict):
 class ImageGenerationTaskSnapshot(TypedDict):
     """Snapshot of one task with timestamps encoded as ISO 8601 strings."""
 
+    remote_jobs: NotRequired[dict[str, dict[str, object]]]
+    native_size: NotRequired[str]
+    model: NotRequired[str]
     task_id: str
     status: str
     active: bool
@@ -86,6 +89,7 @@ class ImageGenerationTaskSnapshot(TypedDict):
 class ImageGenerationModelList(TypedDict):
     """Configured model keys and the effective session and global default keys."""
 
+    model_details: NotRequired[dict[str, dict[str, object]]]
     available_models: list[str]
     current_model: str
     global_default_model: str
@@ -141,7 +145,7 @@ class ImageGenerationService(Protocol):
         ...
 
     async def get_generation_task(
-        self, task_id: str
+        self, task_id: str, *, unified_msg_origin: str | None = None
     ) -> ImageGenerationTaskSnapshot | None:
         """Read a task snapshot by ID. Return None when it is absent or expired."""
         ...
@@ -159,6 +163,7 @@ class ImageGenerationService(Protocol):
         self,
         task_id: str,
         *,
+        unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
         poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:

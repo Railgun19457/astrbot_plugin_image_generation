@@ -134,6 +134,9 @@ class GenerationTaskStore:
             "aspect_ratio": record.aspect_ratio,
             "resolution": record.resolution,
             "model": record.model,
+            "native_size": record.native_size,
+            "model_locked": record.model_locked,
+            "remote_jobs": record.remote_jobs,
             "preset": record.preset,
             "preset_label": record.preset_label,
             "status": record.status.value,
@@ -225,6 +228,9 @@ class GenerationTaskStore:
             requested_count=requested_count,
             aspect_ratio=str(raw_record.get("aspect_ratio") or ""),
             resolution=str(raw_record.get("resolution") or ""),
+            remote_jobs=raw_record.get("remote_jobs") or {},
+            native_size=str(raw_record.get("native_size") or ""),
+            model_locked=bool(raw_record.get("model_locked")),
             model=str(raw_record.get("model") or ""),
             preset=(
                 str(raw_record.get("preset")) if raw_record.get("preset") else None

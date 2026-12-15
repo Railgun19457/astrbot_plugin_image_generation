@@ -98,17 +98,9 @@ class ImageGenerator:
         images: list[ImageData],
     ) -> GenerationRequest:
         """Build a request with already converted reference images."""
-        return GenerationRequest(
-            prompt=request.prompt,
-            images=images,
-            aspect_ratio=request.aspect_ratio,
-            resolution=request.resolution,
-            task_id=request.task_id,
-            batch_index=request.batch_index,
-            batch_count=request.batch_count,
-            retry_status_callback=request.retry_status_callback,
-            gif_requested=request.gif_requested,
-        )
+        from dataclasses import replace
+
+        return replace(request, images=images)
 
     async def generate_preconverted(
         self,

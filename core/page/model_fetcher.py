@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
 
+from ..adapters.http_transport import bounded_read, endpoint_url
 from ..oauth.codex_oauth import PROVIDER_ID_FIELD, validate_provider_id
 from ..shared.constants import (
     GEMINI_DEFAULT_BASE_URL,
@@ -16,7 +18,6 @@ from ..shared.constants import (
     SILICONFLOW_DEFAULT_BASE_URL,
     VOLCENGINE_ARK_DEFAULT_BASE_URL,
 )
-from ..shared.logging import safe_log_error_body
 
 DEFAULT_FETCH_TIMEOUT = 25
 
@@ -228,6 +229,106 @@ def _build_candidate_requests(
     return [(f"{base}/v1/models", bearer_headers, "openai")]
 
 
+def map_discovery(data, spec):
+    def read(row, path):
+        for part in path.split("."):
+            if not isinstance(row, dict):
+                return None
+            row = row.get(part)
+        return row
+
+    rows = read(data, spec.get("list_path", "data"))
+    if not isinstance(rows, list):
+        raise ValueError("模型列表路径无效")
+    models = {}
+    for row in rows[:2000]:
+        key = read(row, spec.get("id_path", "id"))
+        if (
+            not isinstance(key, str)
+            or not re.fullmatch(r"[\w./:-]{1,180}", key)
+            or key in {"__proto__", "constructor", "prototype"}
+        ):
+            continue
+        item = _normalize_model_entry(
+            key,
+            display_name=read(row, spec.get("name_path", "name")),
+            description=read(row, spec.get("description_path", "description")),
+        )
+        if not item:
+            continue
+        item["id"] = key
+        caps = {}
+        for field, path in spec.get("fields", {}).items():
+            value = read(row, path)
+            if (
+                field in ("enabled", "text_to_image", "gif", "edit")
+                and type(value) is bool
+            ):
+                caps[field] = value
+            elif (
+                field in ("min_refs", "max_refs")
+                and type(value) is int
+                and 0 <= value <= 1000
+            ):
+                caps[field] = value
+            elif field == "references" and value in ("none", "optional", "required"):
+                caps[field] = value
+            elif (
+                field in ("aspect_ratios", "resolutions")
+                and isinstance(value, list)
+                and all(
+                    isinstance(s, str) and re.fullmatch(r"[0-9:K.x×]{1,20}", s)
+                    for s in value
+                )
+            ):
+                caps[field] = value[:100]
+        item["capabilities"] = caps
+        models[key] = item
+    if not models:
+        raise ValueError("没有有效的模型，保留上次缓存")
+    return list(models.values())
+
+
+async def custom_models(raw, base, key, proxy, timeout):
+    try:
+        spec = json.loads(raw) if isinstance(raw, str) else raw
+        url = endpoint_url(base, spec["endpoint"], {})
+        if url.origin() != endpoint_url(base, "", {}).origin():
+            raise ValueError
+        method = spec.get("method", "GET").upper()
+        if method not in {"GET", "POST"}:
+            raise ValueError
+        headers = {
+            k: v.replace("{api_key}", key)
+            for k, v in spec.get(
+                "headers", {"Authorization": "Bearer {api_key}"} if key else {}
+            ).items()
+        }
+        async with aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=timeout)
+        ) as session:
+            async with session.request(
+                method,
+                url,
+                headers=headers,
+                params=spec.get("query"),
+                json=spec.get("body"),
+                proxy=proxy,
+                allow_redirects=False,
+            ) as resp:
+                if resp.status != 200:
+                    raise ValueError
+                data = json.loads(await bounded_read(resp, 2 * 1024 * 1024))
+        models = map_discovery(data, spec)
+        if key and key in json.dumps(models, ensure_ascii=False):
+            raise ValueError
+        return {"models": models, "total": len(models), "source_url": str(url.origin())}
+    except Exception:
+        raise ValueError(
+            "模型发现失败，请检查地址、字段映射和鉴权；保留已有缓存"
+        ) from None
+
+
 async def fetch_provider_models(
     provider: dict[str, Any],
     *,
@@ -274,6 +375,10 @@ async def fetch_provider_models(
         5, min(raw_timeout if raw_timeout > 0 else DEFAULT_FETCH_TIMEOUT, 30)
     )
 
+    if provider.get("discovery_json"):
+        return await custom_models(
+            provider["discovery_json"], base_url, api_key, proxy, timeout_sec
+        )
     attempts = _build_candidate_requests(template_key, base_url, api_key)
     if not attempts:
         raise ValueError("当前供应商类型暂不支持自动拉取模型列表，请手动填写")
@@ -289,17 +394,19 @@ async def fetch_provider_models(
             source_url = attempts[0][0]
             for url, headers, _ in attempts:
                 try:
-                    async with session.get(url, headers=headers, proxy=proxy) as resp:
+                    async with session.get(
+                        url, headers=headers, proxy=proxy, allow_redirects=False
+                    ) as resp:
                         if resp.status != 200:
                             last_error = f"HTTP {resp.status}"
                             continue
-                        payload = await resp.json(content_type=None)
+                        payload = json.loads(await bounded_read(resp, 4 * 1024 * 1024))
                         for entry in _parse_comfyui_object_info(payload):
                             if entry["id"] not in seen:
                                 seen.add(entry["id"])
                                 merged.append(entry)
                 except Exception as exc:  # noqa: BLE001
-                    last_error = safe_log_error_body(exc, 160)
+                    last_error = type(exc).__name__
             if merged:
                 merged.sort(key=lambda item: item["id"].lower())
                 return {
@@ -311,19 +418,15 @@ async def fetch_provider_models(
 
         for url, headers, parser_kind in attempts:
             try:
-                async with session.get(url, headers=headers, proxy=proxy) as resp:
+                async with session.get(
+                    url, headers=headers, proxy=proxy, allow_redirects=False
+                ) as resp:
                     if resp.status != 200:
-                        body = await resp.text()
-                        detail = safe_log_error_body(body, 180)
-                        last_error = (
-                            f"HTTP {resp.status}: {detail}"
-                            if detail
-                            else f"HTTP {resp.status}"
-                        )
+                        last_error = f"HTTP {resp.status}"
                         continue
-                    payload = await resp.json(content_type=None)
+                    payload = json.loads(await bounded_read(resp, 4 * 1024 * 1024))
             except Exception as exc:  # noqa: BLE001
-                last_error = safe_log_error_body(exc, 180)
+                last_error = type(exc).__name__
                 continue
 
             models = (
@@ -341,7 +444,7 @@ async def fetch_provider_models(
                 return {
                     "models": models,
                     "total": len(models),
-                    "source_url": url,
+                    "source_url": url.split("?")[0],
                 }
             last_error = "远程接口返回成功，但未解析到任何模型"
 

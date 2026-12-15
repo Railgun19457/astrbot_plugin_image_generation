@@ -349,6 +349,8 @@ class OpenAIAdapter(BaseImageAdapter):
                         "GIF gif_size 必须为 auto 或宽x高，宽高均须为正整数且为 16 的倍数"
                     )
             payload["size"] = size
+        elif request.native_size:
+            payload["size"] = request.native_size
         elif size := self._map_size(request.aspect_ratio, request.resolution):
             payload["size"] = size
 

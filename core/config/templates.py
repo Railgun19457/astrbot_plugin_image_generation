@@ -158,7 +158,12 @@ def resolve_named_templates(
             ):
                 resolution = size
                 resolution_from_preset = True
-        if image := str(getattr(template, "image", "") or "").strip():
+        if kind == "persona":
+            template_images.extend(
+                (template_image_label(kind, matched_name), image)
+                for image in template.references
+            )
+        elif image := str(getattr(template, "image", "") or "").strip():
             template_images.append((template_image_label(kind, matched_name), image))
         matched_names.append(matched_name)
 
@@ -308,10 +313,10 @@ def extract_templates_from_prompt(
             persona_prompt = persona.prompt.strip()
             if persona_prompt:
                 persona_prompts.append(persona_prompt)
-            if persona.image:
-                template_images.append(
-                    (template_image_label("persona", original), persona.image)
-                )
+            template_images.extend(
+                (template_image_label("persona", original), image)
+                for image in persona.references
+            )
             matched_personas.append(original)
         index = end
 
@@ -446,12 +451,17 @@ class ConfigTemplateStoreMixin:
                     or item.get("image")
                     or item.get("reference_image")
                 )
-                if name and (prompt or image or aspect_ratio or resolution):
+                if name and (
+                    prompt or image or aspect_ratio or resolution or item.get("model")
+                ):
                     presets[name] = PresetTemplate(
                         name=name,
                         prompt=prompt,
                         aspect_ratio=normalize_preset_size(aspect_ratio),
                         resolution=normalize_preset_size(resolution),
+                        model=str(item.get("model") or "").strip(),
+                        shortcut_enabled=item.get("shortcut_enabled") is True,
+                        shortcut_commands=item.get("shortcut_commands", []),
                         image=image,
                     )
         return presets
@@ -539,6 +549,9 @@ class ConfigTemplateStoreMixin:
             {
                 TEMPLATE_KEY_FIELD: "preset",
                 "preset_name": preset.name,
+                "model": preset.model,
+                "shortcut_enabled": preset.shortcut_enabled,
+                "shortcut_commands": preset.shortcut_commands,
                 "preset_prompt": preset.prompt,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
@@ -549,6 +562,7 @@ class ConfigTemplateStoreMixin:
             }
             for preset in self._plugin_config.presets.values()
         ]
+        self._refresh_template_commands()
         self._persist_prompt_templates_config()
 
     def _load_personas(self, personas_config: Any) -> dict[str, PersonaTemplate]:
@@ -563,13 +577,28 @@ class ConfigTemplateStoreMixin:
 
             name = str(item.get("persona_name") or item.get("name") or "").strip()
             prompt = str(item.get("persona_prompt") or item.get("prompt") or "").strip()
-            image = self._parse_file_value(
+            raw = (
                 item.get("persona_image")
                 or item.get("image")
                 or item.get("reference_image")
             )
-            if name and (prompt or image):
-                personas[name] = PersonaTemplate(name=name, prompt=prompt, image=image)
+            values = raw if isinstance(raw, list) else [raw]
+            images = list(
+                dict.fromkeys(
+                    ref for value in values if (ref := self._parse_file_value(value))
+                )
+            )
+            image = images[0] if images else ""
+            if name and (prompt or image or item.get("model")):
+                personas[name] = PersonaTemplate(
+                    images=images,
+                    name=name,
+                    prompt=prompt,
+                    image=image,
+                    model=str(item.get("model") or "").strip(),
+                    shortcut_enabled=item.get("shortcut_enabled") is True,
+                    shortcut_commands=item.get("shortcut_commands", []),
+                )
         return personas
 
     def _parse_file_value(self, raw: Any) -> str:
@@ -597,7 +626,11 @@ class ConfigTemplateStoreMixin:
         image: str = "",
     ) -> None:
         """Save a structured preset template and return nothing."""
+        previous = self._plugin_config.presets.get(name)
         self._plugin_config.presets[name] = PresetTemplate(
+            model=previous.model if previous else "",
+            shortcut_enabled=previous.shortcut_enabled if previous else False,
+            shortcut_commands=previous.shortcut_commands if previous else [],
             name=name,
             prompt=str(prompt or "").strip(),
             aspect_ratio=normalize_preset_size(aspect_ratio),

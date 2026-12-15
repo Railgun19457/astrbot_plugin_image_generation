@@ -27,6 +27,13 @@ from .core.config.manager import (
     LLM_TOOL_TASK_MANAGEMENT,
     ConfigManager,
 )
+from .core.config.profiles import (
+    AUTO,
+    incompatible,
+    rank_models,
+    resolve_choice,
+    select_size,
+)
 from .core.config.session_models import SessionModelStore
 from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
@@ -55,6 +62,7 @@ from .core.llm.tools import (
     PresetQueryTool,
     adjust_tool_parameters,
 )
+from .core.model_command import image_command, split_choice, split_pixels
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
 from .core.shared.logging import (
@@ -98,6 +106,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             settings_file=self.data_dir / "settings.json",
             oauth_store=self.codex_oauth_store,
         )
+        self.generate_image_command.image_filter.manager = self.config_manager
         self.session_model_store = SessionModelStore(
             self.data_dir / "session_models.json"
         )
@@ -353,6 +362,16 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 ).get_capabilities()
             except ValueError:
                 continue
+        for p in self.config_manager.catalog.values():
+            if p["enabled"] and p["supports_ratio"]:
+                combined |= ImageCapability.ASPECT_RATIO
+            if p["enabled"] and p["supports_resolution"]:
+                combined |= ImageCapability.RESOLUTION
+        if any(
+            p["references"] != "none" and p["enabled"]
+            for p in self.config_manager.catalog.values()
+        ):
+            combined |= ImageCapability.IMAGE_TO_IMAGE
         if (
             combined == ImageCapability.NONE
             and self.generator
@@ -469,6 +488,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             GenerationTaskCreationError: If the model, adapter or API key is unavailable.
         """
         model = str(requested_model or "").strip()
+        model = resolve_choice(self.config_manager.catalog, model)
         if model and model not in self.config_manager.available_models:
             raise GenerationTaskCreationError(
                 "model_not_found", f"未知生图模型: {model}"
@@ -476,6 +496,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         generator, model_key = self.get_generator_for_session(
             unified_msg_origin, explicit_model=model
         )
+        if model and model != model_key:
+            raise GenerationTaskCreationError(
+                "model_not_found", "模型解析不一致，请检查供应商名称"
+            )
         if not generator or not generator.adapter:
             raise GenerationTaskCreationError(
                 "generator_not_initialized", "生图生成器未初始化"
@@ -665,6 +689,22 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     generator, resolved_model = self.prepare_generation_model(
                         record.unified_msg_origin or None, requested_model=model
                     )
+                if record.remote_status():
+                    from .adapter.custom_http_adapter import CustomHTTPAdapter
+
+                    job = record.remote_jobs.get("1", {})
+                    if (
+                        record.requested_count != 1
+                        or record.result_paths
+                        or record.delivered
+                        or not job.get("id")
+                        or not isinstance(generator.adapter, CustomHTTPAdapter)
+                        or job.get("signature") != generator.adapter.signature()
+                        or job.get("stage") not in {"submitted", "pending", "running"}
+                    ):
+                        raise GenerationTaskCreationError(
+                            "rejected", "远端提交或交付状态待人工核对，未重新生成"
+                        )
                 if model and resolved_model != model:
                     raise GenerationTaskCreationError(
                         "model_not_found", f"原生图模型不可用: {model}"
@@ -750,6 +790,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         auto_send: bool = True,
         gif_requested: bool = False,
         model: str | None = None,
+        pixels: str = "",
         requested_model: str | None = None,
     ) -> GenerationTaskRecord:
         """Create and track an image generation task in the unified task manager.
@@ -836,6 +877,49 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             resolved_generator, current_model = self.get_generator_for_session(
                 unified_msg_origin or None, explicit_model=model
             )
+        if model and current_model != model:
+            raise GenerationTaskCreationError(
+                "model_not_found", "模型配置已变化，请重试"
+            )
+        profile = self.config_manager.catalog.get(current_model)
+        native_size = ""
+        if profile:
+            if not profile["enabled"] or (
+                requested_model
+                and not profile["selectable"]
+                and not is_usage_limit_admin
+            ):
+                raise GenerationTaskCreationError(
+                    "rejected", "模型已停用或不允许主动选择"
+                )
+            cfg = resolved_generator.adapter_config
+            if (
+                requested_model
+                or pixels
+                or any(
+                    m.get("id") == cfg.model and m.get("capabilities")
+                    for m in cfg.extra.get("model_cache", [])
+                )
+                or cfg.extra.get("model_profiles", {}).get(cfg.model)
+            ):
+                if images_data and not (
+                    resolved_generator.adapter.get_capabilities()
+                    & ImageCapability.IMAGE_TO_IMAGE
+                ):
+                    raise GenerationTaskCreationError(
+                        "rejected", "适配器不支持本次参考图请求"
+                    )
+                reason = incompatible(
+                    profile,
+                    len(images_data or []),
+                    gif_requested,
+                    aspect_ratio,
+                    resolution,
+                    pixels=pixels,
+                )
+                if reason:
+                    raise GenerationTaskCreationError("rejected", reason)
+                native_size = select_size(profile, aspect_ratio, resolution, pixels)
         quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
             task_id,
             unified_msg_origin,
@@ -876,6 +960,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 aspect_ratio=aspect_ratio,
                 resolution=resolution,
                 model=current_model,
+                native_size=native_size,
+                model_locked=bool(requested_model or pixels),
                 preset=preset,
                 preset_label=preset_label,
                 usage_scope=unified_msg_origin,
@@ -999,7 +1085,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         )
         yield event.plain_result(message)
 
-    @filter.command("生图")
+    @image_command
     async def generate_image_command(self, event: AstrMessageEvent):
         """Handle the image generation command."""
         # Command replies must not fall through to the default LLM request.
@@ -1013,26 +1099,43 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             f"{LOG} 收到生图指令: 用户={masked_uid}，输入长度={len(user_input)}"
         )
 
-        cmd_parts = user_input.split(maxsplit=1)
-        if not cmd_parts:
+        try:
+            choice, raw_prompt = split_choice(
+                user_input, event.get_extra("image_generation_shortcut") or ""
+            )
+            auto = choice.casefold() in AUTO
+            if auto and not self.config_manager.auto_route:
+                raise ValueError("自动选择模型未启用")
+            if choice and not auto:
+                session_generator, session_model_key = self.prepare_generation_model(
+                    user_id, requested_model=choice
+                )
+            else:
+                session_generator, session_model_key = self.get_generator_for_session(
+                    user_id
+                )
+        except (ValueError, GenerationTaskCreationError) as exc:
+            yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
             return
-
-        raw_prompt = cmd_parts[1].strip() if len(cmd_parts) > 1 else ""
-        session_generator, session_model_key = self.get_generator_for_session(user_id)
+        edit = raw_prompt.split(maxsplit=1)[:1] == ["--edit"]
+        if edit:
+            raw_prompt = raw_prompt[len("--edit") :].strip()
         # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
-        if not raw_prompt and not has_quoted_text_source(event):
+        target = event.get_extra("image_generation_template")
+        if not target and not raw_prompt and not has_quoted_text_source(event):
             yield event.plain_result(
                 self.format_image_command_help(current_model=session_model_key)
             )
             return
 
-        if not session_generator or not session_generator.adapter:
+        if not auto and (not session_generator or not session_generator.adapter):
             logger.debug(f"{LOG} 生图指令失败: 生成器未初始化，用户={masked_uid}")
             yield event.plain_result("❌ 生图生成器未初始化")
             return
 
         prompt, gif_requested = split_gif_prompt_option(raw_prompt)
         image_count, prompt = self._parse_command_image_count(prompt)
+        prompt, pixels = split_pixels(prompt)
         options = parse_generation_options(prompt)
         if options.error:
             yield event.plain_result(f"❌ {options.error}")
@@ -1048,7 +1151,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             matched_presets,
             matched_personas,
             template_images,
-        ) = self._parse_command_prompt_templates(prompt, aspect_ratio, resolution)
+        ) = self._parse_command_prompt_templates(
+            prompt, aspect_ratio, resolution, target=target
+        )
         if is_explicit_size(options.aspect_ratio):
             aspect_ratio = str(options.aspect_ratio)
         if is_explicit_size(options.resolution):
@@ -1058,7 +1163,19 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             matched_personas,
         )
 
-        if not self.has_required_api_key(user_id):
+        if not choice:
+            choice = self.config_manager.template_model(
+                matched_presets, matched_personas
+            )
+            if choice:
+                try:
+                    session_generator, session_model_key = (
+                        self.prepare_generation_model(user_id, requested_model=choice)
+                    )
+                except GenerationTaskCreationError as exc:
+                    yield event.plain_result(f"❌ 模板绑定模型不可用：{exc.message}")
+                    return
+        if not auto and not self._generator_has_required_api_key(session_generator):
             logger.debug(f"{LOG} 生图指令失败: 未配置 API Key，用户={masked_uid}")
             yield event.plain_result("❌ 未配置 API Key，无法生成图片")
             return
@@ -1111,7 +1228,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         try:
             images_data: list[ImageData] | None = None
             if (
-                session_generator.adapter.get_capabilities()
+                auto
+                or session_generator.adapter.get_capabilities()
                 & ImageCapability.IMAGE_TO_IMAGE
             ):
                 try:
@@ -1129,7 +1247,42 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     images_data = []
 
             reference_image_count = len(images_data or [])
+            if auto:
+                for candidate in rank_models(
+                    self.config_manager.catalog,
+                    prompt,
+                    session_model_key,
+                    reference_image_count,
+                    gif_requested or options.gif_requested,
+                    aspect_ratio,
+                    resolution,
+                    prefer_session=self.config_manager.prefer_session,
+                    edit=edit,
+                    pixels=pixels,
+                ):
+                    try:
+                        session_generator, session_model_key = (
+                            self.prepare_generation_model(
+                                user_id, requested_model=candidate
+                            )
+                        )
+                        break
+                    except GenerationTaskCreationError:
+                        continue
+                else:
+                    raise GenerationTaskCreationError(
+                        "model_not_found", "没有满足能力要求的可用自动路由模型"
+                    )
 
+            if edit and (
+                not reference_image_count
+                or not self.config_manager.catalog.get(session_model_key, {}).get(
+                    "edit"
+                )
+            ):
+                raise GenerationTaskCreationError(
+                    "rejected", "编辑需要参考图和支持编辑的模型"
+                )
             self.create_generation_task(
                 task_id=task_id,
                 source="指令",
@@ -1147,6 +1300,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 source_event=event,
                 gif_requested=gif_requested or options.gif_requested,
                 model=session_model_key,
+                requested_model=session_model_key if choice else None,
+                pixels=pixels,
             )
         except GenerationTaskCreationError as exc:
             yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")
@@ -1174,6 +1329,13 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             task_id=task_id,
             model=session_model_key,
         )
+        if auto and self.config_manager.show_route:
+            p = self.config_manager.catalog[session_model_key]
+            hits = [
+                v for v in p["tags"] + p["aliases"] if v.casefold() in prompt.casefold()
+            ]
+            reason = "匹配 " + "、".join(hits) if hits else "满足能力要求"
+            msg = f"{msg or ''}\n自动选择：{session_model_key}（{reason}，优先级 {p['priority']}）".strip()
         if msg:
             yield event.plain_result(msg)
 
@@ -1211,7 +1373,25 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 if model == global_model:
                     markers.append("全局默认")
                 suffix = f" [{' / '.join(markers)}]" if markers else ""
+                p = self.config_manager.catalog[model]
+                if not p["enabled"]:
+                    suffix += " [已停用]"
+                elif not p["selectable"]:
+                    suffix += " [限制主动选择]"
                 lines.append(f"{idx}. {model}{suffix}")
+                details = [
+                    p["display_name"],
+                    "、".join(p["aliases"]),
+                    p["description"],
+                    " ".join("/" + s for s in p["shortcut_commands"]),
+                ]
+                if any(details):
+                    lines.append(
+                        "   "
+                        + " · ".join(
+                            filter_text for filter_text in details if filter_text
+                        )
+                    )
 
             if is_override_valid:
                 lines.append(f"\n当前会话: {effective_model}（独立配置）")
@@ -1225,7 +1405,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             lines.extend(
                 [
                     "",
-                    "用法:",
+                    "用法: /生图:别名 提示词 或 /生图 --model 供应商/模型 提示词",
                     "/生图模型 <序号> - 为当前会话切换模型",
                     "/生图模型 重置 - 当前会话恢复跟随全局默认",
                     "/生图模型 全局 <序号> - 切换全局默认模型（仅管理员）",
@@ -1283,6 +1463,12 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             return
 
         raw_model = models[index]
+        p = self.config_manager.catalog[raw_model]
+        if not p["enabled"] or (
+            not p["selectable"] and not self.is_usage_limit_admin(event)
+        ):
+            yield event.plain_result("❌ 该模型不允许手动切换")
+            return
         self.set_session_model(origin, raw_model)
         yield event.plain_result(
             f"✅ 当前会话模型已切换: {raw_model}\n"
@@ -1308,6 +1494,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             if not self.config_manager.presets and not self.config_manager.personas:
                 yield event.plain_result("📋 当前没有预设或人设")
                 return
+            shortcuts = {}
+            for alias, target in self.config_manager.template_commands.items():
+                shortcuts.setdefault(target, []).append("/" + alias)
             preset_list = []
             if self.config_manager.presets:
                 preset_list.append("📋 预设列表:")
@@ -1320,7 +1509,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     else preset.prompt
                 )
                 image_mark = "有参考图" if preset.image else "无参考图"
-                preset_list.append(f"{idx}. {name}: {display} [{image_mark}]")
+                aliases = " ".join(shortcuts.get(("preset", name), []))
+                preset_list.append(
+                    f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
+                )
 
             if self.config_manager.personas:
                 if preset_list:
@@ -1334,8 +1526,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                         if len(persona.prompt) > 20
                         else persona.prompt
                     )
-                    image_mark = "有参考图" if persona.image else "无参考图"
-                    preset_list.append(f"{idx}. {name}: {display} [{image_mark}]")
+                    image_mark = f"{len(persona.references)} 张参考图"
+                    aliases = " ".join(shortcuts.get(("persona", name), []))
+                    preset_list.append(
+                        f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
+                    )
             yield event.plain_result("\n".join(preset_list))
             return
 

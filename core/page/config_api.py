@@ -271,6 +271,8 @@ class PageConfigMixin:
         try:
             self.plugin.config_manager.save_full_config(incoming)
             await self.plugin.apply_config_update()
+        except ValueError as exc:
+            return error_response(f"请检查配置: {exc}", status_code=400)
         except Exception as exc:
             logger.error(
                 f"{LOG} Page 保存配置失败: {safe_log_text(exc, 200)}",

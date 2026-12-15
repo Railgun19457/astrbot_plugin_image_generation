@@ -64,6 +64,7 @@ from .models import (
     SafetyAuditSettings,
     UsageSettings,
 )
+from .profiles import profiles
 from .provider_parser import ConfigProviderParserMixin
 from .store import (
     PAGE_CONFIG_KEYS,
@@ -190,6 +191,18 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             api_providers_raw,
             fallback_runtime_cfg,
         )
+        self.catalog = profiles(all_provider_configs)
+        self.shortcuts = {
+            cmd.casefold(): key
+            for key, row in self.catalog.items()
+            for cmd in row["shortcut_commands"]
+        }
+        from ..model_command import command_aliases
+
+        self.command_aliases = command_aliases(model_routing_cfg, self.shortcuts)
+        self.show_route = model_routing_cfg.get("show_route") is True
+        self.auto_route = model_routing_cfg.get("auto_route") is True
+        self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         self._all_provider_configs = all_provider_configs
         model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
 
@@ -219,7 +232,18 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             enabled_llm_tools=set(self._page_settings["enable_llm_tool"]),
         )
 
+        self._refresh_template_commands()
         return self._plugin_config
+
+    def _refresh_template_commands(self):
+        from ..model_command import template_commands
+
+        self.template_commands = template_commands(
+            self.presets,
+            self.personas,
+            set(self.shortcuts) | self.command_aliases,
+            self._get_config_section("prompt_templates").get("shortcuts_enabled"),
+        )
 
     def _save_page_settings(self) -> None:
         """Persist Page-managed sections to `settings.json` (or fallback config)."""
@@ -696,7 +720,58 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ):
                 target_section[field_key] = copy.deepcopy(existing_section[field_key])
 
+        from .http_settings import validate_http
+
+        for item in next_page.get("api_providers", []):
+            if isinstance(item, dict):
+                validate_http(item)
         self._validate_page_settings(next_page)
+        catalog = profiles(
+            self._load_provider_configs(next_page.get("api_providers", []), {})
+        )
+        from ..model_command import (
+            command_aliases,
+            occupied_commands,
+            template_commands,
+        )
+
+        taken = occupied_commands()
+        shortcuts = {
+            name.casefold() for p in catalog.values() for name in p["shortcut_commands"]
+        }
+        aliases = command_aliases(next_page.get("model_routing", {}), shortcuts)
+        templates = next_page.get("prompt_templates", {})
+        enabled = templates.get("shortcuts_enabled")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError("模板快捷指令开关应为布尔值")
+        for key, field in (
+            ("preset_templates", "preset_name"),
+            ("personas", "persona_name"),
+        ):
+            seen = {}
+            for item in templates.get(key, []):
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get(field) or item.get("name") or "").strip()
+                active = item.get("shortcut_enabled") if enabled is None else enabled
+                if name in seen and (seen[name] or active):
+                    raise ValueError(f"启用快捷指令的模板名称重复：{name}")
+                seen[name] = active
+        commands = template_commands(
+            self._load_presets(
+                [], templates.get("preset_templates", []), migrated=True
+            ),
+            self._load_personas(templates.get("personas", [])),
+            shortcuts | aliases,
+            enabled,
+        )
+        conflicts = (aliases | set(commands)) & taken
+        if conflicts:
+            raise ValueError("生图指令与已有命令冲突：" + ", ".join(sorted(conflicts)))
+        for row in catalog.values():
+            for command in row["shortcut_commands"]:
+                if command.casefold() in taken:
+                    raise ValueError(f"快捷指令与已注册命令冲突: {command}")
         if self._oauth_store is not None:
             self._oauth_store.prepare_providers(next_page.get("api_providers"))
 
@@ -707,6 +782,14 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         else:
             self._config.update(next_page)
             self._save_page_settings()
+
+    def template_model(self, presets, personas):
+        """First bound preset wins; otherwise try the first bound persona."""
+        for names, items in ((presets, self.presets), (personas, self.personas)):
+            for name in names or []:
+                if name in items and items[name].model:
+                    return items[name].model
+        return ""
 
     def resolve_adapter_config(
         self,
