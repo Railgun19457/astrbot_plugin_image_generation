@@ -24,7 +24,7 @@
           type="button"
           class="config-nav__item"
           :class="{ 'config-nav__item--active': activeSection === item.value }"
-          @click="activeSection = item.value"
+          @click="selectSection(item.value)"
         >
           <v-icon :icon="item.icon" size="19" />
           <span class="config-nav__label">{{ item.label }}</span>
@@ -75,6 +75,7 @@
         </div>
 
         <ProvidersPanel
+          ref="providerPanel"
           v-if="activeSection === 'providers'"
           v-model="draft.api_providers"
           :schema="schema"
@@ -98,6 +99,7 @@
         <TemplatesPanel
           v-else-if="activeSection === 'templates'"
           v-model="draft.prompt_templates"
+          :models="draftAvailableModels"
         />
 
         <GeneralConfigPanel
@@ -263,11 +265,12 @@ function mergeConfig(raw) {
   };
 }
 
+const providerPanel = ref(null);
 const isDirty = computed(() => {
   if (!loaded.value) {
     return false;
   }
-  return JSON.stringify(draft.value) !== savedSnapshot.value;
+  return providerPanel.value?.dirty || JSON.stringify(draft.value) !== savedSnapshot.value;
 });
 
 const draftAvailableModels = computed(() => {
@@ -398,15 +401,23 @@ async function loadConfig() {
   }
 }
 
+function selectSection(section) {
+  if (section === activeSection.value) return;
+  if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
+  activeSection.value = section;
+}
+
 function discardChanges() {
   if (!savedSnapshot.value) {
     return;
   }
+  providerPanel.value?.closeEditor();
   draft.value = JSON.parse(savedSnapshot.value);
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }
 
 async function saveConfig() {
+  if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   saving.value = true;
   try {
     const data = await apiPost("page/config/save", { config: draft.value });

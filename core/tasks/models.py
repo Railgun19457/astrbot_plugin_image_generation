@@ -105,6 +105,7 @@ class GenerationTaskRecord:
     resolution: str
     conversation_id: str = ""
     model: str = ""
+    native_size: str = ""
     model_locked: bool = False
     remote_jobs: dict[str, dict] = field(default_factory=dict)
 

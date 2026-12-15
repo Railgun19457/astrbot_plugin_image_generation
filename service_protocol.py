@@ -59,6 +59,7 @@ class ImageGenerationTaskSnapshot(TypedDict):
     """Snapshot of one task with timestamps encoded as ISO 8601 strings."""
 
     remote_jobs: NotRequired[dict[str, dict[str, object]]]
+    native_size: NotRequired[str]
     model: NotRequired[str]
     task_id: str
     status: str

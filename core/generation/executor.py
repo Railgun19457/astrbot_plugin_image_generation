@@ -693,6 +693,10 @@ class GenerationExecutor:
                 else "provider:" + cfg.name
             )
             group = self.groups.setdefault(name, Group())
+            if request.task_id:
+                record = self.task_manager.get_generation_task(request.task_id)
+                if record and record.model == ImageGeneratorPool.model_key(cfg):
+                    request.native_size = record.native_size
             if cfg.type.value == "custom_http" and request.task_id:
                 record = self.task_manager.get_generation_task(request.task_id)
                 if record:

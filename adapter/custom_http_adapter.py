@@ -432,7 +432,11 @@ class CustomHTTPAdapter(BaseImageAdapter):
         resolution = self._placeholder_optional(request.resolution)
         from ..core.config.profiles import image_size
 
-        width, height = image_size(aspect_ratio, resolution)
+        width, height = (
+            map(int, request.native_size.split("x"))
+            if request.native_size
+            else image_size(aspect_ratio, resolution)
+        )
         first_base64 = image_base64[0] if image_base64 else ""
         first_data_url = image_data_urls[0] if image_data_urls else ""
         first_mime_type = image_mime_types[0] if image_mime_types else ""

@@ -405,6 +405,10 @@
               />
             </ConfigField>
 
+            <ConfigField label="绑定生图模型" description="本次指定优先，其次为预设、人设；留空继承。">
+              <v-autocomplete v-model="editor.model" :items="props.models" clearable
+                placeholder="跟随会话或默认模型" variant="outlined" density="comfortable" hide-details />
+            </ConfigField>
             <ConfigField
               :label="editor.kind === 'preset' ? '预设提示词' : '人设描述'"
               :description="
@@ -569,6 +573,7 @@ const PAGE_SIZE_OPTIONS = [
 ];
 
 const props = defineProps({
+  models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
 });
 
@@ -593,6 +598,7 @@ const fileInput = ref(null);
 const editor = reactive({
   open: false,
   kind: "preset",
+  model: "",
   index: -1,
   name: "",
   prompt: "",
@@ -835,7 +841,7 @@ function executeBatchDelete() {
 const canSaveEditor = computed(
   () =>
     editor.name.trim().length > 0 &&
-    (editor.prompt.trim().length > 0 ||
+    (Boolean(editor.model) || editor.prompt.trim().length > 0 ||
       editor.image.trim().length > 0 ||
       (editor.kind === "preset" &&
         (editor.aspectRatio || editor.resolution))),
@@ -871,6 +877,7 @@ function openEditor(kind, index) {
   editor.index = index;
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
+    editor.model = item.model || "";
     editor.name = item.preset_name || "";
     editor.prompt = item.preset_prompt || "";
     editor.aspectRatio = item.preset_aspect_ratio || "";
@@ -878,12 +885,14 @@ function openEditor(kind, index) {
     editor.image = firstImage(item.preset_image);
   } else if (kind === "persona" && index >= 0) {
     const item = personaList.value[index];
+    editor.model = item.model || "";
     editor.name = item.persona_name || "";
     editor.prompt = item.persona_prompt || "";
     editor.aspectRatio = "";
     editor.resolution = "";
     editor.image = firstImage(item.persona_image);
   } else {
+    editor.model = "";
     editor.name = "";
     editor.prompt = "";
     editor.aspectRatio = "";
@@ -925,6 +934,7 @@ function saveEditor() {
   if (editor.kind === "preset") {
     const entry = {
       __template_key: "preset",
+      model: editor.model || "",
       preset_name: editor.name.trim(),
       preset_prompt: editor.prompt.trim(),
       preset_aspect_ratio: editor.aspectRatio || "",
@@ -941,6 +951,7 @@ function saveEditor() {
   } else {
     const entry = {
       __template_key: "persona",
+      model: editor.model || "",
       persona_name: editor.name.trim(),
       persona_prompt: editor.prompt.trim(),
       persona_image: imageVal ? [imageVal] : [],

@@ -27,7 +27,13 @@ from .core.config.manager import (
     LLM_TOOL_TASK_MANAGEMENT,
     ConfigManager,
 )
-from .core.config.profiles import AUTO, incompatible, rank_models, resolve_choice
+from .core.config.profiles import (
+    AUTO,
+    incompatible,
+    rank_models,
+    resolve_choice,
+    select_size,
+)
 from .core.config.session_models import SessionModelStore
 from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
@@ -56,7 +62,7 @@ from .core.llm.tools import (
     PresetQueryTool,
     adjust_tool_parameters,
 )
-from .core.model_command import image_command, split_choice
+from .core.model_command import image_command, split_choice, split_pixels
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
 from .core.shared.logging import (
@@ -784,6 +790,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         auto_send: bool = True,
         gif_requested: bool = False,
         model: str | None = None,
+        pixels: str = "",
         requested_model: str | None = None,
     ) -> GenerationTaskRecord:
         """Create and track an image generation task in the unified task manager.
@@ -875,6 +882,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 "model_not_found", "模型配置已变化，请重试"
             )
         profile = self.config_manager.catalog.get(current_model)
+        native_size = ""
         if profile:
             if not profile["enabled"] or (
                 requested_model
@@ -887,6 +895,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             cfg = resolved_generator.adapter_config
             if (
                 requested_model
+                or pixels
                 or any(
                     m.get("id") == cfg.model and m.get("capabilities")
                     for m in cfg.extra.get("model_cache", [])
@@ -906,9 +915,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     gif_requested,
                     aspect_ratio,
                     resolution,
+                    pixels=pixels,
                 )
                 if reason:
                     raise GenerationTaskCreationError("rejected", reason)
+                native_size = select_size(profile, aspect_ratio, resolution, pixels)
         quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
             task_id,
             unified_msg_origin,
@@ -949,7 +960,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 aspect_ratio=aspect_ratio,
                 resolution=resolution,
                 model=current_model,
-                model_locked=bool(requested_model),
+                native_size=native_size,
+                model_locked=bool(requested_model or pixels),
                 preset=preset,
                 preset_label=preset_label,
                 usage_scope=unified_msg_origin,
@@ -1122,6 +1134,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
 
         prompt, gif_requested = split_gif_prompt_option(raw_prompt)
         image_count, prompt = self._parse_command_image_count(prompt)
+        prompt, pixels = split_pixels(prompt)
         options = parse_generation_options(prompt)
         if options.error:
             yield event.plain_result(f"❌ {options.error}")
@@ -1147,6 +1160,18 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             matched_personas,
         )
 
+        if not choice:
+            choice = self.config_manager.template_model(
+                matched_presets, matched_personas
+            )
+            if choice:
+                try:
+                    session_generator, session_model_key = (
+                        self.prepare_generation_model(user_id, requested_model=choice)
+                    )
+                except GenerationTaskCreationError as exc:
+                    yield event.plain_result(f"❌ 模板绑定模型不可用：{exc.message}")
+                    return
         if not auto and not self._generator_has_required_api_key(session_generator):
             logger.debug(f"{LOG} 生图指令失败: 未配置 API Key，用户={masked_uid}")
             yield event.plain_result("❌ 未配置 API Key，无法生成图片")
@@ -1230,6 +1255,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     resolution,
                     prefer_session=self.config_manager.prefer_session,
                     edit=edit,
+                    pixels=pixels,
                 ):
                     try:
                         session_generator, session_model_key = (
@@ -1272,6 +1298,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 gif_requested=gif_requested or options.gif_requested,
                 model=session_model_key,
                 requested_model=session_model_key if choice else None,
+                pixels=pixels,
             )
         except GenerationTaskCreationError as exc:
             yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")

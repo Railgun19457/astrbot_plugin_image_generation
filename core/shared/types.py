@@ -82,6 +82,7 @@ class GenerationRequest:
         compare=False,
     )
     gif_requested: bool = False
+    native_size: str = ""
     remote: dict = field(default_factory=dict, repr=False)
     checkpoint: Callable[[], None] | None = field(default=None, repr=False)
     preserving: Callable[[], bool] | None = field(default=None, repr=False)

@@ -940,7 +940,7 @@
       <!-- Bottom Action Footer -->
       <div class="stat-card editor-footer-bar">
         <span class="editor-footer-bar__tip">
-          点击“完成编辑”后会写入配置草稿，别忘了再点击上方“保存并热生效”。
+          点击“完成编辑”写入草稿，或直接点击顶部“保存并热生效”。
         </span>
         <div class="inline-actions">
           <v-btn variant="text" rounded="lg" @click="closeEditor">
@@ -1474,6 +1474,11 @@ function applyTemplate(item,index) {
   notify("已写入草稿，请编辑核对后保存并热生效");
 }
 
+const originalForm = ref("");
+const dirty = computed(() => editor.open &&
+  (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value));
+defineExpose({ dirty, saveEditor, closeEditor });
+
 function startCreate(templateKey) {
   pickerOpen.value = false;
   showKeys.value = false;
@@ -1502,6 +1507,7 @@ function openEdit(index) {
   editor.index = index;
   editor.templateKey = item.__template_key || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
+  originalForm.value = JSON.stringify(editor.form);
   if (Array.isArray(item.model_cache) && item.model_cache.length) {
     remote.models = item.model_cache;
     remote.fetched = true;
@@ -1556,6 +1562,10 @@ function removeProvider(index) {
 }
 
 function saveEditor() {
+  if (!canSaveEditor.value) {
+    notify("请检查供应商名称、JSON 格式或等待加载结束", "error");
+    return false;
+  }
   const cleaned = JSON.parse(JSON.stringify(editor.form));
   cleaned.name = String(cleaned.name || "").trim();
   if (cleaned.__template_key === "codex_oauth") {
@@ -1612,6 +1622,7 @@ function saveEditor() {
   }
   emit("update:modelValue", next);
   closeEditor();
+  return true;
 }
 </script>
 

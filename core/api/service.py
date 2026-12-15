@@ -268,6 +268,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             status=record.status.value,
             active=record.is_active,
             model=record.model,
+            native_size=record.native_size,
             remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,

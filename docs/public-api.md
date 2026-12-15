@@ -466,7 +466,7 @@ result = await api.generate_image_files(
 
 ### `ImageGenerationTaskSnapshot`
 
-新增可选 model 及 remote_jobs。后者以子请求序号字符串为键，返回 stage、时间及服务端实际提供的 progress、position、eta；不返回远端 ID。取消接口成功表示本地请求已受理，远端状态以快照为准。
+新增可选 model、native_size（实际指定的像素尺寸，未覆盖时为空）及 remote_jobs。后者以子请求序号字符串为键，返回 stage、时间及服务端实际提供的 progress、position、eta；不返回远端 ID。取消接口成功表示本地请求已受理，远端状态以快照为准。
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |

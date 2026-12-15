@@ -32,6 +32,13 @@
                 chips
                 closable-chips
               />
+              <template v-if="['custom_http', 'openai'].includes(form.__template_key)">
+                <v-select v-model="row.default_size" :items="row.sizes || []" clearable
+                  label="默认像素尺寸" hint="未指定时采用原生尺寸列表首项" persistent-hint />
+                <v-select v-model="row.size_policy" label="尺寸策略"
+                  :placeholder="form.__template_key === 'custom_http' ? '自动匹配' : '严格校验'"
+                  :items="[{title:'自动匹配',value:'nearest'},{title:'严格校验',value:'strict'},{title:'固定尺寸',value:'fixed'}]" />
+              </template>
               <v-select
                 v-model="row.references"
                 clearable
@@ -202,7 +209,7 @@ const lists = {
   shortcut_commands: "快捷指令",
   tags: "自动匹配标签",
   aspect_ratios: "宽高比",
-  resolutions: "分辨率",
+  resolutions: "分辨率档位（如 1K、2K）",
   sizes: "原生尺寸（如 1024x1024）",
 };
 const limits = {

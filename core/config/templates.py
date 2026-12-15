@@ -446,12 +446,15 @@ class ConfigTemplateStoreMixin:
                     or item.get("image")
                     or item.get("reference_image")
                 )
-                if name and (prompt or image or aspect_ratio or resolution):
+                if name and (
+                    prompt or image or aspect_ratio or resolution or item.get("model")
+                ):
                     presets[name] = PresetTemplate(
                         name=name,
                         prompt=prompt,
                         aspect_ratio=normalize_preset_size(aspect_ratio),
                         resolution=normalize_preset_size(resolution),
+                        model=str(item.get("model") or "").strip(),
                         image=image,
                     )
         return presets
@@ -539,6 +542,7 @@ class ConfigTemplateStoreMixin:
             {
                 TEMPLATE_KEY_FIELD: "preset",
                 "preset_name": preset.name,
+                "model": preset.model,
                 "preset_prompt": preset.prompt,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
@@ -568,8 +572,13 @@ class ConfigTemplateStoreMixin:
                 or item.get("image")
                 or item.get("reference_image")
             )
-            if name and (prompt or image):
-                personas[name] = PersonaTemplate(name=name, prompt=prompt, image=image)
+            if name and (prompt or image or item.get("model")):
+                personas[name] = PersonaTemplate(
+                    name=name,
+                    prompt=prompt,
+                    image=image,
+                    model=str(item.get("model") or "").strip(),
+                )
         return personas
 
     def _parse_file_value(self, raw: Any) -> str:
@@ -597,7 +606,9 @@ class ConfigTemplateStoreMixin:
         image: str = "",
     ) -> None:
         """Save a structured preset template and return nothing."""
+        previous = self._plugin_config.presets.get(name)
         self._plugin_config.presets[name] = PresetTemplate(
+            model=previous.model if previous else "",
             name=name,
             prompt=str(prompt or "").strip(),
             aspect_ratio=normalize_preset_size(aspect_ratio),

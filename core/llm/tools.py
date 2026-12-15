@@ -101,6 +101,7 @@ async def _start_generation_task(
 ) -> ToolExecResult:
     """Validate request, collect references, and schedule image generation."""
     try:
+        model = model or plugin.config_manager.template_model(presets, personas)
         generator, model_key = plugin.prepare_generation_model(
             event.unified_msg_origin, requested_model=model
         )

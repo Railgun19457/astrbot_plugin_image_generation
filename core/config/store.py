@@ -163,6 +163,7 @@ def default_page_settings() -> dict[str, Any]:
             "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
         },
         "model_routing": {
+            "command_aliases": [],
             "auto_route": False,
             "prefer_session": True,
             "show_route": False,

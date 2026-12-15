@@ -102,6 +102,27 @@ def test_command(plugin, monkeypatch):
         assert "未知" in str(await invoke("生图:missing cat"))
         assert len(calls) == 5 and plugin.session_model_store.all() == {}
         assert plugin.resolve_session_model()[0] == "provider_a/first"
+        cfg = plugin.config_manager.export_full_config()
+        cfg["model_routing"]["command_aliases"] = ["画图", "Draw"]
+        cfg["prompt_templates"]["preset_templates"][0]["model"] = "provider_a/second"
+        cfg["prompt_templates"]["personas"][0]["model"] = "provider_a/first"
+        plugin.config_manager.save_full_config(cfg)
+        plugin.config_manager.reload()
+        await invoke("画图 夜景 看板娘 森林 1216x832 2")
+        assert (
+            calls[-1]["requested_model"] == "provider_a/second"
+            and calls[-1]["pixels"] == "1216x832"
+        )
+        assert "1216" not in calls[-1]["prompt"]
+        await invoke("draw：provider_a/first 夜景 森林")
+        assert calls[-1]["model"] == "provider_a/first"
+        await invoke("生图 看板娘 森林")
+        assert calls[-1]["requested_model"] == "provider_a/first"
+        cfg["prompt_templates"]["preset_templates"][0]["model"] = "missing/model"
+        plugin.config_manager.save_full_config(cfg)
+        plugin.config_manager.reload()
+        assert "不可用" in str(await invoke("生图 夜景 森林"))
+        assert len(calls) == 8
         await plugin.terminate()
 
     asyncio.run(check())
@@ -128,6 +149,13 @@ def test_service(plugin, monkeypatch):
             settings["api_providers"][0].update(
                 base_url=f"http://127.0.0.1:{runner.addresses[0][1]}",
                 endpoint="/images",
+                payload_json='{"prompt":"{prompt}","model":"{model}","size":"{size}","width":"{width}","height":"{height}"}',
+            )
+            settings["api_providers"][0]["model_profiles"]["second"]["sizes"] = [
+                "1216x832"
+            ]
+            settings["prompt_templates"]["preset_templates"][0]["model"] = (
+                "provider_a/second"
             )
             plugin.config_manager.save_full_config(settings)
             plugin.config_manager.reload()
@@ -139,7 +167,7 @@ def test_service(plugin, monkeypatch):
                 unified_msg_origin=scope, sender_id="member", group_id="room"
             )
             result = await api.submit_generation_task(
-                prompt="cat", model="anime", image_count=2, **identity
+                prompt="cat", presets=["夜景"], image_count=2, **identity
             )
             assert result["ok"], result
             key = result["task_id"]
@@ -153,6 +181,11 @@ def test_service(plugin, monkeypatch):
             final = await api.wait_generation_result(key, timeout_seconds=5)
             assert final["ok"] and len(final["paths"]) == 2, final
             assert all(Path(p).is_file() for p in final["paths"])
+            assert (await api.get_generation_task(key))["native_size"] == "1216x832"
+            assert all(
+                (p["width"], p["height"], p["size"]) == (1216, 832, "1216x832")
+                for p in submits
+            )
             assert len(submits) == 2 and all(p["model"] == "second" for p in submits)
             record = plugin.task_manager.get_generation_task(key)
             assert (
@@ -367,3 +400,35 @@ def test_all_adapter_factories(plugin):
             AdapterConfig(type=kind), oauth_store=plugin.codex_oauth_store
         )
         assert isinstance(adapter.get_capabilities(), main.ImageCapability)
+
+
+@pytest.mark.parametrize("cmd", ["生图", "/绘图", "动漫生图", "abc:123", "生图模型"])
+def test_reserved_command(plugin, cmd):
+    cfg = plugin.config_manager.export_full_config()
+    cfg["model_routing"]["command_aliases"] = [cmd]
+    with pytest.raises(ValueError):
+        plugin.config_manager.save_full_config(cfg)
+
+
+def test_size_policy(plugin):
+    from astrbot_plugin_image_generation.core.config.profiles import select_size
+
+    cfg = plugin.config_manager.export_full_config()
+    row = cfg["api_providers"][0]["model_profiles"]["second"]
+    row.update(
+        resolutions=["1216x832"],
+        sizes=["832x1216", "1024x1024"],
+        default_size="1024x1024",
+    )
+    plugin.config_manager.save_full_config(cfg)
+    plugin.config_manager.reload()
+    p = plugin.config_manager.catalog["provider_a/second"]
+    assert select_size(p, None, None) == "1024x1024"
+    assert select_size(p, "3:2", "1K") == "1216x832"
+    assert select_size(p, "2:3", "2K") == "832x1216"
+    assert select_size(p, None, None, "1216x832") == "1216x832"
+    with pytest.raises(ValueError):
+        select_size(p, None, None, "1280x720")
+    assert select_size(dict(p, size_policy="fixed"), "3:2", "2K") == "1024x1024"
+    with pytest.raises(ValueError):
+        select_size(dict(p, size_policy="strict"), "3:2", "2K")

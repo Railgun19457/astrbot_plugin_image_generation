@@ -73,17 +73,6 @@ async def submit_image_generation(
 ) -> ImageGenerationSubmitResult:
     """Prepare a background job for Page or the inter-plugin service."""
     scope = str(unified_msg_origin or "").strip()
-    try:
-        generator, resolved_model = plugin.prepare_generation_model(
-            scope or None, requested_model=requested_model
-        )
-    except GenerationTaskCreationError as exc:
-        return _submit_error(
-            _TASK_CREATION_ERROR_CODES.get(exc.code, PublicAPIResultCode.REJECTED),
-            exc.message,
-            error=exc.code,
-        )
-
     request_source = str(source or DEFAULT_SOURCE).strip() or DEFAULT_SOURCE
     use_usage_scope = bool(scope)
     safe_is_admin = bool(is_admin) if use_usage_scope else False
@@ -127,6 +116,20 @@ async def submit_image_generation(
         return _submit_error(
             PublicAPIResultCode.EMPTY_PROMPT,
             "请提供图片生成提示词、预设或人设",
+        )
+
+    requested_model = requested_model or plugin.config_manager.template_model(
+        matched_presets, matched_personas
+    )
+    try:
+        generator, resolved_model = plugin.prepare_generation_model(
+            scope or None, requested_model=requested_model
+        )
+    except GenerationTaskCreationError as exc:
+        return _submit_error(
+            _TASK_CREATION_ERROR_CODES.get(exc.code, PublicAPIResultCode.REJECTED),
+            exc.message,
+            error=exc.code,
         )
 
     if use_usage_scope:

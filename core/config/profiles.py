@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 from ..shared.constants import RESOLUTION_1K_MAP, RESOLUTION_2K_MAP, UNSPECIFIED_OPTION
@@ -99,11 +100,21 @@ def profiles(providers):
             data = {"parameters": list(extension_defaults(row))}
             sizes = row.get("sizes", [])
             if not isinstance(sizes, list) or not all(
-                isinstance(s, str) and re.fullmatch(r"[1-9]\d{0,4}[×x][1-9]\d{0,4}", s)
+                isinstance(s, str) and re.fullmatch(r"[1-9]\d{0,4}[×xX][1-9]\d{0,4}", s)
                 for s in sizes
             ):
                 raise ValueError(f"{key} 原生尺寸应为 1024x1024 等格式")
-            data["sizes"] = [s.replace("×", "x") for s in sizes]
+            data["sizes"] = [s.lower().replace("×", "x") for s in sizes]
+            native = provider.type in {AdapterType.CUSTOM_HTTP, AdapterType.OPENAI}
+            data["native"] = native
+            default = str(row.get("default_size") or "").replace("×", "x").lower()
+            mode = row.get(
+                "size_policy",
+                "nearest" if provider.type == AdapterType.CUSTOM_HTTP else "strict",
+            )
+            if mode not in ("nearest", "strict", "fixed"):
+                raise ValueError(f"{key} 未知尺寸策略")
+            data.update(default_size=default, size_policy=mode)
             for field in LISTS:
                 values = row.get(field, [])
                 if not isinstance(values, list) or not all(
@@ -121,6 +132,22 @@ def profiles(providers):
                                 f"{key} 别名或快捷指令非法、保留或重复: {v}"
                             )
                         used[field].add(v.casefold())
+            # Older forms allowed pixel pairs to be entered as resolution tiers.
+            if native:
+                for value in data["resolutions"][:]:
+                    if re.fullmatch(r"\d+[×xX]\d+", value):
+                        data["resolutions"].remove(value)
+                        size = value.lower().replace("×", "x")
+                        if size not in data["sizes"]:
+                            data["sizes"].append(size)
+                for size in data["sizes"]:
+                    w, h = map(int, size.split("x"))
+                    if min(w, h) < 16 or max(w, h) > 16384 or w * h > 40000000:
+                        raise ValueError(f"{key} 原生尺寸超出允许范围")
+                if default and default not in data["sizes"]:
+                    raise ValueError(f"{key} 默认尺寸必须在原生尺寸列表内")
+                if mode == "fixed" and not data["sizes"]:
+                    raise ValueError(f"{key} 固定模式需填写原生尺寸")
             for field in ("display_name", "description"):
                 if not isinstance(row.get(field, ""), str):
                     raise ValueError(f"{key} {field} 应为文本")
@@ -182,7 +209,44 @@ def resolve_choice(catalog, choice):
     return hits[0] if hits else choice
 
 
-def incompatible(profile, count, gif, ratio, resolution, *, edit=False):
+def select_size(profile, ratio, resolution, pixels=""):
+    """Return the actual WxH override, or empty to keep adapter defaults."""
+    sizes = profile["sizes"]
+    if not profile["native"] and pixels:
+        raise ValueError("此适配器不支持直接指定像素尺寸")
+    if not sizes and not pixels:
+        return ""
+    default = profile["default_size"] or (sizes[0] if sizes else "")
+    mode = profile["size_policy"]
+    if pixels:
+        w, h = map(int, pixels.split("x"))
+        if min(w, h) < 16 or max(w, h) > 16384 or w * h > 40000000:
+            raise ValueError("像素尺寸超出允许范围")
+        if mode == "fixed" and pixels != default:
+            raise ValueError("模型固定尺寸：" + default)
+        if not sizes or pixels in sizes:
+            return pixels
+        raise ValueError("模型仅支持尺寸：" + ", ".join(sizes))
+    if mode == "fixed" or (
+        not any(v and v != UNSPECIFIED_OPTION for v in (ratio, resolution))
+        and profile["native"]
+    ):
+        return default
+    w, h = image_size(ratio, resolution)
+    target = f"{w}x{h}"
+    if target in sizes:
+        return target if profile["native"] else ""
+    if mode == "strict" or not profile["native"]:
+        raise ValueError("模型仅支持尺寸：" + ", ".join(sizes))
+
+    def distance(size):
+        a, b = map(int, size.split("x"))
+        return (abs(math.log(a * h / (b * w))), abs(math.log(a * b / (w * h))))
+
+    return min(sizes, key=distance)
+
+
+def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels=""):
     if not profile["enabled"]:
         return "模型已停用"
     if edit and (not count or not profile["edit"]):
@@ -197,13 +261,12 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False):
         return "模型不支持文生图"
     if gif and not profile["gif"]:
         return "模型不支持 GIF"
-    if profile["sizes"]:
-        try:
-            w, h = image_size(ratio, resolution)
-        except (ValueError, ZeroDivisionError):
-            return "尺寸格式无效"
-        if f"{w}x{h}" not in profile["sizes"]:
-            return "模型仅支持尺寸：" + ", ".join(profile["sizes"])
+    try:
+        select_size(profile, ratio, resolution, pixels)
+    except ValueError as exc:
+        return str(exc)
+    if pixels or profile["size_policy"] == "fixed":
+        return ""
     for value, field in ((ratio, "aspect_ratios"), (resolution, "resolutions")):
         support = (
             "supports_ratio" if field == "aspect_ratios" else "supports_resolution"
@@ -230,6 +293,7 @@ def rank_models(
     resolution,
     *,
     prefer_session=False,
+    pixels="",
     edit=False,
 ):
     def score(key):
@@ -245,7 +309,9 @@ def rank_models(
             for key, p in catalog.items()
             if p["auto_select"]
             and p["selectable"]
-            and not incompatible(p, count, gif, ratio, resolution, edit=edit)
+            and not incompatible(
+                p, count, gif, ratio, resolution, edit=edit, pixels=pixels
+            )
         ),
         key=score,
         reverse=True,

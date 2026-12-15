@@ -106,6 +106,7 @@ class PresetTemplate:
     aspect_ratio: str = ""
     resolution: str = ""
     image: str = ""
+    model: str = ""
 
 
 @dataclass
@@ -115,6 +116,7 @@ class PersonaTemplate:
     name: str
     prompt: str
     image: str = ""
+    model: str = ""
 
 
 @dataclass
@@ -174,7 +176,9 @@ class PluginConfig:
     presets: dict[str, PresetTemplate] = field(default_factory=dict)
     personas: dict[str, PersonaTemplate] = field(default_factory=dict)
     prompt_body_template_match: set[str] = field(default_factory=set)
-    enabled_llm_tools: set[str] = field(default_factory=lambda: set(DEFAULT_ENABLED_LLM_TOOLS))
+    enabled_llm_tools: set[str] = field(
+        default_factory=lambda: set(DEFAULT_ENABLED_LLM_TOOLS)
+    )
 
 
 __all__ = (

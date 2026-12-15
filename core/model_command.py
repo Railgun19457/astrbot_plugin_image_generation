@@ -11,6 +11,33 @@ from astrbot.core.star.register.star_handler import (
 )
 
 
+def command_aliases(routing, shortcuts):
+    values = routing.get("command_aliases", [])
+    if not isinstance(values, list):
+        raise ValueError("生图指令应为列表")
+    aliases = set()
+    for value in values:
+        if not isinstance(value, str) or not re.fullmatch(r"[\w.-]{1,64}", value):
+            raise ValueError("生图指令请勿填写前缀、空格或冒号")
+        key = value.casefold()
+        if (
+            key in aliases
+            or key in shortcuts
+            or key
+            in {"生图", "生图任务", "生图取消", "生图模型", "预设", "auto", "自动"}
+        ):
+            raise ValueError(f"生图指令重复或已占用：{value}")
+        aliases.add(key)
+    return aliases
+
+
+def split_pixels(prompt):
+    match = re.search(r"(?:^|\s)(\d{2,5})[xX×](\d{2,5})\s*$", prompt)
+    if not match:
+        return prompt, ""
+    return prompt[: match.start()].rstrip(), f"{int(match[1])}x{int(match[2])}"
+
+
 def split_choice(message, shortcut=""):
     head, *rest = message.strip().split(maxsplit=1)
     prompt = rest[0] if rest else ""
@@ -53,7 +80,12 @@ class ImageCommandFilter(CommandFilter):
             for name in self.get_complete_command_names()
         )
         shortcut = self.manager.shortcuts.get(head.casefold()) if self.manager else None
-        if not (compact or shortcut) or head.casefold() in occupied_commands():
+        root = re.split("[:：]", head, maxsplit=1)[0].casefold()
+        custom = self.manager and root in self.manager.command_aliases
+        if not (compact or shortcut or custom):
+            return False
+        taken = occupied_commands()
+        if head.casefold() in taken or (custom and root in taken):
             return False
         if not self.custom_filter_ok(event, cfg):
             return False

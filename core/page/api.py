@@ -232,6 +232,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "presets": [
                     {
                         "name": name,
+                        "model": preset.model,
                         "summary": safe_log_text(preset.prompt, 120),
                         "has_image": bool(preset.image),
                     }
@@ -240,6 +241,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "personas": [
                     {
                         "name": name,
+                        "model": persona.model,
                         "summary": safe_log_text(persona.prompt, 120),
                         "has_image": bool(persona.image),
                     }

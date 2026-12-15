@@ -197,6 +197,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for key, row in self.catalog.items()
             for cmd in row["shortcut_commands"]
         }
+        from ..model_command import command_aliases
+
+        self.command_aliases = command_aliases(model_routing_cfg, self.shortcuts)
         self.show_route = model_routing_cfg.get("show_route") is True
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
@@ -715,9 +718,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         catalog = profiles(
             self._load_provider_configs(next_page.get("api_providers", []), {})
         )
-        from ..model_command import occupied_commands
+        from ..model_command import command_aliases, occupied_commands
 
         taken = occupied_commands()
+        shortcuts = {
+            name.casefold() for p in catalog.values() for name in p["shortcut_commands"]
+        }
+        conflicts = (
+            command_aliases(next_page.get("model_routing", {}), shortcuts) & taken
+        )
+        if conflicts:
+            raise ValueError("生图指令与已有命令冲突：" + ", ".join(sorted(conflicts)))
         for row in catalog.values():
             for command in row["shortcut_commands"]:
                 if command.casefold() in taken:
@@ -732,6 +743,14 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         else:
             self._config.update(next_page)
             self._save_page_settings()
+
+    def template_model(self, presets, personas):
+        """First bound preset wins; otherwise try the first bound persona."""
+        for names, items in ((presets, self.presets), (personas, self.personas)):
+            for name in names or []:
+                if name in items and items[name].model:
+                    return items[name].model
+        return ""
 
     def resolve_adapter_config(
         self,
