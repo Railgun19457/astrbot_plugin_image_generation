@@ -604,3 +604,43 @@ def test_global_template_shortcuts(plugin):
     templates["personas"][0]["shortcut_commands"] = ["夜画"]
     with pytest.raises(ValueError):
         manager.save_full_config(cfg)
+
+
+def test_disabled_plugin_releases_command(plugin, monkeypatch):
+    from types import SimpleNamespace
+
+    from astrbot.core.star.star_handler import StarHandlerRegistry, star_map
+    from astrbot_plugin_image_generation.core import model_command
+
+    registry = StarHandlerRegistry()
+    owner = SimpleNamespace(activated=False)
+    monkeypatch.setitem(star_map, "test.other", owner)
+    handler = SimpleNamespace(
+        event_type=model_command.EventType.AdapterMessageEvent,
+        handler_module_path="test.other",
+        handler_full_name="test.other_draw",
+        enabled=True,
+        extras_configs={},
+        event_filters=[model_command.CommandFilter("画")],
+    )
+    registry.append(handler)
+    monkeypatch.setattr(model_command, "star_handlers_registry", registry)
+    manager = plugin.config_manager
+    cfg = manager.export_full_config()
+    cfg["model_routing"]["command_aliases"] = ["画"]
+    manager.save_full_config(cfg)
+    manager.reload()
+    image_filter = plugin.generate_image_command.image_filter
+    monkeypatch.setattr(image_filter, "manager", manager)
+    event = MagicMock(is_at_or_wake_command=True)
+    event.get_message_str.return_value = "画 一只猫"
+    assert image_filter.filter(event, {})
+
+    owner.activated = True
+    assert not image_filter.filter(event, {})
+    with pytest.raises(ValueError, match="冲突.*画"):
+        manager.save_full_config(cfg)
+
+    handler.enabled = False
+    manager.save_full_config(cfg)
+    assert image_filter.filter(event, {})

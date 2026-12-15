@@ -71,7 +71,9 @@ def split_choice(message, shortcut=""):
 def occupied_commands():
     return {
         name.casefold()
-        for handler in star_handlers_registry
+        for handler in star_handlers_registry.get_handlers_by_event_type(
+            EventType.AdapterMessageEvent, only_activated=True
+        )
         for item in handler.event_filters
         if isinstance(item, (CommandFilter, CommandGroupFilter))
         for name in item.get_complete_command_names()
