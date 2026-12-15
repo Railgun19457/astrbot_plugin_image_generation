@@ -213,6 +213,8 @@ function createEmptyConfig() {
       resume_task_max_age_minutes: 60,
     },
     model_routing: {
+      auto_route: false,
+      prefer_session: true,
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
       fallback_models: [],

@@ -139,6 +139,12 @@
       </div>
 
       <section class="stat-card panel-card tasks-detail-panel">
+        <div v-for="(job,index) in detail?.remote_jobs" :key="index" class="section-subtitle">
+          远端 #{{index}} · {{job.stage}}
+          <span v-if="job.position!=null"> · 排队位置 {{job.position}}</span>
+          <span v-if="job.progress!=null"> · 进度 {{job.progress}}</span>
+          <span v-if="job.eta!=null"> · 预计剩余 {{job.eta}} 秒</span>
+        </div>
         <div class="card-head compact">
           <div class="section-title">{{ t("detail.title", "任务详情") }}</div>
           <div v-if="detail" class="detail-head-actions">
