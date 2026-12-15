@@ -172,6 +172,16 @@ async def submit_image_generation(
         )
 
     try:
+        if (
+            (reference_image_data or reference_image_sources)
+            and requested_model
+            and not (
+                generator.adapter.get_capabilities() & ImageCapability.IMAGE_TO_IMAGE
+            )
+        ):
+            raise GenerationTaskCreationError(
+                "invalid_reference_image", "指定模型不支持参考图"
+            )
         references = await _collect_reference_images(
             plugin,
             reference_image_sources=reference_image_sources,

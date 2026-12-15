@@ -208,7 +208,18 @@ class CommandHandlerMixin:
 
     def format_task_detail(self, record: GenerationTaskRecord) -> str:
         """Format one task record for command output."""
-        return render_task_detail(record)
+        details = [render_task_detail(record)]
+        for index, status in record.remote_status().items():
+            parts = [f"远端 #{index}: {status.get('stage', 'unknown')}"]
+            for k, label in (
+                ("progress", "进度"),
+                ("position", "队列位置"),
+                ("eta", "预计剩余秒"),
+            ):
+                if k in status:
+                    parts.append(f"{label}: {status[k]}")
+            details.append(" · ".join(parts))
+        return "\n".join(details)
 
     def format_task_list(self, records: list[GenerationTaskRecord]) -> str:
         """Format a compact task list for command output."""

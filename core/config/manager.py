@@ -64,6 +64,7 @@ from .models import (
     SafetyAuditSettings,
     UsageSettings,
 )
+from .profiles import profiles
 from .provider_parser import ConfigProviderParserMixin
 from .store import (
     PAGE_CONFIG_KEYS,
@@ -190,6 +191,15 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             api_providers_raw,
             fallback_runtime_cfg,
         )
+        self.catalog = profiles(all_provider_configs)
+        self.shortcuts = {
+            cmd.casefold(): key
+            for key, row in self.catalog.items()
+            for cmd in row["shortcut_commands"]
+        }
+        self.show_route = model_routing_cfg.get("show_route") is True
+        self.auto_route = model_routing_cfg.get("auto_route") is True
+        self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         self._all_provider_configs = all_provider_configs
         model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
 
@@ -696,7 +706,22 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ):
                 target_section[field_key] = copy.deepcopy(existing_section[field_key])
 
+        from .http_settings import validate_http
+
+        for item in next_page.get("api_providers", []):
+            if isinstance(item, dict):
+                validate_http(item)
         self._validate_page_settings(next_page)
+        catalog = profiles(
+            self._load_provider_configs(next_page.get("api_providers", []), {})
+        )
+        from ..model_command import occupied_commands
+
+        taken = occupied_commands()
+        for row in catalog.values():
+            for command in row["shortcut_commands"]:
+                if command.casefold() in taken:
+                    raise ValueError(f"快捷指令与已注册命令冲突: {command}")
         if self._oauth_store is not None:
             self._oauth_store.prepare_providers(next_page.get("api_providers"))
 
