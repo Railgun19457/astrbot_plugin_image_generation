@@ -56,6 +56,7 @@ class ImageGenerationTaskItem(TypedDict):
 
 
 class ImageGenerationTaskSnapshot(TypedDict):
+    remote_jobs: NotRequired[dict[str, dict[str, object]]]
     """Snapshot of one task with timestamps encoded as ISO 8601 strings."""
 
     task_id: str
@@ -142,7 +143,7 @@ class ImageGenerationService(Protocol):
         ...
 
     async def get_generation_task(
-        self, task_id: str
+        self, task_id: str, *, unified_msg_origin: str | None = None
     ) -> ImageGenerationTaskSnapshot | None:
         """Read a task snapshot by ID. Return None when it is absent or expired."""
         ...

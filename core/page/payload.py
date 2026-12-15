@@ -226,6 +226,7 @@ class PagePayloadMixin:
             "source": record.source,
             "unified_msg_origin": str(record.unified_msg_origin or "").strip(),
             "model": record.model or "",
+            "remote_jobs": record.remote_status(),
             "message": record.message,
             "error": record.error,
             "prompt_summary": record.prompt_summary,

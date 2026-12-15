@@ -556,6 +556,7 @@ class TaskManager(
                         result_paths=[],
                         delivered_paths=[],
                         reference_image_paths=[],
+                        remote_jobs={},
                         wakeup_meta={},
                         items={},
                     )
@@ -564,6 +565,9 @@ class TaskManager(
             self._quota_recovery_store.save(recovery_records)
         else:
             self._quota_recovery_store.clear()
+
+    def checkpoint_remote(self):
+        self._save_generation_tasks()
 
     def _save_generation_tasks_after_completion(self) -> None:
         # The store logs write failures. Completion callbacks still need to run.
@@ -945,7 +949,12 @@ class TaskManager(
         logger.debug(f"{log_prefix('Task', task_id)} 收到取消生图任务请求")
         if record.task and not record.task.done():
             record.task.cancel()
-            return True, f"✅ 已请求取消任务: {task_id}"
+            warning = (
+                "（仅请求停止本地等待，远端可能继续运行，请查看任务详情）"
+                if record.remote_status()
+                else ""
+            )
+            return True, f"✅ 已请求取消任务: {task_id}{warning}"
 
         self.mark_generation_task_cancelled(task_id)
         return True, f"✅ 任务已取消: {task_id}"

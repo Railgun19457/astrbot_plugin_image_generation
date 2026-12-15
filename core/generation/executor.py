@@ -689,6 +689,16 @@ class GenerationExecutor:
         if cfg:
             name = cfg.extra.get("schedule_group") or cfg.name
             group = self.groups.setdefault(name, Group())
+            if cfg.type.value == "custom_http" and request.task_id:
+                record = self.task_manager.get_generation_task(request.task_id)
+                if record:
+                    request.remote = record.remote_jobs.setdefault(
+                        str(request.batch_index), {}
+                    )
+                    request.checkpoint = self.task_manager.checkpoint_remote
+                    request.preserving = (
+                        self.task_manager.is_preserving_active_tasks_for_reload
+                    )
             request.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
         return await active_generator.generate_preconverted(
             request, images=request.images

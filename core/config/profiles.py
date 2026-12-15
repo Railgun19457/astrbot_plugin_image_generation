@@ -12,6 +12,38 @@ LISTS = ("aliases", "shortcut_commands", "tags", "aspect_ratios", "resolutions")
 SWITCHES = ("auto_select", "selectable", "enabled", "text_to_image", "edit", "gif")
 
 
+def extension_defaults(row):
+    result = {}
+    specs = row.get("parameters", {})
+    if not isinstance(specs, dict):
+        raise ValueError("模型 parameters 应为对象")
+    for key, spec in specs.items():
+        if not re.fullmatch(
+            r"seed|negative_prompt|steps|cfg_scale|sampler|quality|output_format|extra_[a-z0-9_]+",
+            key,
+        ) or not isinstance(spec, dict):
+            raise ValueError("非法模型扩展参数")
+        kind = spec.get("type")
+        value = spec.get("default")
+        if type(value) not in {
+            "int": (int,),
+            "number": (int, float),
+            "string": (str,),
+            "bool": (bool,),
+        }.get(kind, ()):
+            raise ValueError(f"{key} 默认值类型错误")
+        if "enum" in spec and (
+            not isinstance(spec["enum"], list) or value not in spec["enum"]
+        ):
+            raise ValueError(f"{key} 不在允许的枚举中")
+        if kind in ("int", "number") and not spec.get(
+            "min", value
+        ) <= value <= spec.get("max", value):
+            raise ValueError(f"{key} 超出允许范围")
+        result[key] = value
+    return result
+
+
 def profiles(providers):
     result = {}
     used = {
@@ -28,7 +60,7 @@ def profiles(providers):
             row = rows.get(model, {})
             if not isinstance(row, dict):
                 raise ValueError(f"{key} 模型配置应为对象")
-            data = {}
+            data = {"parameters": list(extension_defaults(row))}
             for field in LISTS:
                 values = row.get(field, [])
                 if not isinstance(values, list) or not all(

@@ -3,6 +3,7 @@
 import re
 
 from astrbot.core.star.filter.command import CommandFilter
+from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.register.star_handler import (
     EventType,
     get_handler_or_create,
@@ -30,7 +31,7 @@ def occupied_commands():
         name.casefold()
         for handler in star_handlers_registry
         for item in handler.event_filters
-        if isinstance(item, CommandFilter)
+        if isinstance(item, (CommandFilter, CommandGroupFilter))
         for name in item.get_complete_command_names()
     }
 

@@ -1,17 +1,38 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import copy
+import hashlib
 import json
 import re
 import time
+from dataclasses import replace
 from typing import Any
 
-from astrbot.api import logger
+import aiohttp
 
 from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import UNSPECIFIED_OPTION
-from ..core.shared.logging import safe_log_error_body, safe_log_url
-from ..core.shared.types import GenerationRequest, ImageCapability, ImageData
+from ..core.adapters.http_transport import (
+    MAX_RESPONSE,
+    ProtocolError,
+    bounded_read,
+    download,
+    endpoint_url,
+    verify_image,
+)
+from ..core.adapters.scheduling import Dispatch, Group, retry_after
+from ..core.shared.constants import (
+    RESOLUTION_1K_MAP,
+    RESOLUTION_2K_MAP,
+    UNSPECIFIED_OPTION,
+)
+from ..core.shared.types import (
+    GenerationRequest,
+    GenerationResult,
+    ImageCapability,
+    ImageData,
+)
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 EXACT_PLACEHOLDER_PATTERN = re.compile(r"^\{([a-zA-Z0-9_]+)\}$")
@@ -26,103 +47,324 @@ class CustomHTTPAdapter(BaseImageAdapter):
         """Return adapter capabilities."""
         return self._get_configured_capabilities()
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
-        """Execute one custom HTTP image generation request."""
-        start_time = time.time()
-        context = self._build_placeholder_context(request)
+    def signature(self):
+        # Reject stale recovery when the destination, credentials or protocol changed.
+        data = [self.base_url, self.model, self.api_keys, self.config.extra]
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
-        url = self._build_url(context)
-        if not url:
-            return None, "未配置请求 URL"
+    async def _generate_once(self, request):
+        return await self.generate(request)
 
-        headers, headers_error = self._load_json_object_template(
-            "headers_json",
-            default={
-                "Authorization": "Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            context=context,
-        )
-        if headers_error:
-            return None, headers_error
-
-        query_params, query_error = self._load_json_object_template(
-            "query_params_json",
-            default={},
-            context=context,
-        )
-        if query_error:
-            return None, query_error
-
-        payload, payload_error = self._load_json_object_template(
-            "payload_json",
-            default={"model": "{model}", "prompt": "{prompt}"},
-            context=context,
-        )
-        if payload_error:
-            return None, payload_error
-
-        method = self._request_method()
-        kwargs: dict[str, Any] = {
-            "headers": self._normalize_headers(headers),
-            "params": query_params or None,
-            "proxy": self.proxy,
-            "timeout": self._get_timeout(),
-        }
-        if method not in {"GET", "DELETE"}:
-            kwargs["json"] = payload
-
-        self._log_request_overview(
-            request,
-            url,
-            method=method,
-            payload=payload,
-        )
-        if method not in {"GET", "DELETE"}:
-            self._log_debug_json("请求", payload, request.task_id)
-
+    async def generate(self, request):
+        # Request-local stage options never mutate a pooled adapter.
+        worker = copy.copy(self)
+        worker.config = replace(self.config, extra=dict(self.config.extra))
+        worker.dispatch = request.dispatch or Dispatch(Group(), self.config.extra)
+        worker.request = request
+        worker.base_signature = self.signature()
+        worker.download_count = 0
+        worker.image_bytes = 0
         try:
-            async with self._get_session().request(method, url, **kwargs) as response:
-                duration = time.time() - start_time
-                body = await response.read()
-                self._log_response_status(request, response.status, duration)
-                if response.status not in self._success_status_codes():
-                    error_text = body.decode("utf-8", errors="replace")
-                    self._log_api_error(
-                        request,
-                        response.status,
-                        duration,
-                        error_text,
-                        label="自定义 HTTP 错误",
-                    )
-                    return None, self._format_api_error_message(
-                        response.status,
-                        error_text,
-                    )
-
-                content_type = response.headers.get("Content-Type", "").lower()
-                if content_type.startswith("image/"):
-                    return [body], None
-
-                response_data, parse_error = self._parse_json_response(body)
-                if parse_error:
-                    return None, parse_error
-
-                if error_message := self._extract_error_message(response_data):
-                    return None, error_message
-
-                images = await self._extract_images(response_data, request.task_id)
-                if images:
-                    return images, None
-                return None, "响应中未找到图片数据"
-        except Exception as exc:  # noqa: BLE001
-            duration = time.time() - start_time
-            self._log_request_exception(
-                request, duration, exc, label="自定义 HTTP 请求异常"
+            worker.context = self._build_placeholder_context(request)
+            return GenerationResult(images=await worker._run())
+        except ProtocolError as exc:
+            return GenerationResult(error=str(exc), stop_failover=True)
+        except TimeoutError:
+            return GenerationResult(
+                error="HTTP 任务超时，远端结果待核实", stop_failover=True
             )
-            return None, safe_log_error_body(exc)
+        except Exception:
+            # Never log URLs, headers, exception text or a raw provider response.
+            return GenerationResult(
+                error="HTTP 请求失败或配置错误，未重复提交", stop_failover=True
+            )
+
+    def _note(self, stage, **fields):
+        job = self.request.remote
+        for field in ("position", "progress", "eta"):
+            job.pop(field, None)
+        job.update(
+            stage=stage, updated=time.time(), signature=self.base_signature, **fields
+        )
+        if self.request.checkpoint:
+            self.request.checkpoint()
+
+    def _first(self, data, path):
+        values = self._extract_path_values(data, path)
+        return values[0] if values else None
+
+    def _object(self, raw, default):
+        value = (
+            json.loads(raw)
+            if isinstance(raw, str) and raw.strip()
+            else (default if raw in ("", None) else raw)
+        )
+        if not isinstance(value, dict):
+            raise ProtocolError("HTTP 模板应为 JSON 对象")
+        return value
+
+    def _stage(self, name):
+        cfg = self.config.extra
+        default_method = {"submit": self._request_method(), "cancel": "DELETE"}.get(
+            name, "GET"
+        )
+        data = self._object(cfg.get(name + "_json"), {}).copy()
+        if name == "submit":
+            data = {
+                "endpoint": cfg.get("endpoint", ""),
+                "query": self._object(cfg.get("query_params_json"), {}),
+                "body": self._object(
+                    cfg.get("payload_json"), {"model": "{model}", "prompt": "{prompt}"}
+                ),
+                "codes": list(self._success_status_codes()),
+                "error_path": cfg.get("error_result_path"),
+                **data,
+            }
+            if self.request.images:
+                data.update(self._object(cfg.get("edit_json"), {}))
+        data.setdefault("method", default_method)
+        data.setdefault(
+            "headers",
+            self._object(
+                cfg.get("headers_json"), {"Authorization": "Bearer {api_key}"}
+            ),
+        )
+        return data
+
+    def _build(self, stage):
+        method = stage["method"].upper()
+        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+            raise ProtocolError("HTTP Method 无效")
+        url = endpoint_url(self.base_url, stage.get("endpoint", ""), self.context)
+        headers = self._normalize_headers(
+            self._render_template_value(stage["headers"], self.context)
+        )
+        kwargs = dict(
+            headers=headers,
+            params=self._render_template_value(stage.get("query", {}), self.context),
+            timeout=self._get_timeout(),
+            proxy=self.proxy,
+            allow_redirects=False,
+        )
+        if method not in {"GET", "DELETE"} or stage.get("send_body"):
+            body = self._render_template_value(stage.get("body", {}), self.context)
+            if stage.get("multipart_field"):
+                form = aiohttp.FormData()
+                for key, val in body.items():
+                    form.add_field(
+                        key, val if isinstance(val, str) else json.dumps(val)
+                    )
+                for i, img in enumerate(self.request.images):
+                    form.add_field(
+                        stage["multipart_field"],
+                        img.data,
+                        filename=f"reference-{i}",
+                        content_type=img.mime_type,
+                    )
+                kwargs["headers"] = {
+                    k: v for k, v in headers.items() if k.lower() != "content-type"
+                }
+                kwargs["data"] = form
+            else:
+                kwargs["json"] = body
+        return method, url, kwargs
+
+    async def _exchange(self, name, stage, lease=None):
+        submit = name == "submit"
+        for attempt in range(self.max_retry_attempts):
+            method, url, kwargs = self._build(stage)
+            delay = (
+                self.config.extra.get("retry_backoff_ms", 1000)
+                / 1000
+                * 2 ** min(attempt, 5)
+            )
+            try:
+                async with self.dispatch.slot(submit=submit):
+                    if submit:
+                        self.result_base = url
+                        if not lease:
+                            self._note("sync_submitting", submitted=time.time())
+                        if lease:
+                            self._note("submitting", submitted=time.time())
+                            lease.pending = True
+                    async with aiohttp.ClientSession(
+                        cookie_jar=aiohttp.DummyCookieJar()
+                    ) as session:
+                        async with session.request(method, url, **kwargs) as response:
+                            status = response.status
+                            if status == 429:
+                                if lease:
+                                    lease.pending = False
+                                delay = max(
+                                    delay,
+                                    retry_after(response.headers.get("Retry-After")),
+                                )
+                                if submit:
+                                    group = self.dispatch.group
+                                    group.next_submit = max(
+                                        group.next_submit, time.monotonic() + delay
+                                    )
+                            elif (
+                                status in stage.get("codes", [200])
+                                and 200 <= status < 300
+                            ):
+                                body = await bounded_read(response)
+                                if response.content_type.startswith(
+                                    "image/"
+                                ) and name in ("submit", "result"):
+                                    return verify_image(body, response.content_type)
+                                data = json.loads(body) if body else {}
+                                if stage.get("success_path"):
+                                    actual = self._first(data, stage["success_path"])
+                                    if actual is None or not any(
+                                        type(actual) is type(v) and actual == v
+                                        for v in stage.get("success_values", [True])
+                                    ):
+                                        raise ProtocolError(f"{name} 业务条件未满足")
+                                error_path = stage.get("error_path")
+                                if error_path and self._first(data, error_path):
+                                    raise ProtocolError(f"{name} 返回业务错误")
+                                if (
+                                    submit
+                                    and not error_path
+                                    and self._extract_error_message(data)
+                                ):
+                                    raise ProtocolError("提交返回业务错误")
+                                return data
+                            elif status < 500 or submit or name == "cancel":
+                                raise ProtocolError(f"{name} HTTP {status}")
+            except (aiohttp.ClientError, TimeoutError):
+                if submit or name == "cancel":
+                    raise ProtocolError(f"{name} 响应丢失，结果待核实") from None
+            if attempt + 1 == self.max_retry_attempts or name == "cancel":
+                raise ProtocolError(f"{name} 请求失败或被限流")
+            await asyncio.sleep(delay)
+
+    async def _run(self):
+        cfg = self.config.extra
+        submit = self._stage("submit")
+        for key in ("image_path", "image_type"):
+            if key in submit:
+                cfg["image_result_" + key[6:]] = submit[key]
+        if cfg.get("request_mode", "sync") == "sync":
+            if self.request.remote:
+                raise ProtocolError("存在远端记录，已阻止重复提交")
+            images = await self._images(await self._exchange("submit", submit))
+            self._note("success")
+            return images
+        poll = self._stage("poll")
+        result = self._stage("result")
+        cancel = self._stage("cancel")
+        if (
+            not poll.get("endpoint")
+            or not poll.get("status_path")
+            or not submit.get("task_id_path")
+        ):
+            raise ProtocolError("异步模式缺少提交 ID 路径或轮询配置")
+        states = {}
+        for label in ("pending", "running", "success", "failure", "cancelled"):
+            mapping = poll.get(label + "_states", [label])
+            if not isinstance(mapping, list) or any(
+                type(v) not in (str, int, bool, float) for v in mapping
+            ):
+                raise ProtocolError("状态映射应为简单值列表")
+            for value in mapping:
+                token = json.dumps(value)
+                if token in states:
+                    raise ProtocolError("远端状态映射重复")
+                states[token] = label
+        interval = max(0.1, float(poll.get("interval_seconds", 5)))
+        job = self.request.remote
+        if job and (not job.get("id") or job.get("signature") != self.base_signature):
+            raise ProtocolError("远端任务待人工核对")
+        self.result_base = self._build(submit)[1]
+        self.context["task_id"] = job.get("id", "preview")
+        for stage in (poll, result, cancel):
+            if stage.get("endpoint"):
+                self._build(stage)
+        self.context["task_id"] = self.request.task_id or ""
+        remaining = (cfg.get("task_timeout") or 600) - max(
+            0, time.time() - job.get("submitted", time.time())
+        )
+        if remaining <= 0:
+            raise ProtocolError("任务等待时间已过期")
+        async with asyncio.timeout(remaining):
+            async with self.dispatch.group.inflight(
+                cfg.get("max_inflight", 0)
+            ) as lease:
+                try:
+                    if not job:
+                        data = await self._exchange("submit", submit, lease)
+                        remote_id = self._first(data, submit["task_id_path"])
+                        if (
+                            type(remote_id) not in (str, int)
+                            or not re.fullmatch(r"[\w.:/-]{1,256}", str(remote_id))
+                            or str(remote_id) in self.api_keys
+                        ):
+                            raise ProtocolError("未获得有效远端 ID，提交结果待核实")
+                        self._note("submitted", id=str(remote_id))
+                    lease.pending = True
+                    self.context["task_id"] = job["id"]
+                    while True:
+                        data = await self._exchange("poll", poll)
+                        state = states.get(
+                            json.dumps(self._first(data, poll["status_path"]))
+                        )
+                        if not state:
+                            raise ProtocolError("未识别的远端任务状态")
+                        metrics = {}
+                        for field in ("progress", "position", "eta"):
+                            if path := poll.get(field + "_path"):
+                                value = self._first(data, path)
+                                if type(value) in (int, float) and 0 <= value < 1e12:
+                                    metrics[field] = value
+                        lease.pending = state in ("pending", "running")
+                        self._note(state, **metrics)
+                        if state == "success":
+                            break
+                        if not lease.pending:
+                            raise ProtocolError("远端任务失败或已取消")
+                        await asyncio.sleep(interval)
+                except asyncio.CancelledError:
+                    if lease.pending and not (
+                        self.request.preserving and self.request.preserving()
+                    ):
+                        if (
+                            not job.get("id")
+                            or not cancel.get("enabled")
+                            or not cancel.get("endpoint")
+                        ):
+                            self._note("local_stopped_remote_unknown")
+                        else:
+                            try:
+                                async with asyncio.timeout(8):
+                                    await self._exchange("cancel", cancel)
+                                confirmed = bool(
+                                    cancel.get("success_path")
+                                    or cancel.get("confirm_on_http")
+                                )
+                                lease.pending = not confirmed
+                                self._note(
+                                    "cancelled" if confirmed else "cancel_requested"
+                                )
+                            except Exception:
+                                self._note("cancel_failed")
+                    raise
+            if result.get("endpoint"):
+                data = await self._exchange("result", result)
+            if "image_path" in result:
+                cfg["image_result_path"] = result["image_path"]
+            if "image_type" in result:
+                cfg["image_result_type"] = result["image_type"]
+            return await self._images(data)
+
+    async def _images(self, data):
+        if isinstance(data, bytes):
+            return [data]
+        images = await self._extract_images(data, self.request.task_id)
+        if not images:
+            raise ProtocolError("响应中未找到图片数据")
+        return images
 
     def _request_method(self) -> str:
         method = str(self.config.extra.get("request_method") or "POST").strip().upper()
@@ -147,18 +389,6 @@ class CustomHTTPAdapter(BaseImageAdapter):
                 continue
         return result or {200}
 
-    def _build_url(self, context: dict[str, Any]) -> str:
-        endpoint = str(self.config.extra.get("endpoint") or "").strip()
-        if endpoint.startswith(("http://", "https://")):
-            return self._render_template_string(endpoint, context)
-
-        base = (self.base_url or "").rstrip("/")
-        if not base:
-            return ""
-        if not endpoint:
-            return self._render_template_string(base, context)
-        return self._render_template_string(f"{base}/{endpoint.lstrip('/')}", context)
-
     def _build_placeholder_context(self, request: GenerationRequest) -> dict[str, Any]:
         image_base64 = [self._image_to_base64(image) for image in request.images]
         image_data_urls = [
@@ -169,11 +399,25 @@ class CustomHTTPAdapter(BaseImageAdapter):
 
         aspect_ratio = self._placeholder_optional(request.aspect_ratio)
         resolution = self._placeholder_optional(request.resolution)
+        table = RESOLUTION_2K_MAP if resolution == "2K" else RESOLUTION_1K_MAP
+        size = table.get(aspect_ratio or "1:1", "1024x1024")
+        width, height = map(int, size.split("x"))
+        if resolution in ("4K", "1.5K"):
+            scale = 4 if resolution == "4K" else 1.5
+            width, height = int(width * scale), int(height * scale)
         first_base64 = image_base64[0] if image_base64 else ""
         first_data_url = image_data_urls[0] if image_data_urls else ""
         first_mime_type = image_mime_types[0] if image_mime_types else ""
 
+        from ..core.config.profiles import extension_defaults
+
+        row = self.config.extra.get("model_profiles", {}).get(self.model, {})
         return {
+            **extension_defaults(row),
+            "width": width,
+            "height": height,
+            "size": f"{width}x{height}",
+            "gif_requested": request.gif_requested,
             "prompt": request.prompt,
             "model": self.model or "",
             "api_key": self._get_current_api_key(),
@@ -211,32 +455,6 @@ class CustomHTTPAdapter(BaseImageAdapter):
     def _image_to_base64(self, image: ImageData) -> str:
         return base64.b64encode(image.data).decode("ascii")
 
-    def _load_json_object_template(
-        self,
-        key: str,
-        *,
-        default: dict[str, Any],
-        context: dict[str, Any],
-    ) -> tuple[dict[str, Any], str | None]:
-        raw = self.config.extra.get(key)
-        if raw in (None, ""):
-            parsed: Any = default
-        elif isinstance(raw, dict):
-            parsed = raw
-        elif isinstance(raw, str):
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                logger.warning(f"{self._get_log_prefix()} {key} JSON 解析失败: {exc}")
-                return {}, f"{key} JSON 解析失败: {exc}"
-        else:
-            return {}, f"{key} 必须是 JSON 对象"
-
-        rendered = self._render_template_value(parsed, context)
-        if not isinstance(rendered, dict):
-            return {}, f"{key} 必须是 JSON 对象"
-        return rendered, None
-
     def _render_template_value(self, value: Any, context: dict[str, Any]) -> Any:
         if isinstance(value, dict):
             rendered: dict[str, Any] = {}
@@ -256,13 +474,17 @@ class CustomHTTPAdapter(BaseImageAdapter):
             return [self._render_template_value(item, context) for item in value]
         if isinstance(value, str):
             if match := EXACT_PLACEHOLDER_PATTERN.match(value):
-                return context.get(match.group(1), value)
+                if match[1] not in context:
+                    raise ProtocolError("模板占位符未定义: " + match[1][:40])
+                return context[match[1]]
             return self._render_template_string(value, context)
         return value
 
     def _render_template_string(self, value: str, context: dict[str, Any]) -> str:
         def replace(match: re.Match[str]) -> str:
-            placeholder_value = context.get(match.group(1), match.group(0))
+            if match[1] not in context:
+                raise ProtocolError("模板占位符未定义: " + match[1][:40])
+            placeholder_value = context[match[1]]
             if isinstance(placeholder_value, (dict, list)):
                 return json.dumps(placeholder_value, ensure_ascii=False)
             if placeholder_value is None:
@@ -285,18 +507,6 @@ class CustomHTTPAdapter(BaseImageAdapter):
                 continue
             normalized[header_name] = header_value
         return normalized
-
-    def _parse_json_response(self, body: bytes) -> tuple[Any, str | None]:
-        try:
-            text = body.decode("utf-8")
-        except UnicodeDecodeError:
-            return None, "响应不是 JSON 且不是图片数据"
-
-        try:
-            return json.loads(text), None
-        except json.JSONDecodeError as exc:
-            logger.warning(f"{self._get_log_prefix()} 响应 JSON 解析失败: {exc}")
-            return None, f"响应 JSON 解析失败: {exc}"
 
     def _extract_error_message(self, response_data: Any) -> str | None:
         configured_path = str(self.config.extra.get("error_result_path") or "").strip()
@@ -384,16 +594,38 @@ class CustomHTTPAdapter(BaseImageAdapter):
         raw = value.strip()
         if not raw:
             return []
-        if raw.startswith(("http://", "https://")):
-            downloaded = await self._download_image_from_url(raw, task_id)
-            return [downloaded] if downloaded else []
+        mime = None
         if raw.startswith("data:image/"):
+            mime = raw[5:].split(";", 1)[0]
             decoded = self._decode_base64(raw)
-            return [decoded] if decoded else []
-        if result_type in {"auto", "base64", "b64_json"}:
+        elif (
+            raw.startswith(("http://", "https://", "./"))
+            or result_type == "url"
+            or (raw.startswith("/") and not raw.startswith("/9j"))
+        ):
+            self.download_count += 1
+            if self.download_count > 16:
+                raise ProtocolError("返回图片过多")
+            headers = self._object(self.config.extra.get("download_headers_json"), {})
+            async with self.dispatch.slot():
+                decoded = await download(
+                    raw,
+                    self.result_base,
+                    self._normalize_headers(
+                        self._render_template_value(headers, self.context)
+                    ),
+                    self._get_download_timeout(),
+                )
+        elif result_type in ("auto", "base64", "b64_json"):
             decoded = self._decode_base64(raw)
-            return [decoded] if decoded else []
-        return []
+        else:
+            return []
+        if not decoded:
+            return []
+        self.image_bytes += len(decoded)
+        if self.image_bytes > MAX_RESPONSE:
+            raise ProtocolError("图片总量过大")
+        return [verify_image(decoded, mime)]
 
     async def _decode_image_dict(
         self, value: dict[str, Any], result_type: str, task_id: str | None
@@ -424,28 +656,6 @@ class CustomHTTPAdapter(BaseImageAdapter):
             return None
         padding = "=" * (-len(raw) % 4)
         try:
-            return base64.b64decode(raw + padding)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                f"{self._get_log_prefix()} Base64 解码失败: {safe_log_error_body(exc)}"
-            )
+            return base64.b64decode(raw + padding, validate=True)
+        except ValueError:
             return None
-
-    async def _download_image_from_url(
-        self, url: str, task_id: str | None = None
-    ) -> bytes | None:
-        prefix = self._get_log_prefix(task_id)
-        try:
-            async with self._get_session().get(
-                url,
-                proxy=self.proxy,
-                timeout=self._get_download_timeout(),
-            ) as response:
-                if response.status == 200:
-                    return await response.read()
-                logger.error(
-                    f"{prefix} 下载图像失败: {response.status} - {safe_log_url(url)}"
-                )
-        except Exception as exc:  # noqa: BLE001
-            logger.error(f"{prefix} 下载图像出错: {safe_log_error_body(exc)}")
-        return None

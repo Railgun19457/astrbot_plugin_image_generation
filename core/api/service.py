@@ -81,9 +81,17 @@ class ImageGenerationServiceImpl(ImageGenerationService):
     async def get_generation_task(
         self,
         task_id: str,
+        *,
+        unified_msg_origin: str | None = None,
     ) -> ImageGenerationTaskSnapshot | None:
         """Return one task snapshot by task id."""
         record = self._plugin.task_manager.get_generation_task(task_id.strip())
+        if (
+            record
+            and unified_msg_origin is not None
+            and unified_msg_origin != record.unified_msg_origin
+        ):
+            return None
         return self._snapshot(record) if record else None
 
     async def cancel_generation_task(
@@ -252,6 +260,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             task_id=record.task_id,
             status=record.status.value,
             active=record.is_active,
+            remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,
             result_count=record.result_count,

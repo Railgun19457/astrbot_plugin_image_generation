@@ -82,6 +82,9 @@ class GenerationRequest:
         compare=False,
     )
     gif_requested: bool = False
+    remote: dict = field(default_factory=dict, repr=False)
+    checkpoint: Callable[[], None] | None = field(default=None, repr=False)
+    preserving: Callable[[], bool] | None = field(default=None, repr=False)
     dispatch: object | None = field(default=None, repr=False, compare=False)
 
 

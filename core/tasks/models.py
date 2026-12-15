@@ -106,6 +106,20 @@ class GenerationTaskRecord:
     conversation_id: str = ""
     model: str = ""
     model_locked: bool = False
+    remote_jobs: dict[str, dict] = field(default_factory=dict)
+
+    def remote_status(self):
+        return {
+            index: {
+                field: value
+                for field, value in job.items()
+                if field
+                in {"stage", "progress", "position", "eta", "updated", "submitted"}
+            }
+            for index, job in self.remote_jobs.items()
+            if job
+        }
+
     prompt: str = ""
     preset: str | None = None
     preset_label: str = "预设"
