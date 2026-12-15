@@ -714,7 +714,16 @@ class GenerationExecutor:
         if primary_result and not primary_result.error and primary_result.images:
             return primary_result, primary_key
 
-        if not self.generator_pool or not primary_key:
+        record = (
+            self.task_manager.get_generation_task(request.task_id)
+            if request.task_id
+            else None
+        )
+        if (
+            (record and record.model_locked)
+            or not self.generator_pool
+            or not primary_key
+        ):
             return primary_result, primary_key
 
         candidates = self.config_manager.resolve_failover_candidates(primary_key)
@@ -730,6 +739,18 @@ class GenerationExecutor:
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
         for cand_key, reason, cand_cfg in candidates:
+            profile = self.config_manager.catalog.get(cand_key)
+            if profile:
+                from ..config.profiles import incompatible
+
+                if incompatible(
+                    profile,
+                    len(request.images),
+                    request.gif_requested,
+                    request.aspect_ratio,
+                    request.resolution,
+                ):
+                    continue
             cand_gen = self.generator_pool.get_or_create(cand_cfg)
             if not cand_gen.adapter:
                 continue

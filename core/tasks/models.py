@@ -105,6 +105,7 @@ class GenerationTaskRecord:
     resolution: str
     conversation_id: str = ""
     model: str = ""
+    model_locked: bool = False
     prompt: str = ""
     preset: str | None = None
     preset_label: str = "预设"

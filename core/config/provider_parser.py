@@ -237,8 +237,15 @@ class ConfigProviderParserMixin:
                 and target_model not in cfg.available_models
             ):
                 continue
+            row = cfg.extra.get("model_profiles", {}).get(target_model, {})
+            capabilities = dict(cfg.capability_options)
+            if "references" in row:
+                capabilities["image_to_image"] = row["references"] != "none"
+            if "text_to_image" in row:
+                capabilities["text_to_image"] = row["text_to_image"]
             return replace(
                 cfg,
+                capability_options=capabilities,
                 model=target_model,
                 available_models=self._build_model_choices(
                     provider_configs,

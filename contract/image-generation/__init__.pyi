@@ -76,6 +76,7 @@ class ImageGenerationTaskSnapshot(TypedDict):
 class ImageGenerationModelList(TypedDict):
     """Configured model keys and the effective session and global default keys."""
 
+    model_details: NotRequired[dict[str, dict[str, object]]]
     available_models: list[str]
     current_model: str
     global_default_model: str

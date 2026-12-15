@@ -182,6 +182,7 @@ class TaskManager(
         resolution: str,
         conversation_id: str = "",
         model: str = "",
+        model_locked: bool = False,
         preset: str | None = None,
         preset_label: str = "预设",
         usage_scope: str = "",
@@ -226,6 +227,7 @@ class TaskManager(
             requested_count=safe_requested_count,
             aspect_ratio=aspect_ratio,
             resolution=resolution,
+            model_locked=model_locked,
             model=str(model or "").strip(),
             preset=preset,
             preset_label=preset_label,
@@ -392,8 +394,7 @@ class TaskManager(
                         )
                     ]
                     record.result_paths = existing_paths
-                    if record.result_count > len(existing_paths):
-                        record.result_count = len(existing_paths)
+                    record.result_count = min(record.result_count, len(existing_paths))
                     for item in record.items.values():
                         if item.status == GenerationTaskItemStatus.RUNNING:
                             item.status = GenerationTaskItemStatus.PENDING
