@@ -72,6 +72,9 @@ class ConfigProviderParserMixin:
                 continue
             if parsed := self._parse_provider_config(provider_item, gen_cfg):
                 provider_configs.append(parsed)
+        from ..adapters.scheduling import merge_limits
+
+        merge_limits(provider_configs)
         return provider_configs
 
     def _parse_provider_config(
@@ -250,6 +253,10 @@ class ConfigProviderParserMixin:
 
             row = model_row(cfg, target_model)
             capabilities = dict(cfg.capability_options)
+            if row.get("aspect_ratios"):
+                capabilities["aspect_ratio"] = True
+            if row.get("resolutions"):
+                capabilities["resolution"] = True
             if "references" in row:
                 capabilities["image_to_image"] = row["references"] != "none"
             if "text_to_image" in row:

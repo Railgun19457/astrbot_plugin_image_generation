@@ -423,7 +423,7 @@ class BaseImageAdapter(abc.ABC):
                 f"{prefix} 生图请求尝试失败 ({attempt + 1}/{self.max_retry_attempts}): "
                 f"{safe_log_text(last_error, 200)}"
             )
-            if self._extract_status_code(last_error) == 429:
+            if self._extract_status_code(last_error) in {401, 403, 429}:
                 return GenerationResult(error=last_error, stop_failover=True)
             if not self._is_retryable_error(last_error):
                 logger.warning(

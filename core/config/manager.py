@@ -197,6 +197,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for key, row in self.catalog.items()
             for cmd in row["shortcut_commands"]
         }
+        self.show_route = model_routing_cfg.get("show_route") is True
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         self._all_provider_configs = all_provider_configs
@@ -705,6 +706,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ):
                 target_section[field_key] = copy.deepcopy(existing_section[field_key])
 
+        from .http_settings import validate_http
+
+        for item in next_page.get("api_providers", []):
+            if isinstance(item, dict):
+                validate_http(item)
         self._validate_page_settings(next_page)
         catalog = profiles(
             self._load_provider_configs(next_page.get("api_providers", []), {})

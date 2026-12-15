@@ -687,7 +687,11 @@ class GenerationExecutor:
         """Provider waits precede the global HTTP permit."""
         cfg = active_generator.adapter_config
         if cfg:
-            name = cfg.extra.get("schedule_group") or cfg.name
+            name = (
+                ("group:" + cfg.extra["schedule_group"])
+                if cfg.extra.get("schedule_group")
+                else "provider:" + cfg.name
+            )
             group = self.groups.setdefault(name, Group())
             if cfg.type.value == "custom_http" and request.task_id:
                 record = self.task_manager.get_generation_task(request.task_id)

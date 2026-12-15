@@ -45,6 +45,24 @@ def validate_schedule(item):
             raise ValueError(f"调度配置 {key} 超出范围")
 
 
+def merge_limits(providers):
+    """For a shared resource, apply the strictest nonzero limit consistently."""
+    groups = {}
+    for provider in providers:
+        group = provider.extra.get("schedule_group")
+        if group:
+            if not isinstance(group, str):
+                raise ValueError("调度组应为字符串")
+            groups.setdefault(group, []).append(provider.extra)
+    for members in groups.values():
+        for key in ("max_inflight", "max_requests", "min_interval_ms"):
+            values = [m[key] for m in members if m.get(key)]
+            if values:
+                limit = max(values) if key == "min_interval_ms" else min(values)
+                for m in members:
+                    m[key] = limit
+
+
 class Group:
     def __init__(self):
         self.lock = asyncio.Lock()
@@ -59,19 +77,31 @@ class Group:
         limit = config.get("max_requests", 0)
         interval = config.get("min_interval_ms", 0) / 1000
         async with self.lock if submit else nullcontext():
-            if submit:
-                await asyncio.sleep(max(0, self.next_submit - time.monotonic()))
-            async with self.changed:
-                await self.changed.wait_for(lambda: not limit or self.requests < limit)
-                self.requests += 1
-            try:
+            while True:
+                if submit:
+                    while (delay := self.next_submit - time.monotonic()) > 0:
+                        await asyncio.sleep(delay)
+                async with self.changed:
+                    await self.changed.wait_for(
+                        lambda: not limit or self.requests < limit
+                    )
+                    self.requests += 1
+                try:
+                    if global_limit:
+                        await global_limit.acquire()
+                except BaseException:
+                    await self.release()
+                    raise
+                # A simultaneous response may have extended Retry-After while
+                # this caller was waiting on the group/global semaphore.
+                now = time.monotonic()
+                if not submit or self.next_submit <= now:
+                    if submit:
+                        self.next_submit = now + interval
+                    break
                 if global_limit:
-                    await global_limit.acquire()
-            except BaseException:
+                    global_limit.release()
                 await self.release()
-                raise
-            if submit:
-                self.next_submit = time.monotonic() + interval
         try:
             yield
         finally:

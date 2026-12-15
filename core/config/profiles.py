@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import re
 
-from ..shared.constants import UNSPECIFIED_OPTION
+from ..shared.constants import RESOLUTION_1K_MAP, RESOLUTION_2K_MAP, UNSPECIFIED_OPTION
 from ..shared.types import AdapterType
 
 AUTO = {"自动", "auto"}
 LISTS = ("aliases", "shortcut_commands", "tags", "aspect_ratios", "resolutions")
 SWITCHES = ("auto_select", "selectable", "enabled", "text_to_image", "edit", "gif")
+
+
+def image_size(ratio, resolution):
+    ratio = ratio if ratio and ratio != UNSPECIFIED_OPTION else "1:1"
+    table = RESOLUTION_2K_MAP if resolution == "2K" else RESOLUTION_1K_MAP
+    if ratio in table:
+        width, height = map(int, table[ratio].split("x"))
+    else:
+        a, b = map(int, ratio.split(":"))
+        edge = 2048 if resolution == "2K" else 1024
+        width, height = (max(1, round(edge * i / max(a, b))) for i in (a, b))
+    scale = {"4K": 4, "1.5K": 1.5}.get(resolution, 1)
+    return int(width * scale), int(height * scale)
 
 
 def extension_defaults(row):
@@ -56,6 +69,14 @@ def model_row(provider, model):
         ),
         {},
     )
+    if (
+        provider.extra.get("track_availability")
+        and model in provider.extra.get("discovered_ids", [])
+        and not any(
+            item.get("id") == model for item in provider.extra.get("model_cache", [])
+        )
+    ):
+        remote = {"enabled": False}
     return {**remote, **manual}
 
 
@@ -71,11 +92,18 @@ def profiles(providers):
         if not isinstance(rows, dict):
             raise ValueError("model_profiles 应为按模型 ID 索引的对象")
         for model in provider.available_models:
-            key = f"{provider.name}/{model}"
+            key = f"{provider.name}/{model}" if provider.name else model
             row = model_row(provider, model)
             if not isinstance(row, dict):
                 raise ValueError(f"{key} 模型配置应为对象")
             data = {"parameters": list(extension_defaults(row))}
+            sizes = row.get("sizes", [])
+            if not isinstance(sizes, list) or not all(
+                isinstance(s, str) and re.fullmatch(r"[1-9]\d{0,4}[×x][1-9]\d{0,4}", s)
+                for s in sizes
+            ):
+                raise ValueError(f"{key} 原生尺寸应为 1024x1024 等格式")
+            data["sizes"] = [s.replace("×", "x") for s in sizes]
             for field in LISTS:
                 values = row.get(field, [])
                 if not isinstance(values, list) or not all(
@@ -119,6 +147,8 @@ def profiles(providers):
                 raise ValueError(f"{key} 参考图限制冲突")
             data.update(
                 references=refs,
+                supports_ratio=bool(data["aspect_ratios"] or caps.get("aspect_ratio")),
+                supports_resolution=bool(data["resolutions"] or caps.get("resolution")),
                 edit=row.get("edit", refs != "none"),
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
@@ -167,7 +197,19 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False):
         return "模型不支持文生图"
     if gif and not profile["gif"]:
         return "模型不支持 GIF"
+    if profile["sizes"]:
+        try:
+            w, h = image_size(ratio, resolution)
+        except (ValueError, ZeroDivisionError):
+            return "尺寸格式无效"
+        if f"{w}x{h}" not in profile["sizes"]:
+            return "模型仅支持尺寸：" + ", ".join(profile["sizes"])
     for value, field in ((ratio, "aspect_ratios"), (resolution, "resolutions")):
+        support = (
+            "supports_ratio" if field == "aspect_ratios" else "supports_resolution"
+        )
+        if value and value != UNSPECIFIED_OPTION and not profile[support]:
+            return "模型不支持指定宽高比或分辨率"
         if (
             value
             and value != UNSPECIFIED_OPTION

@@ -23,8 +23,6 @@ from ..core.adapters.http_transport import (
 )
 from ..core.adapters.scheduling import Dispatch, Group, retry_after
 from ..core.shared.constants import (
-    RESOLUTION_1K_MAP,
-    RESOLUTION_2K_MAP,
     UNSPECIFIED_OPTION,
 )
 from ..core.shared.types import (
@@ -136,6 +134,12 @@ class CustomHTTPAdapter(BaseImageAdapter):
         if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
             raise ProtocolError("HTTP Method 无效")
         url = endpoint_url(self.base_url, stage.get("endpoint", ""), self.context)
+        if any(
+            "{" in name
+            or name.casefold() in {"host", "transfer-encoding", "content-length"}
+            for name in stage["headers"]
+        ):
+            raise ProtocolError("禁止动态或保留请求头名")
         headers = self._normalize_headers(
             self._render_template_value(stage["headers"], self.context)
         )
@@ -172,6 +176,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
     async def _exchange(self, name, stage, lease=None):
         submit = name == "submit"
         for attempt in range(self.max_retry_attempts):
+            if self.request.retry_status_callback and (submit or attempt):
+                self.request.retry_status_callback(attempt + 1, self.max_retry_attempts)
             method, url, kwargs = self._build(stage)
             delay = (
                 self.config.extra.get("retry_backoff_ms", 1000)
@@ -193,6 +199,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
                         async with session.request(method, url, **kwargs) as response:
                             status = response.status
                             if status == 429:
+                                if submit:
+                                    self._note("rate_limited")
                                 if lease:
                                     lease.pending = False
                                 delay = max(
@@ -232,6 +240,19 @@ class CustomHTTPAdapter(BaseImageAdapter):
                                     raise ProtocolError("提交返回业务错误")
                                 return data
                             elif status < 500 or submit or name == "cancel":
+                                if submit and status in (
+                                    400,
+                                    401,
+                                    403,
+                                    404,
+                                    405,
+                                    413,
+                                    415,
+                                    422,
+                                ):
+                                    if lease:
+                                        lease.pending = False
+                                    self._note("rejected")
                                 raise ProtocolError(f"{name} HTTP {status}")
             except (aiohttp.ClientError, TimeoutError):
                 if submit or name == "cancel":
@@ -246,6 +267,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
         for key in ("image_path", "image_type"):
             if key in submit:
                 cfg["image_result_" + key[6:]] = submit[key]
+        if cfg.get("request_mode", "sync") not in ("sync", "async"):
+            raise ProtocolError("请求模式无效")
         if cfg.get("request_mode", "sync") == "sync":
             if self.request.remote:
                 raise ProtocolError("存在远端记录，已阻止重复提交")
@@ -261,18 +284,12 @@ class CustomHTTPAdapter(BaseImageAdapter):
             or not submit.get("task_id_path")
         ):
             raise ProtocolError("异步模式缺少提交 ID 路径或轮询配置")
-        states = {}
-        for label in ("pending", "running", "success", "failure", "cancelled"):
-            mapping = poll.get(label + "_states", [label])
-            if not isinstance(mapping, list) or any(
-                type(v) not in (str, int, bool, float) for v in mapping
-            ):
-                raise ProtocolError("状态映射应为简单值列表")
-            for value in mapping:
-                token = json.dumps(value)
-                if token in states:
-                    raise ProtocolError("远端状态映射重复")
-                states[token] = label
+        from ..core.config.http_settings import state_map
+
+        try:
+            states = state_map(poll)
+        except ValueError as exc:
+            raise ProtocolError(str(exc)) from None
         interval = max(0.1, float(poll.get("interval_seconds", 5)))
         job = self.request.remote
         if job and (not job.get("id") or job.get("signature") != self.base_signature):
@@ -280,8 +297,11 @@ class CustomHTTPAdapter(BaseImageAdapter):
         self.result_base = self._build(submit)[1]
         self.context["task_id"] = job.get("id", "preview")
         for stage in (poll, result, cancel):
-            if stage.get("endpoint"):
-                self._build(stage)
+            if (
+                stage.get("endpoint")
+                and self._build(stage)[1].origin() != self.result_base.origin()
+            ):
+                raise ProtocolError("异步各阶段必须与提交地址同源")
         self.context["task_id"] = self.request.task_id or ""
         remaining = (cfg.get("task_timeout") or 600) - max(
             0, time.time() - job.get("submitted", time.time())
@@ -299,7 +319,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                         if (
                             type(remote_id) not in (str, int)
                             or not re.fullmatch(r"[\w.:/-]{1,256}", str(remote_id))
-                            or str(remote_id) in self.api_keys
+                            or any(k and k in str(remote_id) for k in self.api_keys)
                         ):
                             raise ProtocolError("未获得有效远端 ID，提交结果待核实")
                         self._note("submitted", id=str(remote_id))
@@ -325,13 +345,17 @@ class CustomHTTPAdapter(BaseImageAdapter):
                         if not lease.pending:
                             raise ProtocolError("远端任务失败或已取消")
                         await asyncio.sleep(interval)
+                except (ProtocolError, TimeoutError, aiohttp.ClientError):
+                    if lease.pending:
+                        self._note("remote_unknown")
+                    raise
                 except asyncio.CancelledError:
                     if lease.pending and not (
                         self.request.preserving and self.request.preserving()
                     ):
                         if (
                             not job.get("id")
-                            or not cancel.get("enabled")
+                            or cancel.get("enabled") is not True
                             or not cancel.get("endpoint")
                         ):
                             self._note("local_stopped_remote_unknown")
@@ -341,7 +365,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                                     await self._exchange("cancel", cancel)
                                 confirmed = bool(
                                     cancel.get("success_path")
-                                    or cancel.get("confirm_on_http")
+                                    or cancel.get("confirm_on_http") is True
                                 )
                                 lease.pending = not confirmed
                                 self._note(
@@ -399,12 +423,9 @@ class CustomHTTPAdapter(BaseImageAdapter):
 
         aspect_ratio = self._placeholder_optional(request.aspect_ratio)
         resolution = self._placeholder_optional(request.resolution)
-        table = RESOLUTION_2K_MAP if resolution == "2K" else RESOLUTION_1K_MAP
-        size = table.get(aspect_ratio or "1:1", "1024x1024")
-        width, height = map(int, size.split("x"))
-        if resolution in ("4K", "1.5K"):
-            scale = 4 if resolution == "4K" else 1.5
-            width, height = int(width * scale), int(height * scale)
+        from ..core.config.profiles import image_size
+
+        width, height = image_size(aspect_ratio, resolution)
         first_base64 = image_base64[0] if image_base64 else ""
         first_data_url = image_data_urls[0] if image_data_urls else ""
         first_mime_type = image_mime_types[0] if image_mime_types else ""

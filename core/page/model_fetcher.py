@@ -293,6 +293,8 @@ async def custom_models(raw, base, key, proxy, timeout):
     try:
         spec = json.loads(raw) if isinstance(raw, str) else raw
         url = endpoint_url(base, spec["endpoint"], {})
+        if url.origin() != endpoint_url(base, "", {}).origin():
+            raise ValueError
         method = spec.get("method", "GET").upper()
         if method not in {"GET", "POST"}:
             raise ValueError
@@ -318,6 +320,8 @@ async def custom_models(raw, base, key, proxy, timeout):
                     raise ValueError
                 data = json.loads(await bounded_read(resp, 2 * 1024 * 1024))
         models = map_discovery(data, spec)
+        if key and key in json.dumps(models, ensure_ascii=False):
+            raise ValueError
         return {"models": models, "total": len(models), "source_url": str(url.origin())}
     except Exception:
         raise ValueError(

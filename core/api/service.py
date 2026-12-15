@@ -102,7 +102,9 @@ class ImageGenerationServiceImpl(ImageGenerationService):
     ) -> ImageGenerationOperationResult:
         """Cancel one active image generation task."""
         normalized_task_id = task_id.strip()
-        scope = str(unified_msg_origin or "").strip() or None
+        scope = (
+            str(unified_msg_origin).strip() if unified_msg_origin is not None else None
+        )
         ok, message = self._plugin.task_manager.cancel_generation_task(
             normalized_task_id,
             unified_msg_origin=scope,
@@ -123,6 +125,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self,
         task_id: str,
         *,
+        unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
         poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
@@ -131,6 +134,12 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         normalized_task_id = task_id.strip()
         task_manager = self._plugin.task_manager
         record = task_manager.get_generation_task(normalized_task_id)
+        if (
+            record
+            and unified_msg_origin is not None
+            and record.unified_msg_origin != unified_msg_origin
+        ):
+            record = None
         if record and record.is_active:
             record = await task_manager.wait_generation_task_done(
                 normalized_task_id, timeout_seconds=timeout_seconds
@@ -260,6 +269,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             task_id=record.task_id,
             status=record.status.value,
             active=record.is_active,
+            model=record.model,
             remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,

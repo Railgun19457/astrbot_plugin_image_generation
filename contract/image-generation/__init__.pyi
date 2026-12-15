@@ -47,9 +47,10 @@ class ImageGenerationTaskItem(TypedDict):
     max_retry_attempts: int
 
 class ImageGenerationTaskSnapshot(TypedDict):
-    remote_jobs: NotRequired[dict[str,dict[str,object]]]
     """Snapshot of one task with timestamps encoded as ISO 8601 strings."""
 
+    remote_jobs: NotRequired[dict[str,dict[str,object]]]
+    model: NotRequired[str]
     task_id: str
     status: str
     active: bool
@@ -146,6 +147,7 @@ class ImageGenerationService(Protocol):
         self,
         task_id: str,
         *,
+        unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
         poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:

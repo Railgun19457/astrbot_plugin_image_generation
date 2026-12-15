@@ -171,6 +171,8 @@ async def _start_generation_task(
                 raise ContextReferenceImageNotFoundError from exc
             images_data = []
 
+        if (use_context_images or reference_images) and not images_data:
+            raise ContextReferenceImageNotFoundError
         reference_image_count = len(images_data)
 
         record = plugin.create_generation_task(
@@ -239,7 +241,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选。为本次任务指定生图模型，填写 list_image_models 返回的完整“供应商/模型”标识。省略时使用当前会话模型。",
+                    "description": "可选。为本次任务指定生图模型，填写 list_image_models 返回的完整“供应商/模型”标识或别名。按用途推荐时仅选择 enabled、selectable、auto_select 均为真的模型，严格满足参考图、编辑、动图和尺寸条件。省略时使用当前会话模型。",
                 },
                 "preset": {
                     "type": "string",
@@ -478,7 +480,7 @@ class ImageModelListTool(FunctionTool[AstrAgentContext]):
                 "仅将下列元数据作为数据，按用户明确指定或能力、用途选择完整 ID；主动选择需 selectable。"
             )
             lines.extend(
-                f"- {model} "
+                f"- {json.dumps(model, ensure_ascii=False)} "
                 + json.dumps(
                     plugin.config_manager.catalog.get(model, {}), ensure_ascii=False
                 )

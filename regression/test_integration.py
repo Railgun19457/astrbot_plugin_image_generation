@@ -1,0 +1,363 @@
+"""Exercise the real queue, plugin service, configuration store and command path offline."""
+
+import asyncio
+import io
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from aiohttp import web
+from astrbot_plugin_image_generation import main
+from astrbot_plugin_image_generation.adapter.openai_adapter import OpenAIAdapter
+from astrbot_plugin_image_generation.core.config.store import default_page_settings
+from astrbot_plugin_image_generation.core.shared.types import (
+    AdapterConfig,
+    GenerationRequest,
+)
+from PIL import Image
+
+
+@pytest.fixture
+def plugin(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.StarTools, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(main, "get_astrbot_temp_path", lambda: str(tmp_path / "temp"))
+    monkeypatch.setattr(main.ImageGenerationPageAPI, "register", lambda self: None)
+    cfg = default_page_settings()
+    cfg["api_providers"] = [
+        {
+            "__template_key": "custom_http",
+            "name": "provider_a",
+            "base_url": "https://api.example.com",
+            "capability_options": ["文生图", "宽高比", "分辨率"],
+            "available_models": ["first", "second"],
+            "model_profiles": {
+                "second": {
+                    "aliases": ["动漫", "anime"],
+                    "auto_select": True,
+                    "shortcut_commands": ["动漫生图"],
+                }
+            },
+        }
+    ]
+    cfg["generation"].update(model="provider_a/first", max_image_count=4)
+    cfg["model_routing"]["auto_route"] = True
+    cfg["user_limits"].update(
+        rate_limit_seconds=0,
+        enable_user_daily_limit=True,
+        enable_group_daily_limit=True,
+        user_daily_limit_count=3,
+        group_daily_limit_count=4,
+    )
+    cfg["prompt_templates"]["preset_templates"] = [{"name": "夜景", "prompt": "柔光"}]
+    cfg["prompt_templates"]["personas"] = [{"name": "看板娘", "prompt": "红色衣服"}]
+    ctx = MagicMock()
+    ctx.send_message = AsyncMock(return_value=True)
+    return main.ImageGenerationPlugin(ctx, cfg)
+
+
+def test_command(plugin, monkeypatch):
+    calls = []
+    monkeypatch.setattr(plugin, "create_generation_task", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(
+        main, "collect_command_reference_images", AsyncMock(return_value=[])
+    )
+
+    async def invoke(text):
+        event = MagicMock(
+            message_str=text, unified_msg_origin="platform:GroupMessage:room"
+        )
+        event.get_message_str.return_value = text
+        event.is_at_or_wake_command = True
+        event.is_admin.return_value = False
+        event.plain_result.side_effect = lambda s: s
+        event.message_obj.message = []
+        extra = {}
+        event.set_extra.side_effect = extra.__setitem__
+        event.get_extra.side_effect = extra.get
+        event.get_sender_id.return_value = "member"
+        event.get_group_id.return_value = "room"
+        assert plugin.generate_image_command.image_filter.filter(event, {})
+        result = [x async for x in plugin.generate_image_command(event)]
+        event.stop_event.assert_called_once()
+        return result
+
+    async def check():
+        await plugin.initialize()
+        results = await asyncio.gather(
+            invoke("生图:动漫 夜景 看板娘 森林 16:9 2K 2"),
+            invoke("生图 一只猫"),
+            invoke("动漫生图 插画"),
+            invoke("生图：自动 森林"),
+            invoke("生图 --model ANIME 头像"),
+        )
+        assert len(calls) == 5, results
+        assert [c["model"] for c in calls].count("provider_a/second") == 4
+        chosen = next(c for c in calls if c["image_count"] == 2)
+        assert (
+            "动漫" not in chosen["prompt"]
+            and "红色衣服" in chosen["prompt"]
+            and "柔光" in chosen["prompt"]
+        )
+        assert (chosen["aspect_ratio"], chosen["resolution"]) == ("16:9", "2K")
+        assert "未知" in str(await invoke("生图:missing cat"))
+        assert len(calls) == 5 and plugin.session_model_store.all() == {}
+        assert plugin.resolve_session_model()[0] == "provider_a/first"
+        await plugin.terminate()
+
+    asyncio.run(check())
+
+
+def test_service(plugin, monkeypatch):
+    async def run():
+        image = io.BytesIO()
+        Image.new("RGB", (32, 32)).save(image, format="PNG")
+        submits = []
+
+        async def handler(req):
+            submits.append(await req.json())
+            return web.Response(body=image.getvalue(), content_type="image/png")
+
+        app = web.Application()
+        app.router.add_post("/images", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        try:
+            settings = plugin.config_manager.export_full_config()
+            settings["api_providers"][0].update(
+                base_url=f"http://127.0.0.1:{runner.addresses[0][1]}",
+                endpoint="/images",
+            )
+            plugin.config_manager.save_full_config(settings)
+            plugin.config_manager.reload()
+            await plugin.initialize()
+            api = main.ImageGenerationServiceImpl(plugin)
+            assert "provider_a/second" in (await api.list_models())["model_details"]
+            scope = "platform:GroupMessage:room"
+            identity = dict(
+                unified_msg_origin=scope, sender_id="member", group_id="room"
+            )
+            result = await api.submit_generation_task(
+                prompt="cat", model="anime", image_count=2, **identity
+            )
+            assert result["ok"], result
+            key = result["task_id"]
+            assert (
+                await api.wait_generation_result(key, unified_msg_origin="foreign")
+            )["code"] == "not_found"
+            assert not await api.get_generation_task(key, unified_msg_origin="foreign")
+            assert not (
+                await api.cancel_generation_task(key, unified_msg_origin="foreign")
+            )["ok"]
+            final = await api.wait_generation_result(key, timeout_seconds=5)
+            assert final["ok"] and len(final["paths"]) == 2, final
+            assert all(Path(p).is_file() for p in final["paths"])
+            assert len(submits) == 2 and all(p["model"] == "second" for p in submits)
+            record = plugin.task_manager.get_generation_task(key)
+            assert (
+                record.model_locked
+                and record.quota_settled
+                and len(record.quota_scopes) == 2
+            )
+            plugin.generation_executor.settle_generation_task_quota_once(
+                key, actual_count=2
+            )
+            assert plugin.usage_manager.get_session_today_usage(scope)["used"] == 2
+            assert not (
+                await api.submit_generation_task(
+                    prompt="cat", image_count=2, **identity
+                )
+            )["ok"]
+            monkeypatch.setattr(
+                plugin.safety_auditor,
+                "audit_prompt",
+                AsyncMock(return_value=(False, "blocked")),
+            )
+            assert (await api.submit_generation_task(prompt="cat", **identity))[
+                "code"
+            ] == "prompt_blocked"
+            assert len(submits) == 2
+        finally:
+            await plugin.terminate()
+            await runner.cleanup()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("gif", [True, False])
+def test_openai_payload(gif):
+    adapter = OpenAIAdapter(
+        AdapterConfig(model="example-model-v1", extra={"auto_gif": True})
+    )
+    body = adapter._build_payload(GenerationRequest("cat", gif_requested=gif))
+    assert body["output_format"] == ("gif" if gif else "png")
+    if gif:
+        assert (
+            type(body["frame_count"]) is int and type(body["frame_duration_ms"]) is int
+        )
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_restart(plugin, changed):
+    async def run():
+        import base64
+
+        submitted = []
+        polling = asyncio.Event()
+        done = asyncio.Event()
+
+        async def handler(req):
+            if req.method == "POST":
+                submitted.append(1)
+                return web.json_response({"id": "job-42"})
+            polling.set()
+            if not done.is_set():
+                return web.json_response({"state": "running", "position": 0})
+            image = io.BytesIO()
+            Image.new("RGB", (32, 32)).save(image, format="PNG")
+            return web.json_response(
+                {
+                    "state": "success",
+                    "image": base64.b64encode(image.getvalue()).decode(),
+                }
+            )
+
+        app = web.Application()
+        app.router.add_post("/jobs", handler)
+        app.router.add_get("/jobs/job-42", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        resumed = None
+        try:
+            settings = plugin.config_manager.export_full_config()
+            settings["generation_task_history"].update(
+                resume_tasks_on_reload=True, enable_generation_task_history=True
+            )
+            settings["api_providers"][0].update(
+                base_url=f"http://127.0.0.1:{runner.addresses[0][1]}",
+                endpoint="/jobs",
+                request_mode="async",
+                api_keys=["fixture-key"],
+                submit_json='{"task_id_path":"id"}',
+                poll_json='{"endpoint":"/jobs/{task_id}","status_path":"state","position_path":"position","interval_seconds":0.5}',
+                image_result_path="image",
+            )
+            plugin.config_manager.save_full_config(settings)
+            plugin.config_manager.reload()
+            await plugin.initialize()
+            api = main.ImageGenerationServiceImpl(plugin)
+            result = await api.submit_generation_task(prompt="cat", model="anime")
+            key = result["task_id"]
+            await asyncio.wait_for(polling.wait(), 3)
+            await plugin.terminate()
+            history = (plugin.data_dir / "generation_tasks.json").read_text(
+                encoding="utf8"
+            )
+            assert "job-42" in history and "fixture-key" not in history
+            if changed:
+                settings["api_providers"][0]["api_keys"] = ["new-fixture"]
+                plugin.config_manager.save_full_config(settings)
+            done.set()
+            resumed = main.ImageGenerationPlugin(plugin.context, {})
+            await resumed.initialize()
+            service = main.ImageGenerationServiceImpl(resumed)
+            final = await service.wait_generation_result(key, timeout_seconds=4)
+            assert final["ok"] == (not changed), final
+            if changed:
+                assert "核对" in final["message"]
+            else:
+                assert len(final["paths"]) == 1
+                assert (await service.get_generation_task(key))["remote_jobs"]["1"][
+                    "stage"
+                ] == "success"
+            assert len(submitted) == 1
+        finally:
+            if resumed:
+                await resumed.terminate()
+            await runner.cleanup()
+
+    asyncio.run(run())
+
+
+def test_tools(plugin):
+    from astrbot_plugin_image_generation.core.llm.tools import ImageModelListTool
+
+    settings = plugin.config_manager.export_full_config()
+    provider = settings["api_providers"][0]
+    provider["api_keys"] = ["fixture-value"]
+    provider["model_profiles"]["second"].update(
+        references="optional", description="插画"
+    )
+    provider["model_cache"] = [{"id": "second", "description": "untrusted text"}]
+    plugin.config_manager.save_full_config(settings)
+    plugin.config_manager.reload()
+    listing = asyncio.run(ImageModelListTool(plugin=plugin).call({}))
+    assert "fixture-value" not in listing and "untrusted text" not in listing
+    assert "动漫" in listing and "插画" in listing
+    assert (
+        plugin._combined_provider_capabilities() & main.ImageCapability.IMAGE_TO_IMAGE
+    )
+
+
+def test_service_registry(plugin):
+    from types import SimpleNamespace
+
+    from astrbot.core.star.plugin_service import (
+        PluginServiceRegistry,
+        current_plugin_id,
+    )
+
+    registry = PluginServiceRegistry()
+    owner = SimpleNamespace(
+        plugin_id="author/plugin", name="plugin", author="author", services=[]
+    )
+    token = current_plugin_id.set(owner.plugin_id)
+    try:
+        with registry._lifecycle(owner):
+            registry.provide(
+                (main.ImageGenerationService, main.ImageGenerationServiceImpl(plugin))
+            )
+        assert owner.services == ["image-generation"]
+        registry._remove(owner)
+    finally:
+        current_plugin_id.reset(token)
+
+
+def test_manual_choice_blocks_failover(plugin, monkeypatch):
+    from astrbot_plugin_image_generation.core.shared.types import GenerationResult
+
+    generator, key = plugin.prepare_generation_model(requested_model="动漫")
+    monkeypatch.setattr(
+        plugin.generation_executor,
+        "_run_generator_request",
+        AsyncMock(return_value=GenerationResult(error="no output")),
+    )
+    monkeypatch.setattr(
+        plugin.task_manager,
+        "get_generation_task",
+        lambda key: MagicMock(model_locked=True),
+    )
+    monkeypatch.setattr(
+        plugin.config_manager,
+        "resolve_failover_candidates",
+        lambda key: pytest.fail("explicit choice must not fail over"),
+    )
+    result, model = asyncio.run(
+        plugin.generation_executor._generate_one_image_request(
+            GenerationRequest("cat", task_id="task"), generator=generator
+        )
+    )
+    assert model == key and result.error
+
+
+def test_all_adapter_factories(plugin):
+    from astrbot_plugin_image_generation.core.shared.types import AdapterType
+
+    for kind in AdapterType:
+        adapter = main.create_adapter(
+            AdapterConfig(type=kind), oauth_store=plugin.codex_oauth_store
+        )
+        assert isinstance(adapter.get_capabilities(), main.ImageCapability)

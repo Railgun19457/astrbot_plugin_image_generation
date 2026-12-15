@@ -356,6 +356,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 ).get_capabilities()
             except ValueError:
                 continue
+        for p in self.config_manager.catalog.values():
+            if p["enabled"] and p["supports_ratio"]:
+                combined |= ImageCapability.ASPECT_RATIO
+            if p["enabled"] and p["supports_resolution"]:
+                combined |= ImageCapability.RESOLUTION
         if any(
             p["references"] != "none" and p["enabled"]
             for p in self.config_manager.catalog.values()
@@ -485,6 +490,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         generator, model_key = self.get_generator_for_session(
             unified_msg_origin, explicit_model=model
         )
+        if model and model != model_key:
+            raise GenerationTaskCreationError(
+                "model_not_found", "模型解析不一致，请检查供应商名称"
+            )
         if not generator or not generator.adapter:
             raise GenerationTaskCreationError(
                 "generator_not_initialized", "生图生成器未初始化"
@@ -878,9 +887,19 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             cfg = resolved_generator.adapter_config
             if (
                 requested_model
-                or cfg.extra.get("model_cache")
+                or any(
+                    m.get("id") == cfg.model and m.get("capabilities")
+                    for m in cfg.extra.get("model_cache", [])
+                )
                 or cfg.extra.get("model_profiles", {}).get(cfg.model)
             ):
+                if images_data and not (
+                    resolved_generator.adapter.get_capabilities()
+                    & ImageCapability.IMAGE_TO_IMAGE
+                ):
+                    raise GenerationTaskCreationError(
+                        "rejected", "适配器不支持本次参考图请求"
+                    )
                 reason = incompatible(
                     profile,
                     len(images_data or []),
@@ -1086,6 +1105,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         except (ValueError, GenerationTaskCreationError) as exc:
             yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
             return
+        edit = raw_prompt.split(maxsplit=1)[:1] == ["--edit"]
+        if edit:
+            raw_prompt = raw_prompt[len("--edit") :].strip()
         # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
         if not raw_prompt and not has_quoted_text_source(event):
             yield event.plain_result(
@@ -1207,6 +1229,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     aspect_ratio,
                     resolution,
                     prefer_session=self.config_manager.prefer_session,
+                    edit=edit,
                 ):
                     try:
                         session_generator, session_model_key = (
@@ -1222,6 +1245,15 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                         "model_not_found", "没有满足能力要求的可用自动路由模型"
                     )
 
+            if edit and (
+                not reference_image_count
+                or not self.config_manager.catalog.get(session_model_key, {}).get(
+                    "edit"
+                )
+            ):
+                raise GenerationTaskCreationError(
+                    "rejected", "编辑需要参考图和支持编辑的模型"
+                )
             self.create_generation_task(
                 task_id=task_id,
                 source="指令",
@@ -1267,6 +1299,13 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             task_id=task_id,
             model=session_model_key,
         )
+        if auto and self.config_manager.show_route:
+            p = self.config_manager.catalog[session_model_key]
+            hits = [
+                v for v in p["tags"] + p["aliases"] if v.casefold() in prompt.casefold()
+            ]
+            reason = "匹配 " + "、".join(hits) if hits else "满足能力要求"
+            msg = f"{msg or ''}\n自动选择：{session_model_key}（{reason}，优先级 {p['priority']}）".strip()
         if msg:
             yield event.plain_result(msg)
 
@@ -1304,8 +1343,12 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 if model == global_model:
                     markers.append("全局默认")
                 suffix = f" [{' / '.join(markers)}]" if markers else ""
-                lines.append(f"{idx}. {model}{suffix}")
                 p = self.config_manager.catalog[model]
+                if not p["enabled"]:
+                    suffix += " [已停用]"
+                elif not p["selectable"]:
+                    suffix += " [限制主动选择]"
+                lines.append(f"{idx}. {model}{suffix}")
                 details = [
                     p["display_name"],
                     "、".join(p["aliases"]),

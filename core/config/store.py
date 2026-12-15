@@ -163,6 +163,9 @@ def default_page_settings() -> dict[str, Any]:
             "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
         },
         "model_routing": {
+            "auto_route": False,
+            "prefer_session": True,
+            "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
             "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
             "fallback_models": [],

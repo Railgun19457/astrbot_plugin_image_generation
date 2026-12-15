@@ -41,6 +41,11 @@ def endpoint_url(base, endpoint, context):
         value = context.get(match[1])
         if value is None or str(value) in (".", ".."):
             raise ProtocolError("URL 占位符缺失或无效")
+        if any(
+            segment in (".", "..")
+            for segment in str(value).replace(chr(92), "/").split("/")
+        ):
+            raise ProtocolError("URL 占位符含非法路径段")
         return quote(str(value), safe="")
 
     url = re.sub(r"\{(\w+)\}", substitute, raw)
@@ -98,6 +103,8 @@ class PublicResolver(aiohttp.resolver.ThreadedResolver):
 
 
 async def download(raw, base, headers, timeout):
+    if re.search(r"(?:^|/|%2f)(?:\.|%2e){2}(?:/|%2f|$)", raw, flags=re.I):
+        raise ProtocolError("图片地址含非法路径段")
     target = base.join(URL(raw))
     if (
         target.scheme not in {"http", "https"}
