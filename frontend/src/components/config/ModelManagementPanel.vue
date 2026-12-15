@@ -22,6 +22,7 @@
       <div class="d-flex flex-wrap ga-4">
         <v-switch v-model="routing.auto_route" label="启用 /生图:自动" color="primary" hide-details />
         <v-switch v-if="routing.auto_route" v-model="routing.prefer_session" label="同分优先当前会话" color="primary" hide-details />
+        <v-switch v-if="routing.auto_route" v-model="routing.show_route" label="显示自动选择依据" color="primary" hide-details />
       </div>
       <div class="policy-grid">
         <div class="setting-switch-card policy-card">

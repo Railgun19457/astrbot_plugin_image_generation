@@ -1418,6 +1418,11 @@ async function fetchRemoteModels() {
       codexAuth.status.default_controller_model = res.default_controller_model || "";
     }
     if (!Array.isArray(res?.models) || !res.models.length) throw Error("未获得模型，保留上次缓存");
+    const previous = new Set((editor.form.model_cache || []).map(m=>m.id));
+    const known = new Set([...(editor.form.discovered_ids || []), ...previous]);
+    const ids = res.models.map(m=>m.id);
+    const added = ids.filter(id=>!previous.has(id));
+    editor.form.discovered_ids = [...new Set([...known,...ids])];
     remote.models = res.models;
     editor.form.model_cache = JSON.parse(JSON.stringify(res.models));
     editor.form.cache_time = new Date().toISOString();
@@ -1427,7 +1432,7 @@ async function fetchRemoteModels() {
       remote.models.some((m) => m.likely_image) && remote.models.length > 20
         ? "image"
         : "all";
-    notify(`已拉取 ${remote.models.length} 个远程模型`);
+    notify(`已拉取 ${remote.models.length} 个远程模型，其中新增 ${added.length} 个`);
   } catch (error) {
     if (editorVersion !== version) return;
     remote.error = error?.message || "拉取远程模型失败";
@@ -1593,7 +1598,9 @@ function saveEditor() {
       if(!JSON.parse(cleaned.submit_json||"{}").task_id_path||!poll.endpoint||!poll.status_path)throw Error("异步模式需要 task_id_path、轮询 endpoint 与 status_path");
     }
     if(providers.value.some((p,i)=>i!==editor.index&&p.name===cleaned.name))throw Error("供应商名称重复");
+    for(const key of ["min_interval_ms","retry_count","retry_backoff_ms","task_timeout","max_inflight","max_requests"])if(cleaned[key]==="")delete cleaned[key];
     for(const row of Object.values(cleaned.model_profiles||{})){
+      if(typeof row.parameters==="string")throw Error("扩展参数应为 JSON 对象");
       for(const key of Object.keys(row))if(row[key]==null||row[key]==="")delete row[key];
     }
   } catch(e) {notify(e.message,"error");return}
