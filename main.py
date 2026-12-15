@@ -1121,7 +1121,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         if edit:
             raw_prompt = raw_prompt[len("--edit") :].strip()
         # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
-        if not raw_prompt and not has_quoted_text_source(event):
+        target = event.get_extra("image_generation_template")
+        if not target and not raw_prompt and not has_quoted_text_source(event):
             yield event.plain_result(
                 self.format_image_command_help(current_model=session_model_key)
             )
@@ -1150,7 +1151,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             matched_presets,
             matched_personas,
             template_images,
-        ) = self._parse_command_prompt_templates(prompt, aspect_ratio, resolution)
+        ) = self._parse_command_prompt_templates(
+            prompt, aspect_ratio, resolution, target=target
+        )
         if is_explicit_size(options.aspect_ratio):
             aspect_ratio = str(options.aspect_ratio)
         if is_explicit_size(options.resolution):
@@ -1491,6 +1494,9 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             if not self.config_manager.presets and not self.config_manager.personas:
                 yield event.plain_result("📋 当前没有预设或人设")
                 return
+            shortcuts = {}
+            for alias, target in self.config_manager.template_commands.items():
+                shortcuts.setdefault(target, []).append("/" + alias)
             preset_list = []
             if self.config_manager.presets:
                 preset_list.append("📋 预设列表:")
@@ -1503,7 +1509,10 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     else preset.prompt
                 )
                 image_mark = "有参考图" if preset.image else "无参考图"
-                preset_list.append(f"{idx}. {name}: {display} [{image_mark}]")
+                aliases = " ".join(shortcuts.get(("preset", name), []))
+                preset_list.append(
+                    f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
+                )
 
             if self.config_manager.personas:
                 if preset_list:
@@ -1517,8 +1526,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                         if len(persona.prompt) > 20
                         else persona.prompt
                     )
-                    image_mark = "有参考图" if persona.image else "无参考图"
-                    preset_list.append(f"{idx}. {name}: {display} [{image_mark}]")
+                    image_mark = f"{len(persona.references)} 张参考图"
+                    aliases = " ".join(shortcuts.get(("persona", name), []))
+                    preset_list.append(
+                        f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
+                    )
             yield event.plain_result("\n".join(preset_list))
             return
 

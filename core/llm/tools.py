@@ -562,7 +562,11 @@ class PresetQueryTool(FunctionTool[AstrAgentContext]):
                 plugin.config_manager.personas.items(),
                 1,
             ):
-                image_mark = "有参考图" if persona.image else "无参考图"
+                image_mark = (
+                    f"{len(persona.references)} 张参考图"
+                    if persona.image
+                    else "无参考图"
+                )
                 lines.append(f"{idx}. {persona_name} [{image_mark}]")
             return "\n".join(lines)
 

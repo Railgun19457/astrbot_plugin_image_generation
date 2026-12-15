@@ -56,6 +56,10 @@
 - [使用说明](docs/usage.md)：尺寸参数识别、引用/转发取词、任务体系。
 - 接口配置：[ModelScope](docs/modelscope.md) · [Codex Responses](docs/codex-responses.md) · [Codex OAuth](docs/codex-oauth.md) · [自定义 HTTP](docs/custom-http.md) · [ComfyUI](docs/comfyui.md)
 
+## 模板快捷指令
+
+在「预设与人设」中为单个模板开启独立快捷指令，保存后可直接发送 /看板娘 或 /看板娘 森林夜景。人设支持多张参考图和顺序调整，详见[配置说明](docs/configuration.md)。
+
 ## 使用示例
 
 「模型管理」可配置额外生图指令，例如 /画图；「预设与人设」可绑定默认生图模型。支持在提示词末尾指定像素，例如 /画图 夜景 1216x832。详见[尺寸策略与模板优先级](docs/model-routing.md)。

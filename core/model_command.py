@@ -31,6 +31,21 @@ def command_aliases(routing, shortcuts):
     return aliases
 
 
+def template_commands(presets, personas, occupied):
+    """Keep explicit targets typed, even when a preset and persona share a name."""
+    result = {}
+    used = set(occupied)
+    for kind, entries in (("preset", presets), ("persona", personas)):
+        for name, template in entries.items():
+            if not template.shortcut_enabled:
+                continue
+            names = template.shortcut_commands or [name]
+            for alias in command_aliases({"command_aliases": names}, used):
+                result[alias] = (kind, name)
+                used.add(alias)
+    return result
+
+
 def split_pixels(prompt):
     match = re.search(r"(?:^|\s)(\d{2,5})[xX×](\d{2,5})\s*$", prompt)
     if not match:
@@ -82,13 +97,15 @@ class ImageCommandFilter(CommandFilter):
         shortcut = self.manager.shortcuts.get(head.casefold()) if self.manager else None
         root = re.split("[:：]", head, maxsplit=1)[0].casefold()
         custom = self.manager and root in self.manager.command_aliases
-        if not (compact or shortcut or custom):
+        template = self.manager.template_commands.get(root) if self.manager else None
+        if not (compact or shortcut or custom or template):
             return False
         taken = occupied_commands()
-        if head.casefold() in taken or (custom and root in taken):
+        if head.casefold() in taken or ((custom or template) and root in taken):
             return False
         if not self.custom_filter_ok(event, cfg):
             return False
+        event.set_extra("image_generation_template", template)
         event.set_extra("image_generation_shortcut", shortcut or "")
         event.set_extra("parsed_params", {})
         return True

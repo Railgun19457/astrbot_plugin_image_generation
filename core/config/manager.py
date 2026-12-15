@@ -232,7 +232,15 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             enabled_llm_tools=set(self._page_settings["enable_llm_tool"]),
         )
 
+        self._refresh_template_commands()
         return self._plugin_config
+
+    def _refresh_template_commands(self):
+        from ..model_command import template_commands
+
+        self.template_commands = template_commands(
+            self.presets, self.personas, set(self.shortcuts) | self.command_aliases
+        )
 
     def _save_page_settings(self) -> None:
         """Persist Page-managed sections to `settings.json` (or fallback config)."""
@@ -718,15 +726,38 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         catalog = profiles(
             self._load_provider_configs(next_page.get("api_providers", []), {})
         )
-        from ..model_command import command_aliases, occupied_commands
+        from ..model_command import (
+            command_aliases,
+            occupied_commands,
+            template_commands,
+        )
 
         taken = occupied_commands()
         shortcuts = {
             name.casefold() for p in catalog.values() for name in p["shortcut_commands"]
         }
-        conflicts = (
-            command_aliases(next_page.get("model_routing", {}), shortcuts) & taken
+        aliases = command_aliases(next_page.get("model_routing", {}), shortcuts)
+        templates = next_page.get("prompt_templates", {})
+        for key, field in (
+            ("preset_templates", "preset_name"),
+            ("personas", "persona_name"),
+        ):
+            seen = {}
+            for item in templates.get(key, []):
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get(field) or item.get("name") or "").strip()
+                if name in seen and (seen[name] or item.get("shortcut_enabled")):
+                    raise ValueError(f"启用快捷指令的模板名称重复：{name}")
+                seen[name] = item.get("shortcut_enabled")
+        commands = template_commands(
+            self._load_presets(
+                [], templates.get("preset_templates", []), migrated=True
+            ),
+            self._load_personas(templates.get("personas", [])),
+            shortcuts | aliases,
         )
+        conflicts = (aliases | set(commands)) & taken
         if conflicts:
             raise ValueError("生图指令与已有命令冲突：" + ", ".join(sorted(conflicts)))
         for row in catalog.values():

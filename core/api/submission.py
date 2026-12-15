@@ -327,6 +327,7 @@ def _build_prompt(
     )
     if error:
         return "", aspect_ratio, resolution, [], [], [], error
+    template_images.extend(persona_images)
     extra_prompt = str(prompt or "").strip()
     if config_manager.match_templates_in_prompt_body:
         (

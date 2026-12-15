@@ -107,6 +107,8 @@ class PresetTemplate:
     resolution: str = ""
     image: str = ""
     model: str = ""
+    shortcut_enabled: bool = False
+    shortcut_commands: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -117,6 +119,13 @@ class PersonaTemplate:
     prompt: str
     image: str = ""
     model: str = ""
+    shortcut_enabled: bool = False
+    shortcut_commands: list[str] = field(default_factory=list)
+    images: list[str] = field(default_factory=list)
+
+    @property
+    def references(self):
+        return self.images or ([self.image] if self.image else [])
 
 
 @dataclass

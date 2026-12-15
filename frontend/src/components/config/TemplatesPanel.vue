@@ -310,9 +310,10 @@
                   {{ entry.resolution }}
                 </span>
                 <span v-if="entry.image" class="tpl-badge tpl-badge--primary">
-                  有参考图
+                  {{ entry.imageCount ? entry.imageCount + " 张参考图" : "有参考图" }}
                 </span>
               </div>
+              <div v-if="entry.commands" class="text-primary text-body-2" style="overflow-wrap:anywhere">{{entry.commands}}</div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
                 {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
               </div>
@@ -405,6 +406,14 @@
               />
             </ConfigField>
 
+            <ConfigField label="独立快捷指令" description="开启后默认使用模板名称。自定义名称按回车确认，不带 /。">
+              <v-switch v-model="editor.shortcutEnabled" label="启用独立快捷指令" color="primary" hide-details density="compact" />
+              <v-combobox v-if="editor.shortcutEnabled" v-model="editor.commands"
+                multiple chips closable-chips label="指令名称（可多填）"
+                :placeholder="editor.name || '留空沿用模板名称'" variant="outlined" density="comfortable"
+                :error-messages="shortcutError"
+                :hint="'示例：/' + (editor.commands[0] || editor.name || '模板名') + ' 森林夜景'" persistent-hint />
+            </ConfigField>
             <ConfigField label="绑定生图模型" description="本次指定优先，其次为预设、人设；留空继承。">
               <v-autocomplete v-model="editor.model" :items="props.models" clearable
                 placeholder="跟随会话或默认模型" variant="outlined" density="comfortable" hide-details />
@@ -452,55 +461,32 @@
               </ConfigField>
             </div>
 
-            <ConfigField
-              label="参考图（可选）"
-              description="上传本地图片，或直接填写 http(s):// 图片链接。"
-            >
-              <div class="ref-box__row">
-                <div v-if="editor.image" class="tpl-thumb tpl-thumb--lg">
-                  <img
-                    v-if="previews[editor.image]"
-                    :src="previews[editor.image]"
-                    alt="reference"
-                  />
-                  <v-icon v-else icon="$image" size="24" />
+            <ConfigField label="参考图（可选）"
+              :description="editor.kind === 'persona' ? '可多选上传或逐条添加链接，按列表顺序使用。请留意模型的参考图数量限制。' : '上传一张图片或填写图片链接。'">
+              <div v-for="(src, i) in editor.images" :key="i" class="ref-box__row mb-3">
+                <div class="tpl-thumb">
+                  <img v-if="previews[src]" :src="previews[src]" :alt="'参考图 ' + (i+1)" />
+                  <v-icon v-else icon="$image" size="22" />
                 </div>
                 <div class="ref-box__controls">
-                  <v-text-field
-                    v-model="editor.image"
-                    placeholder="上传本地图片，或填写 http(s):// 图片链接"
-                    variant="outlined"
-                    density="comfortable"
-                    hide-details
-                  />
+                  <v-text-field v-model="editor.images[i]" :label="'参考图 ' + (i+1)" placeholder="https://…"
+                    density="compact" variant="outlined" hide-details :disabled="uploading" @blur="ensurePreview(src.trim())" />
                   <div class="ref-box__btns">
-                    <v-btn
-                      variant="tonal"
-                      color="primary"
-                      rounded="lg"
-                      prepend-icon="$upload"
-                      :loading="uploading"
-                      @click="triggerUpload"
-                    >
-                      上传图片
-                    </v-btn>
-                    <v-btn
-                      v-if="editor.image"
-                      variant="text"
-                      color="error"
-                      @click="editor.image = ''"
-                    >
-                      移除
-                    </v-btn>
-                    <input
-                      ref="fileInput"
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      style="display: none"
-                      @change="handleFileUpload"
-                    />
+                    <template v-if="editor.kind === 'persona'">
+                      <v-btn size="small" variant="text" :disabled="uploading || i===0" @click="moveImage(i,-1)">上移</v-btn>
+                      <v-btn size="small" variant="text" :disabled="uploading || i===editor.images.length-1" @click="moveImage(i,1)">下移</v-btn>
+                    </template>
+                    <v-btn size="small" variant="text" color="error" :disabled="uploading" @click="removeImage(i)">移除</v-btn>
                   </div>
                 </div>
+              </div>
+              <div class="ref-box__btns">
+                <v-btn variant="tonal" color="primary" prepend-icon="$upload" :loading="uploading" @click="triggerUpload">
+                  {{ editor.kind === "persona" ? "上传图片（可多选）" : "上传图片" }}
+                </v-btn>
+                <v-btn v-if="editor.kind==='persona'" variant="text" :disabled="uploading" @click="editor.images.push('')">添加链接</v-btn>
+                <input ref="fileInput" type="file" :multiple="editor.kind==='persona'" accept="image/png,image/jpeg,image/webp"
+                  style="display:none" @change="handleFileUpload" />
               </div>
             </ConfigField>
           </div>
@@ -604,7 +590,9 @@ const editor = reactive({
   prompt: "",
   aspectRatio: "",
   resolution: "",
-  image: "",
+  images: [""],
+  shortcutEnabled: false,
+  commands: [],
 });
 
 const aspectRatioItems = ASPECT_RATIO_OPTIONS;
@@ -627,13 +615,27 @@ const currentList = computed(() =>
 
 const selectedIndexSet = computed(() => new Set(selectedIndices.value));
 
-function firstImage(raw) {
-  if (Array.isArray(raw)) {
-    return String(
-      raw.find((item) => typeof item === "string" && item.trim()) || "",
-    ).trim();
-  }
-  return typeof raw === "string" ? raw.trim() : "";
+function imageList(raw) {
+  const values = Array.isArray(raw) ? raw : [raw];
+  return [...new Set(values.map(v => String(typeof v === "string" ? v : v?.path || v?.file || v?.url || v?.name || "").trim()).filter(Boolean))];
+}
+function firstImage(raw) { return imageList(raw)[0] || ""; }
+function moveImage(i, delta) {
+  const items = editor.images;
+  items.splice(i + delta, 0, items.splice(i, 1)[0]);
+}
+function removeImage(i) {
+  editor.images.splice(i, 1);
+  if (!editor.images.length) editor.images.push("");
+}
+const shortcutError = computed(() => {
+  if (!editor.shortcutEnabled) return "";
+  const names = editor.commands.length ? editor.commands : [editor.name.trim()];
+  if (names.some(s => !/^[\p{L}\p{N}_.-]{1,64}$/u.test(s))) return "请输入 1–64 位文字、数字、点、短横线或下划线，不带前缀";
+  return new Set(names.map(s => s.toLowerCase())).size === names.length ? "" : "指令名称重复";
+});
+function commandsFor(item, name) {
+  return item.shortcut_enabled ? (item.shortcut_commands?.length ? item.shortcut_commands : [name]).map(v => "/"+v).join(" · ") : "";
 }
 
 const normalizedItems = computed(() =>
@@ -642,6 +644,7 @@ const normalizedItems = computed(() =>
       return {
         index,
         name: item.preset_name || "",
+        commands: commandsFor(item,item.preset_name),
         prompt: item.preset_prompt || "",
         aspectRatio: item.preset_aspect_ratio || "",
         resolution: item.preset_resolution || "",
@@ -651,10 +654,12 @@ const normalizedItems = computed(() =>
     return {
       index,
       name: item.persona_name || "",
+        commands: commandsFor(item,item.persona_name),
       prompt: item.persona_prompt || "",
       aspectRatio: "",
       resolution: "",
       image: firstImage(item.persona_image),
+      imageCount: imageList(item.persona_image).length,
     };
   }),
 );
@@ -730,15 +735,6 @@ watch(
     }
   },
   { immediate: true },
-);
-
-watch(
-  () => editor.image,
-  (val) => {
-    if (val) {
-      ensurePreview(val.trim());
-    }
-  },
 );
 
 function switchKind(kind) {
@@ -840,9 +836,9 @@ function executeBatchDelete() {
 
 const canSaveEditor = computed(
   () =>
-    editor.name.trim().length > 0 &&
+    !uploading.value && !shortcutError.value && editor.name.trim().length > 0 &&
     (Boolean(editor.model) || editor.prompt.trim().length > 0 ||
-      editor.image.trim().length > 0 ||
+      editor.images.some(src => src.trim()) ||
       (editor.kind === "preset" &&
         (editor.aspectRatio || editor.resolution))),
 );
@@ -875,6 +871,9 @@ async function ensurePreview(path) {
 function openEditor(kind, index) {
   editor.kind = kind;
   editor.index = index;
+  const current = (kind === "preset" ? presetList : personaList).value[index];
+  editor.shortcutEnabled = current?.shortcut_enabled === true;
+  editor.commands = [...(current?.shortcut_commands || [])];
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
     editor.model = item.model || "";
@@ -882,7 +881,7 @@ function openEditor(kind, index) {
     editor.prompt = item.preset_prompt || "";
     editor.aspectRatio = item.preset_aspect_ratio || "";
     editor.resolution = item.preset_resolution || "";
-    editor.image = firstImage(item.preset_image);
+    editor.images = [firstImage(item.preset_image)];
   } else if (kind === "persona" && index >= 0) {
     const item = personaList.value[index];
     editor.model = item.model || "";
@@ -890,15 +889,17 @@ function openEditor(kind, index) {
     editor.prompt = item.persona_prompt || "";
     editor.aspectRatio = "";
     editor.resolution = "";
-    editor.image = firstImage(item.persona_image);
+    editor.images = imageList(item.persona_image);
   } else {
     editor.model = "";
     editor.name = "";
     editor.prompt = "";
     editor.aspectRatio = "";
     editor.resolution = "";
-    editor.image = "";
+    editor.images = [""];
   }
+  if (!editor.images.length) editor.images.push("");
+  editor.images.filter(Boolean).forEach(src => ensurePreview(src));
   editor.open = true;
 }
 
@@ -907,18 +908,21 @@ function triggerUpload() {
 }
 
 async function handleFileUpload(event) {
-  const file = event.target?.files?.[0];
-  if (!file) {
-    return;
-  }
+  const files = Array.from(event.target.files || []);
+  if (!files.length || uploading.value) return;
+  const target = editor.images;
+  const kind = editor.kind;
   uploading.value = true;
   try {
-    const res = await uploadFile(`page/config/files/upload/${editor.kind}`, file);
-    editor.image = res.path;
-    if (res.data_url) {
-      previews[res.path] = res.data_url;
+    for (const file of files) {
+      const res = await uploadFile("page/config/files/upload/" + kind, file);
+      if (target !== editor.images || !editor.open) return;
+      if (!res.path) throw Error("未取得参考图路径");
+      if (kind === "preset" || (target.length === 1 && !target[0].trim())) target[0] = res.path;
+      else target.push(res.path);
+      if (res.data_url) previews[res.path] = res.data_url;
     }
-    notify("参考图已上传");
+    notify("已上传 " + files.length + " 张参考图");
   } catch (error) {
     notify(error?.message || "上传失败", "error");
   } finally {
@@ -930,16 +934,18 @@ async function handleFileUpload(event) {
 }
 
 function saveEditor() {
-  const imageVal = editor.image.trim();
+  const images = imageList(editor.images);
   if (editor.kind === "preset") {
     const entry = {
       __template_key: "preset",
       model: editor.model || "",
+      shortcut_enabled: editor.shortcutEnabled,
+      shortcut_commands: [...editor.commands],
       preset_name: editor.name.trim(),
       preset_prompt: editor.prompt.trim(),
       preset_aspect_ratio: editor.aspectRatio || "",
       preset_resolution: editor.resolution || "",
-      preset_image: imageVal ? [imageVal] : [],
+      preset_image: images.slice(0, 1),
     };
     const next = [...presetList.value];
     if (editor.index >= 0) {
@@ -952,9 +958,11 @@ function saveEditor() {
     const entry = {
       __template_key: "persona",
       model: editor.model || "",
+      shortcut_enabled: editor.shortcutEnabled,
+      shortcut_commands: [...editor.commands],
       persona_name: editor.name.trim(),
       persona_prompt: editor.prompt.trim(),
-      persona_image: imageVal ? [imageVal] : [],
+      persona_image: images,
     };
     const next = [...personaList.value];
     if (editor.index >= 0) {
@@ -974,6 +982,8 @@ function duplicateItem(kind, index) {
       return;
     }
     const copy = JSON.parse(JSON.stringify(item));
+    copy.shortcut_enabled = false;
+    copy.shortcut_commands = [];
     copy.preset_name = `${copy.preset_name || "预设"}_copy`;
     const next = [...presetList.value];
     next.splice(index + 1, 0, copy);
@@ -984,6 +994,8 @@ function duplicateItem(kind, index) {
       return;
     }
     const copy = JSON.parse(JSON.stringify(item));
+    copy.shortcut_enabled = false;
+    copy.shortcut_commands = [];
     copy.persona_name = `${copy.persona_name || "人设"}_copy`;
     const next = [...personaList.value];
     next.splice(index + 1, 0, copy);

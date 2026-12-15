@@ -123,6 +123,34 @@ def test_command(plugin, monkeypatch):
         plugin.config_manager.reload()
         assert "不可用" in str(await invoke("生图 夜景 森林"))
         assert len(calls) == 8
+        preset = cfg["prompt_templates"]["preset_templates"][0]
+        preset.update(
+            model="provider_a/second",
+            shortcut_enabled=True,
+            shortcut_commands=["夜画", "Night"],
+        )
+        persona = cfg["prompt_templates"]["personas"][0]
+        persona.update(shortcut_enabled=True)
+        plugin.config_manager.save_full_config(cfg)
+        plugin.config_manager.reload()
+        await invoke("夜画")
+        assert (
+            calls[-1]["prompt"] == "柔光" and calls[-1]["model"] == "provider_a/second"
+        )
+        await invoke("看板娘")
+        assert calls[-1]["prompt"] == "红色衣服" and calls[-1]["personas"] == ["看板娘"]
+        await invoke("NIGHT:provider_a/first 山林 1216x832 2")
+        assert (
+            calls[-1]["model"] == "provider_a/first" and calls[-1]["image_count"] == 2
+        )
+        assert "山林" in calls[-1]["prompt"] and calls[-1]["pixels"] == "1216x832"
+        assert len(calls) == 11
+        plugin.config_manager.save_preset_template(name="夜景", prompt="新柔光")
+        plugin.config_manager.reload()
+        await invoke("夜画")
+        assert calls[-1]["prompt"] == "新柔光"
+        plugin.config_manager.delete_preset("夜景")
+        assert "夜画" not in plugin.config_manager.template_commands
         await plugin.terminate()
 
     asyncio.run(check())
@@ -432,3 +460,125 @@ def test_size_policy(plugin):
     assert select_size(dict(p, size_policy="fixed"), "3:2", "2K") == "1024x1024"
     with pytest.raises(ValueError):
         select_size(dict(p, size_policy="strict"), "3:2", "2K")
+
+
+@pytest.mark.parametrize("alias", ["生图", "画图", "动漫生图", "alpha", "/错误", "a:b"])
+def test_template_conflict(plugin, alias):
+    cfg = plugin.config_manager.export_full_config()
+    cfg["model_routing"]["command_aliases"] = ["画图"]
+    cfg["prompt_templates"]["preset_templates"][0].update(
+        shortcut_enabled=True, shortcut_commands=["Alpha"]
+    )
+    cfg["prompt_templates"]["personas"][0].update(
+        shortcut_enabled=True, shortcut_commands=[alias]
+    )
+    with pytest.raises(ValueError):
+        plugin.config_manager.save_full_config(cfg)
+    assert not plugin.config_manager.template_commands
+
+
+def test_persona_multi(plugin):
+    from astrbot_plugin_image_generation.core.api.submission import _build_prompt
+    from astrbot_plugin_image_generation.core.config.templates import (
+        extract_templates_from_prompt,
+    )
+
+    manager = plugin.config_manager
+    cfg = manager.export_full_config()
+    row = cfg["prompt_templates"]["personas"][0]
+    row.update(
+        name="夜景",
+        shortcut_enabled=True,
+        shortcut_commands=["人物"],
+        persona_image=["files/a.png", {"path": "files/b.png"}, "files/a.png", ""],
+    )
+    manager.save_full_config(cfg)
+    manager.reload()
+    target = manager.template_commands["人物"]
+    result = plugin._parse_command_prompt_templates("山林", "1:1", "1K", target=target)
+    assert result[3:5] == ([], ["夜景"])
+    assert "红色衣服" in result[0] and "柔光" not in result[0]
+    expected = ["files/a.png", "files/b.png"]
+    assert [v for _, v in result[5]] == expected
+    direct = _build_prompt(
+        manager,
+        prompt="森林",
+        presets=None,
+        personas=["夜景"],
+        aspect_ratio="",
+        resolution="",
+    )
+    assert [v for _, v in direct[5]] == expected
+    body = extract_templates_from_prompt(
+        "夜景 森林", {}, manager.personas, aspect_ratio="", resolution=""
+    )
+    assert [v for _, v in body[-1]] == expected
+    row.update(shortcut_enabled=False, persona_image="files/old.png")
+    manager.save_full_config(cfg)
+    manager.reload()
+    assert not manager.template_commands
+    assert manager.personas["夜景"].references == ["files/old.png"]
+
+
+def test_persona_files_to_provider(plugin):
+    import base64
+
+    async def run():
+        files = plugin.data_dir / "files"
+        files.mkdir(exist_ok=True)
+        for name, color in [("one", "red"), ("two", "blue")]:
+            Image.new("RGB", (40, 40), color).save(files / (name + ".png"))
+        received = []
+
+        async def handle(req):
+            payload = await req.json()
+            for ref in payload["refs"]:
+                raw = base64.b64decode(ref.split(",", 1)[1])
+                with Image.open(io.BytesIO(raw)) as img:
+                    received.append(img.convert("RGB").getpixel((0, 0)))
+            return web.Response(
+                body=(files / "one.png").read_bytes(), content_type="image/png"
+            )
+
+        app = web.Application()
+        app.router.add_post("/images", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        try:
+            cfg = plugin.config_manager.export_full_config()
+            provider = cfg["api_providers"][0]
+            provider.update(
+                base_url=f"http://127.0.0.1:{runner.addresses[0][1]}",
+                endpoint="/images",
+                payload_json='{"prompt":"{prompt}","refs":"{reference_images}"}',
+            )
+            profile = provider["model_profiles"]["second"]
+            profile.update(references="required", max_refs=2)
+            cfg["prompt_templates"]["personas"][0].update(
+                model="provider_a/second",
+                persona_image=["files/two.png", "files/one.png", "files/two.png"],
+            )
+            plugin.config_manager.save_full_config(cfg)
+            plugin.config_manager.reload()
+            await plugin.initialize()
+            api = main.ImageGenerationServiceImpl(plugin)
+            res = await api.generate_image_files(
+                prompt="森林", personas=["看板娘"], timeout_seconds=5
+            )
+            assert res["ok"], res
+            assert len(received) == 2 and received[0][2] > 240 and received[1][0] > 240
+            profile["max_refs"] = 1
+            plugin.config_manager.save_full_config(cfg)
+            await plugin.apply_config_update()
+            failed = await api.submit_generation_task(
+                prompt="森林", personas=["看板娘"]
+            )
+            assert not failed["ok"] and "数量" in failed["message"]
+            assert len(received) == 2
+        finally:
+            await plugin.terminate()
+            await runner.cleanup()
+
+    asyncio.run(run())
