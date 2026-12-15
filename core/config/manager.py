@@ -239,7 +239,10 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         from ..model_command import template_commands
 
         self.template_commands = template_commands(
-            self.presets, self.personas, set(self.shortcuts) | self.command_aliases
+            self.presets,
+            self.personas,
+            set(self.shortcuts) | self.command_aliases,
+            self._get_config_section("prompt_templates").get("shortcuts_enabled"),
         )
 
     def _save_page_settings(self) -> None:
@@ -738,6 +741,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         }
         aliases = command_aliases(next_page.get("model_routing", {}), shortcuts)
         templates = next_page.get("prompt_templates", {})
+        enabled = templates.get("shortcuts_enabled")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError("模板快捷指令开关应为布尔值")
         for key, field in (
             ("preset_templates", "preset_name"),
             ("personas", "persona_name"),
@@ -747,15 +753,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 if not isinstance(item, dict):
                     continue
                 name = str(item.get(field) or item.get("name") or "").strip()
-                if name in seen and (seen[name] or item.get("shortcut_enabled")):
+                active = item.get("shortcut_enabled") if enabled is None else enabled
+                if name in seen and (seen[name] or active):
                     raise ValueError(f"启用快捷指令的模板名称重复：{name}")
-                seen[name] = item.get("shortcut_enabled")
+                seen[name] = active
         commands = template_commands(
             self._load_presets(
                 [], templates.get("preset_templates", []), migrated=True
             ),
             self._load_personas(templates.get("personas", [])),
             shortcuts | aliases,
+            enabled,
         )
         conflicts = (aliases | set(commands)) & taken
         if conflicts:

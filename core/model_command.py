@@ -31,13 +31,13 @@ def command_aliases(routing, shortcuts):
     return aliases
 
 
-def template_commands(presets, personas, occupied):
+def template_commands(presets, personas, occupied, enabled=None):
     """Keep explicit targets typed, even when a preset and persona share a name."""
     result = {}
     used = set(occupied)
     for kind, entries in (("preset", presets), ("persona", personas)):
         for name, template in entries.items():
-            if not template.shortcut_enabled:
+            if not (template.shortcut_enabled if enabled is None else enabled):
                 continue
             names = template.shortcut_commands or [name]
             for alias in command_aliases({"command_aliases": names}, used):

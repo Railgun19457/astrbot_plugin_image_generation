@@ -1,5 +1,13 @@
 <template>
   <div class="cfg-stack">
+    <section class="stat-card panel-card">
+      <v-switch :model-value="shortcutsEnabled" color="primary" hide-details
+        label="启用预设与人设快捷指令"
+        @update:model-value="value => emit('update:modelValue', { ...props.modelValue, shortcuts_enabled: value })" />
+      <p class="section-subtitle">
+        {{ legacyMixed ? "当前仅部分模板沿用旧设置。切换后统一控制所有模板。" : "开启后可直接发送 /模板名 或自定义指令。关闭保留别名，不影响模型快捷指令。" }}
+      </p>
+    </section>
     <!-- Prompt Body Matching Card -->
     <section class="stat-card panel-card">
       <div class="card-head compact mb-0">
@@ -406,9 +414,8 @@
               />
             </ConfigField>
 
-            <ConfigField label="独立快捷指令" description="开启后默认使用模板名称。自定义名称按回车确认，不带 /。">
-              <v-switch v-model="editor.shortcutEnabled" label="启用独立快捷指令" color="primary" hide-details density="compact" />
-              <v-combobox v-if="editor.shortcutEnabled" v-model="editor.commands"
+            <ConfigField label="模板指令名" description="开启后默认使用模板名称。自定义名称按回车确认，不带 /。">
+              <v-combobox v-model="editor.commands"
                 multiple chips closable-chips label="指令名称（可多填）"
                 :placeholder="editor.name || '留空沿用模板名称'" variant="outlined" density="comfortable"
                 :error-messages="shortcutError"
@@ -628,14 +635,18 @@ function removeImage(i) {
   editor.images.splice(i, 1);
   if (!editor.images.length) editor.images.push("");
 }
+const legacyActive = computed(() => [...presetList.value, ...personaList.value].filter(t => t.shortcut_enabled).length);
+const shortcutsEnabled = computed(() => props.modelValue?.shortcuts_enabled ?? (legacyActive.value > 0));
+const legacyMixed = computed(() => props.modelValue?.shortcuts_enabled == null && legacyActive.value > 0 &&
+  legacyActive.value < presetList.value.length + personaList.value.length);
 const shortcutError = computed(() => {
-  if (!editor.shortcutEnabled) return "";
+  if (!(props.modelValue?.shortcuts_enabled ?? editor.shortcutEnabled)) return "";
   const names = editor.commands.length ? editor.commands : [editor.name.trim()];
   if (names.some(s => !/^[\p{L}\p{N}_.-]{1,64}$/u.test(s))) return "请输入 1–64 位文字、数字、点、短横线或下划线，不带前缀";
   return new Set(names.map(s => s.toLowerCase())).size === names.length ? "" : "指令名称重复";
 });
 function commandsFor(item, name) {
-  return item.shortcut_enabled ? (item.shortcut_commands?.length ? item.shortcut_commands : [name]).map(v => "/"+v).join(" · ") : "";
+  return (props.modelValue?.shortcuts_enabled ?? item.shortcut_enabled) ? (item.shortcut_commands?.length ? item.shortcut_commands : [name]).map(v => "/"+v).join(" · ") : "";
 }
 
 const normalizedItems = computed(() =>

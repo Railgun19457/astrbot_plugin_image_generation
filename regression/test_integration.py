@@ -582,3 +582,25 @@ def test_persona_files_to_provider(plugin):
             await runner.cleanup()
 
     asyncio.run(run())
+
+
+def test_global_template_shortcuts(plugin):
+    manager = plugin.config_manager
+    cfg = manager.export_full_config()
+    templates = cfg["prompt_templates"]
+    templates["preset_templates"][0].update(shortcut_commands=["夜画"])
+    templates["personas"][0].update(shortcut_enabled=True)
+    for enabled in (True, False, True):
+        templates["shortcuts_enabled"] = enabled
+        manager.save_full_config(cfg)
+        manager.reload()
+        expected = {"夜画": ("preset", "夜景"), "看板娘": ("persona", "看板娘")}
+        assert manager.template_commands == (expected if enabled else {})
+        assert "动漫生图" in manager.shortcuts
+        assert (
+            manager.export_full_config()["prompt_templates"]["shortcuts_enabled"]
+            is enabled
+        )
+    templates["personas"][0]["shortcut_commands"] = ["夜画"]
+    with pytest.raises(ValueError):
+        manager.save_full_config(cfg)
