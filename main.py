@@ -876,7 +876,11 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     "rejected", "模型已停用或不允许主动选择"
                 )
             cfg = resolved_generator.adapter_config
-            if requested_model or cfg.extra.get("model_profiles", {}).get(cfg.model):
+            if (
+                requested_model
+                or cfg.extra.get("model_cache")
+                or cfg.extra.get("model_profiles", {}).get(cfg.model)
+            ):
                 reason = incompatible(
                     profile,
                     len(images_data or []),

@@ -44,6 +44,21 @@ def extension_defaults(row):
     return result
 
 
+def model_row(provider, model):
+    manual = provider.extra.get("model_profiles", {}).get(model, {})
+    if not isinstance(manual, dict):
+        raise ValueError("模型配置应为对象")
+    remote = next(
+        (
+            item.get("capabilities", {})
+            for item in provider.extra.get("model_cache", [])
+            if item.get("id") == model
+        ),
+        {},
+    )
+    return {**remote, **manual}
+
+
 def profiles(providers):
     result = {}
     used = {
@@ -57,7 +72,7 @@ def profiles(providers):
             raise ValueError("model_profiles 应为按模型 ID 索引的对象")
         for model in provider.available_models:
             key = f"{provider.name}/{model}"
-            row = rows.get(model, {})
+            row = model_row(provider, model)
             if not isinstance(row, dict):
                 raise ValueError(f"{key} 模型配置应为对象")
             data = {"parameters": list(extension_defaults(row))}

@@ -246,7 +246,9 @@ class ConfigProviderParserMixin:
                 and target_model not in cfg.available_models
             ):
                 continue
-            row = cfg.extra.get("model_profiles", {}).get(target_model, {})
+            from .profiles import model_row
+
+            row = model_row(cfg, target_model)
             capabilities = dict(cfg.capability_options)
             if "references" in row:
                 capabilities["image_to_image"] = row["references"] != "none"
