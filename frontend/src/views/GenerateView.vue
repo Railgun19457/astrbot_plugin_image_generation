@@ -397,9 +397,18 @@ const personas = computed(() => props.pluginState?.personas || []);
 const maxImageCount = computed(() => props.pluginState?.max_image_count || 8);
 // Capability flags follow the model picked in the form; the active model only
 // acts as the fallback while the model list is unavailable.
+const inheritedModel = computed(() => {
+  for (const [names, items] of [[selectedPresets.value, presets.value], [selectedPersonas.value, personas.value]]) {
+    for (const name of names) {
+      const bound = items.find(item => item.name === name)?.model;
+      if (bound) return bound;
+    }
+  }
+  return props.pluginState?.current_model || "";
+});
 const selectedModelCapabilities = computed(
   () =>
-    (props.pluginState?.model_capabilities || {})[form.model] ||
+    (props.pluginState?.model_capabilities || {})[form.model || inheritedModel.value] ||
     props.pluginState,
 );
 const supportsAspectRatio = computed(
@@ -412,12 +421,13 @@ const supportsImageToImage = computed(
   () => selectedModelCapabilities.value?.supports_image_to_image !== false,
 );
 
-const modelOptions = computed(() =>
-  (props.pluginState?.available_models || []).map((model) => ({
+const modelOptions = computed(() => [
+  { title: "跟随模板或默认模型：" + inheritedModel.value, value: "" },
+  ...(props.pluginState?.available_models || []).map((model) => ({
     title: model,
     value: model,
   })),
-);
+]);
 
 const modelHint = computed(() =>
   modelOptions.value.length ? "" : t("form.noModels", "使用当前配置模型"),
@@ -656,7 +666,7 @@ watch(
       return;
     }
     formInitialized = true;
-    form.model = state.current_model || "";
+    form.model = "";
     form.imageCount = Math.min(
       Math.max(1, state.default_image_count || 1),
       state.max_image_count || 8,

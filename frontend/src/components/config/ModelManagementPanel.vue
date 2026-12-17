@@ -19,6 +19,15 @@
         </div>
       </div>
 
+      <div class="d-flex flex-wrap ga-4">
+        <v-switch v-model="routing.auto_route" label="启用 /生图:自动" color="primary" hide-details />
+        <v-switch v-if="routing.auto_route" v-model="routing.prefer_session" label="同分优先当前会话" color="primary" hide-details />
+        <v-switch v-if="routing.auto_route" v-model="routing.show_route" label="显示自动选择依据" color="primary" hide-details />
+      </div>
+      <v-combobox v-model="routing.command_aliases" multiple chips closable-chips
+        label="自定义生图指令" placeholder="例如：画图、绘画、draw"
+        hint="输入名称后按回车，不带 /。保留原生图指令，支持 /画图:别名 提示词。"
+        persistent-hint variant="outlined" class="my-4" />
       <div class="policy-grid">
         <div class="setting-switch-card policy-card">
           <div class="setting-switch-card__text">

@@ -1,6 +1,6 @@
 name: astrbot_plugin_image_generation
 display_name: 通用生图
-desc: 现代化的图像生成插件，支持多供应商、文生图、图生图、LLM 工具调用、预设/人设、任务队列、限流、历史记录和安全审核。
+desc: 支持文生图、图生图、多供应商调度与自动选模。预设和人设可绑定模型、自定义快捷指令，人设支持多张参考图。提供 LLM 工具、任务队列、限流与安全审核。
 version: v2.2.3
 author: Railgun19457
 repo: https://github.com/Railgun19457/astrbot_plugin_image_generation
@@ -10,4 +10,4 @@ views:
   - name: dashboard
     target: plugin_page
     title: 通用生图控制台
-    description: 生成图片、查看任务和作品、管理模型与配置。
+    description: 生成图片、查看任务和作品、配置模型路由、供应商调度及预设与人设。
