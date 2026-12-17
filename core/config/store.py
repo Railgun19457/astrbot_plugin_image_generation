@@ -71,11 +71,8 @@ def _load_provider_templates_cached() -> dict[str, Any]:
         raw = json.loads(PROVIDER_TEMPLATES_PATH.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
             return raw
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.error(
-            f"{LOG} 读取供应商模板元数据失败: {safe_log_text(exc, 200)}",
-            exc_info=True,
-        )
+    except (OSError, json.JSONDecodeError):
+        logger.exception(f"{LOG} 读取供应商模板元数据失败")
     return {}
 
 
@@ -163,6 +160,10 @@ def default_page_settings() -> dict[str, Any]:
             "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
         },
         "model_routing": {
+            "command_aliases": [],
+            "auto_route": False,
+            "prefer_session": True,
+            "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
             "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
             "fallback_models": [],
@@ -212,8 +213,8 @@ class PageSettingsStore:
             try:
                 loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
                 if not isinstance(loaded, dict):
-                    raise ValueError("配置必须是 JSON 对象")
-            except (OSError, ValueError) as exc:
+                    raise TypeError("配置必须是 JSON 对象")
+            except (OSError, ValueError, TypeError) as exc:
                 logger.warning(
                     f"{LOG} 读取独立配置文件失败，将按默认值恢复: {safe_log_text(exc, 160)}"
                 )
