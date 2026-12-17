@@ -1,5 +1,6 @@
 <template>
   <div class="cfg-stack">
+    <ProviderTransfer v-if="!editor.open" :providers="providers" @apply="applyTemplate" />
     <!-- Provider List View -->
     <section v-if="!editor.open" class="stat-card panel-card">
       <div class="card-head">
@@ -521,6 +522,7 @@
           </div>
         </div>
 
+        <p v-if="editor.form.cache_time" class="section-subtitle">最近成功拉取：{{new Date(editor.form.cache_time).toLocaleString()}} · 缓存随配置保存，远端下架不会删除本地模型。</p>
         <!-- Current Selected Models + Manual Add -->
         <div class="manual-add-row">
           <v-text-field
@@ -761,7 +763,7 @@
             </ConfigField>
 
             <ConfigField
-              v-if="hasField('max_retry_attempts')"
+              v-if="hasField('max_retry_attempts') && editor.form.retry_policy==='legacy'"
               :label="fieldLabel('max_retry_attempts', '重试次数覆盖')"
               :description="fieldHint('max_retry_attempts')"
             >
@@ -780,6 +782,7 @@
         </div>
       </section>
 
+      <ProviderAdvanced :form="editor.form" />
       <!-- Section 5: Adapter-Specific Fields -->
       <section v-if="extraFieldKeys.length" class="stat-card panel-card">
         <div class="card-head compact">
@@ -937,7 +940,7 @@
       <!-- Bottom Action Footer -->
       <div class="stat-card editor-footer-bar">
         <span class="editor-footer-bar__tip">
-          点击“完成编辑”后会写入配置草稿，别忘了再点击上方“保存并热生效”。
+          点击“完成编辑”写入草稿，或直接点击顶部“保存并热生效”。
         </span>
         <div class="inline-actions">
           <v-btn variant="text" rounded="lg" @click="closeEditor">
@@ -1013,6 +1016,8 @@
 import { computed, inject, onBeforeUnmount, reactive, ref } from "vue";
 import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
+import ProviderAdvanced from "./ProviderAdvanced.vue";
+import ProviderTransfer from "./ProviderTransfer.vue";
 import ConfigField from "./ConfigField.vue";
 
 const COMMON_KEYS = new Set([
@@ -1412,14 +1417,22 @@ async function fetchRemoteModels() {
       codexAuth.status.discovered_models = res.discovered_models || [];
       codexAuth.status.default_controller_model = res.default_controller_model || "";
     }
-    remote.models = Array.isArray(res?.models) ? res.models : [];
+    if (!Array.isArray(res?.models) || !res.models.length) throw Error("未获得模型，保留上次缓存");
+    const previous = new Set((editor.form.model_cache || []).map(m=>m.id));
+    const known = new Set([...(editor.form.discovered_ids || []), ...previous]);
+    const ids = res.models.map(m=>m.id);
+    const added = ids.filter(id=>!previous.has(id));
+    editor.form.discovered_ids = [...new Set([...known,...ids])];
+    remote.models = res.models;
+    editor.form.model_cache = JSON.parse(JSON.stringify(res.models));
+    editor.form.cache_time = new Date().toISOString();
     remote.sourceUrl = res?.source_url || "";
     remote.fetched = true;
     remote.filter =
       remote.models.some((m) => m.likely_image) && remote.models.length > 20
         ? "image"
         : "all";
-    notify(`已拉取 ${remote.models.length} 个远程模型`);
+    notify(`已拉取 ${remote.models.length} 个远程模型，其中新增 ${added.length} 个`);
   } catch (error) {
     if (editorVersion !== version) return;
     remote.error = error?.message || "拉取远程模型失败";
@@ -1431,7 +1444,8 @@ async function fetchRemoteModels() {
 
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
-  const form = { __template_key: templateKey };
+  const form = { retry_policy:"legacy", ...(templateKey==="custom_http"?{request_mode:"sync"}:{}),
+    ...JSON.parse(JSON.stringify(existing || {})), __template_key: templateKey };
   if (templateKey === "codex_oauth") {
     form.__oauth_id = existing?.__oauth_id || newOAuthId();
   }
@@ -1452,6 +1466,18 @@ function buildDefaultForm(templateKey, existing = null) {
   }
   return form;
 }
+
+function applyTemplate(item,index) {
+  const next=[...providers.value];
+  next[index<0?next.length:index]=buildDefaultForm(item.__template_key,item);
+  emit("update:modelValue",next);
+  notify("已写入草稿，请编辑核对后保存并热生效");
+}
+
+const originalForm = ref("");
+const dirty = computed(() => editor.open &&
+  (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value));
+defineExpose({ dirty, saveEditor, closeEditor });
 
 function startCreate(templateKey) {
   pickerOpen.value = false;
@@ -1481,6 +1507,11 @@ function openEdit(index) {
   editor.index = index;
   editor.templateKey = item.__template_key || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
+  originalForm.value = JSON.stringify(editor.form);
+  if (Array.isArray(item.model_cache) && item.model_cache.length) {
+    remote.models = item.model_cache;
+    remote.fetched = true;
+  }
   editor.open = true;
   if (editor.templateKey === "codex_oauth") runCodexAction("status");
 }
@@ -1531,6 +1562,10 @@ function removeProvider(index) {
 }
 
 function saveEditor() {
+  if (!canSaveEditor.value) {
+    notify("请检查供应商名称、JSON 格式或等待加载结束", "error");
+    return false;
+  }
   const cleaned = JSON.parse(JSON.stringify(editor.form));
   cleaned.name = String(cleaned.name || "").trim();
   if (cleaned.__template_key === "codex_oauth") {
@@ -1562,6 +1597,23 @@ function saveEditor() {
         .filter((v) => Number.isFinite(v));
     }
   }
+  try {
+    for(const k of ["discovery_json","submit_json","poll_json","result_json","cancel_json","edit_json","download_headers_json"]){
+      if(!cleaned[k])continue;
+      const value=JSON.parse(cleaned[k]);
+      if(!value||Array.isArray(value)||typeof value!=="object")throw Error(k+" 应为 JSON 对象");
+    }
+    if(cleaned.request_mode==="async"){
+      const poll=JSON.parse(cleaned.poll_json||"{}");
+      if(!JSON.parse(cleaned.submit_json||"{}").task_id_path||!poll.endpoint||!poll.status_path)throw Error("异步模式需要 task_id_path、轮询 endpoint 与 status_path");
+    }
+    if(providers.value.some((p,i)=>i!==editor.index&&p.name===cleaned.name))throw Error("供应商名称重复");
+    for(const key of ["min_interval_ms","retry_count","retry_backoff_ms","task_timeout","max_inflight","max_requests"])if(cleaned[key]==="")delete cleaned[key];
+    for(const row of Object.values(cleaned.model_profiles||{})){
+      if(typeof row.parameters==="string")throw Error("扩展参数应为 JSON 对象");
+      for(const key of Object.keys(row))if(row[key]==null||row[key]==="")delete row[key];
+    }
+  } catch(e) {notify(e.message,"error");return}
   const next = [...providers.value];
   if (editor.index >= 0) {
     next[editor.index] = cleaned;
@@ -1570,6 +1622,7 @@ function saveEditor() {
   }
   emit("update:modelValue", next);
   closeEditor();
+  return true;
 }
 </script>
 
