@@ -74,7 +74,7 @@ dependencies:
 
 ### 任务会话归属
 
-- `get_generation_task()` 和 `wait_generation_result()` 只按 `task_id` 读取任务。面向用户的命令应保存提交时的 `task_id` 和 UMO，并在查询或返回图片前校验当前会话。
+- `get_generation_task()` 和 `wait_generation_result()` 新增可选关键字参数 unified_msg_origin。传入时只返回对应会话任务，不匹配视为不存在；省略时保持原有按 ID 读取的语义。面向用户的命令应保存提交时的 `task_id` 和 UMO，并在查询或返回图片前校验当前会话。
 - `cancel_generation_task()` 传入非空 UMO 时，服务会与任务提交时的 UMO 比对。省略 UMO 或传空字符串时，取消仅按任务 ID 匹配。聊天命令应传 `event.unified_msg_origin`。需要限制为任务发起人才能操作时，由调用方校验发送者 ID。
 
 ## 接口总览
@@ -94,6 +94,7 @@ dependencies:
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
+| `model_details` | dict（可选） | 完整模型标识到用途、别名、能力与路由设置的映射，不含鉴权字段。 |
 | `available_models` | `list[str]` | 按插件配置排序的 `供应商/模型` 标识，可原样传给 `model` 参数。 |
 | `current_model` | `str` | 当前会话生效的模型，未配置时为空字符串。 |
 | `global_default_model` | `str` | 全局默认模型，未配置时为空字符串。 |
@@ -143,7 +144,7 @@ async def submit_generation_task(
 | `sender_id` | 可选真实发送者 ID；请直接传 `event.get_sender_id()`。与 UMO 一起用于个人额度，不接受昵称、提示词推断或群 UMO 冒充个人。 |
 | `group_id` | 可选实际群或频道 ID，取自 `event.get_group_id()`。用于标准群聊 UMO 的共享群额度。 |
 | `caller_type` | 默认 `"auto"`：根据是否提供 UMO / sender_id 区分用户、旧版会话和系统调用。可显式传 `"user"`、`"legacy"`、`"system"`，见下文。 |
-| `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识。省略时使用会话模型或全局默认模型。 |
+| `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识或已配置的别名。显式选择不会自动换模型。省略时使用会话模型或全局默认模型。 |
 
 ### 行为
 
@@ -200,7 +201,7 @@ task_id = submit["task_id"]
 ### 签名
 
 ```python
-async def get_generation_task(task_id: str) -> ImageGenerationTaskSnapshot | None
+async def get_generation_task(task_id: str, *, unified_msg_origin: str | None = None) -> ImageGenerationTaskSnapshot | None
 ```
 
 ### 示例
@@ -262,6 +263,7 @@ if not cancel_result["ok"]:
 async def wait_generation_result(
     task_id: str,
     *,
+    unified_msg_origin: str | None = None,
     timeout_seconds: float | None = None,
     poll_interval_seconds: float = 0.5,
 ) -> ImageGenerationResult
@@ -463,6 +465,8 @@ result = await api.generate_image_files(
 | `error` | `str` | 失败原因；成功时为空字符串。 |
 
 ### `ImageGenerationTaskSnapshot`
+
+新增可选 model、native_size（实际指定的像素尺寸，未覆盖时为空）及 remote_jobs。后者以子请求序号字符串为键，返回 stage、时间及服务端实际提供的 progress、position、eta；不返回远端 ID。取消接口成功表示本地请求已受理，远端状态以快照为准。
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |

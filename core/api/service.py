@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ...service_protocol import (
@@ -80,9 +81,17 @@ class ImageGenerationServiceImpl(ImageGenerationService):
     async def get_generation_task(
         self,
         task_id: str,
+        *,
+        unified_msg_origin: str | None = None,
     ) -> ImageGenerationTaskSnapshot | None:
         """Return one task snapshot by task id."""
         record = self._plugin.task_manager.get_generation_task(task_id.strip())
+        if (
+            record
+            and unified_msg_origin is not None
+            and unified_msg_origin != record.unified_msg_origin
+        ):
+            return None
         return self._snapshot(record) if record else None
 
     async def cancel_generation_task(
@@ -114,6 +123,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self,
         task_id: str,
         *,
+        unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
         poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
@@ -122,6 +132,12 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         normalized_task_id = task_id.strip()
         task_manager = self._plugin.task_manager
         record = task_manager.get_generation_task(normalized_task_id)
+        if (
+            record
+            and unified_msg_origin is not None
+            and record.unified_msg_origin != unified_msg_origin
+        ):
+            record = None
         if record and record.is_active:
             record = await task_manager.wait_generation_task_done(
                 normalized_task_id, timeout_seconds=timeout_seconds
@@ -237,6 +253,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         )
         return ImageGenerationModelList(
             available_models=available,
+            model_details=deepcopy(self._plugin.config_manager.catalog),
             current_model=current,
             global_default_model=global_default,
         )
@@ -250,6 +267,9 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             task_id=record.task_id,
             status=record.status.value,
             active=record.is_active,
+            model=record.model,
+            native_size=record.native_size,
+            remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,
             result_count=record.result_count,
