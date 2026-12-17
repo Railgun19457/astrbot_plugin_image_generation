@@ -105,6 +105,11 @@ class GenerationTaskRecord:
     resolution: str
     conversation_id: str = ""
     model: str = ""
+    native_size: str = ""
+    model_locked: bool = False
+    strict_edit: bool = False
+    remote_jobs: dict[str, dict] = field(default_factory=dict)
+
     prompt: str = ""
     preset: str | None = None
     preset_label: str = "预设"
@@ -140,6 +145,18 @@ class GenerationTaskRecord:
     reference_image_paths: list[str] = field(default_factory=list)
     wakeup_meta: dict[str, Any] = field(default_factory=dict)
     task: asyncio.Task | None = field(default=None, repr=False, compare=False)
+
+    def remote_status(self):
+        return {
+            index: {
+                field: value
+                for field, value in job.items()
+                if field
+                in {"stage", "progress", "position", "eta", "updated", "submitted"}
+            }
+            for index, job in self.remote_jobs.items()
+            if job
+        }
 
     @property
     def is_active(self) -> bool:

@@ -8,6 +8,7 @@ from astrbot.api.event import MessageChain
 from astrbot.api.star import Context
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
+from ..adapters.scheduling import Dispatch, Group
 from ..audit.safety import SafetyAuditor
 from ..config.manager import ConfigManager
 from ..formatting.result import (
@@ -66,6 +67,7 @@ class GenerationExecutor:
         self.safety_auditor = safety_auditor
         self.generator_pool = generator_pool
         self.generator: ImageGenerator | None = None
+        self.groups: dict[str, Group] = {}
         self.request_semaphore: asyncio.Semaphore | None = None
 
     def update_generator(self, generator: ImageGenerator | None) -> None:
@@ -445,7 +447,7 @@ class GenerationExecutor:
                     f"第 {batch_index} 批发送失败: {safe_log_error_body(exc, 160)}"
                 )
                 errors.append(error_message)
-                logger.error(f"{LOG} {error_message}", exc_info=True)
+                logger.exception(f"{LOG} {error_message}")
         return sent_batches, errors
 
     async def _generate_image_requests_concurrently(
@@ -536,14 +538,10 @@ class GenerationExecutor:
                 for done_task in done_tasks:
                     current_index = pending_tasks.pop(done_task)
                     used_model = ""
-                    try:
-                        outcome = done_task.result()
-                        if isinstance(outcome, tuple):
-                            result, used_model = outcome
-                        else:
-                            result = outcome
-                    except Exception as exc:
-                        result = None
+                    # exception() preserves cancellation and exposes provider failures
+                    # without logging raw response bodies or tracebacks.
+                    exc = done_task.exception()
+                    if exc is not None:
                         error_message = (
                             f"第 {current_index} 张生成失败: "
                             f"{safe_log_error_body(exc, 200)}"
@@ -559,6 +557,13 @@ class GenerationExecutor:
                             f"{task_log} {safe_log_error_body(error_message, 200)}"
                         )
 
+                        continue
+
+                    outcome = done_task.result()
+                    if isinstance(outcome, tuple):
+                        result, used_model = outcome
+                    else:
+                        result = outcome
                     if result is None:
                         continue
 
@@ -682,17 +687,33 @@ class GenerationExecutor:
         active_generator: ImageGenerator,
         request: GenerationRequest,
     ) -> GenerationResult:
-        """Execute one generation call on `active_generator` under the semaphore."""
-        if self.request_semaphore is None:
-            return await active_generator.generate_preconverted(
-                request,
-                images=request.images,
+        """Provider waits precede the global HTTP permit."""
+        cfg = active_generator.adapter_config
+        if cfg:
+            name = (
+                ("group:" + cfg.extra["schedule_group"])
+                if cfg.extra.get("schedule_group")
+                else "provider:" + cfg.name
             )
-        async with self.request_semaphore:
-            return await active_generator.generate_preconverted(
-                request,
-                images=request.images,
-            )
+            group = self.groups.setdefault(name, Group())
+            if request.task_id:
+                record = self.task_manager.get_generation_task(request.task_id)
+                if record and record.model == ImageGeneratorPool.model_key(cfg):
+                    request.native_size = record.native_size
+            if cfg.type.value == "custom_http" and request.task_id:
+                record = self.task_manager.get_generation_task(request.task_id)
+                if record:
+                    request.remote = record.remote_jobs.setdefault(
+                        str(request.batch_index), {}
+                    )
+                    request.checkpoint = self.task_manager.checkpoint_remote
+                    request.preserving = (
+                        self.task_manager.is_preserving_active_tasks_for_reload
+                    )
+            request.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
+        return await active_generator.generate_preconverted(
+            request, images=request.images
+        )
 
     async def _generate_one_image_request(
         self,
@@ -711,10 +732,21 @@ class GenerationExecutor:
             else ""
         )
         primary_result = await self._run_generator_request(active_generator, request)
+        if primary_result and primary_result.stop_failover:
+            return primary_result, primary_key
         if primary_result and not primary_result.error and primary_result.images:
             return primary_result, primary_key
 
-        if not self.generator_pool or not primary_key:
+        record = (
+            self.task_manager.get_generation_task(request.task_id)
+            if request.task_id
+            else None
+        )
+        if (
+            (record and record.model_locked)
+            or not self.generator_pool
+            or not primary_key
+        ):
             return primary_result, primary_key
 
         candidates = self.config_manager.resolve_failover_candidates(primary_key)
@@ -784,6 +816,8 @@ class GenerationExecutor:
                 gif_requested=request.gif_requested,
             )
             cand_result = await self._run_generator_request(cand_gen, cand_request)
+            if cand_result and cand_result.stop_failover:
+                return cand_result, cand_key
             if cand_result and not cand_result.error and cand_result.images:
                 logger.info(f"{task_log} {reason_label}成功: {safe_log_text(cand_key)}")
                 return cand_result, cand_key

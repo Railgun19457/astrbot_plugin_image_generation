@@ -18,7 +18,7 @@ from ..shared.logging import (
     safe_log_url,
     safe_user_error_detail,
 )
-from ..shared.types import GenerationRequest
+from ..shared.types import GenerationRequest, GenerationResult
 from .base import BaseImageAdapter
 
 DEFAULT_ASYNC_POLL_INTERVAL = 5
@@ -76,6 +76,12 @@ class AsyncPollResult:
 class AsyncPollingImageAdapter(BaseImageAdapter):
     """Base adapter for providers that submit, poll, and download images."""
 
+    async def generate(self, request: GenerationRequest) -> GenerationResult:
+        result = await super().generate(request)
+        if result.error and result.error.startswith(ASYNC_TERMINAL_ERROR_PREFIXES):
+            result.stop_failover = True
+        return result
+
     async def _generate_once(
         self, request: GenerationRequest
     ) -> tuple[list[bytes] | None, str | None]:
@@ -113,7 +119,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                     self._poll_task(request, attempt, remote_task_id),
                     timeout=remaining,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return None, self._format_async_timeout_error(remote_task_id)
 
             if not isinstance(poll_result, AsyncPollResult):
@@ -176,7 +182,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                     self._fetch_result_images(request, attempt, poll_result, deadline),
                     timeout=remaining,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return None, self._format_async_timeout_error(remote_task_id)
             if images is not None:
                 logger.debug(
@@ -259,7 +265,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                         self._download_result_image(request, url),
                         timeout=remaining,
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     return None, "下载结果超过等待预算"
 
                 if image is not None:
