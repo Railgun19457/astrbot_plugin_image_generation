@@ -665,6 +665,22 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     generator, resolved_model = self.prepare_generation_model(
                         record.unified_msg_origin or None, requested_model=model
                     )
+                if record.remote_status():
+                    from .adapter.custom_http_adapter import CustomHTTPAdapter
+
+                    job = record.remote_jobs.get("1", {})
+                    if (
+                        record.requested_count != 1
+                        or record.result_paths
+                        or record.delivered
+                        or not job.get("id")
+                        or not isinstance(generator.adapter, CustomHTTPAdapter)
+                        or job.get("signature") != generator.adapter.signature()
+                        or job.get("stage") not in {"submitted", "pending", "running"}
+                    ):
+                        raise GenerationTaskCreationError(
+                            "rejected", "远端提交或交付状态待人工核对，未重新生成"
+                        )
                 if model and resolved_model != model:
                     raise GenerationTaskCreationError(
                         "model_not_found", f"原生图模型不可用: {model}"

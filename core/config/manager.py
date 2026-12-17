@@ -696,6 +696,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ):
                 target_section[field_key] = copy.deepcopy(existing_section[field_key])
 
+        from .http_settings import validate_http
+
+        for item in next_page.get("api_providers", []):
+            if isinstance(item, dict):
+                validate_http(item)
         self._validate_page_settings(next_page)
         if self._oauth_store is not None:
             self._oauth_store.prepare_providers(next_page.get("api_providers"))
