@@ -184,7 +184,15 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             provider_name = provider.name.strip()
             for model in provider.available_models:
                 model_key = f"{provider_name}/{model}" if provider_name else model
-                capabilities[model_key] = flags
+                profile = self.plugin.config_manager.catalog.get(model_key)
+                if profile:
+                    capabilities[model_key] = {
+                        "supports_image_to_image": profile["references"] != "none",
+                        "supports_aspect_ratio": profile["supports_ratio"],
+                        "supports_resolution": profile["supports_resolution"],
+                    }
+                else:
+                    capabilities[model_key] = flags
         return capabilities
 
     async def page_state(self):
@@ -224,6 +232,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "presets": [
                     {
                         "name": name,
+                        "model": preset.model,
                         "summary": safe_log_text(preset.prompt, 120),
                         "has_image": bool(preset.image),
                     }
@@ -232,6 +241,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "personas": [
                     {
                         "name": name,
+                        "model": persona.model,
                         "summary": safe_log_text(persona.prompt, 120),
                         "has_image": bool(persona.image),
                     }
