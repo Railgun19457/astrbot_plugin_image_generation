@@ -38,9 +38,7 @@ class PagePayloadMixin:
         if not raw:
             return None
         try:
-            return datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(
-                tzinfo=None
-            )
+            return datetime.fromisoformat(raw).replace(tzinfo=None)
         except ValueError:
             return None
 
@@ -226,6 +224,7 @@ class PagePayloadMixin:
             "source": record.source,
             "unified_msg_origin": str(record.unified_msg_origin or "").strip(),
             "model": record.model or "",
+            "remote_jobs": record.remote_status(),
             "message": record.message,
             "error": record.error,
             "prompt_summary": record.prompt_summary,
