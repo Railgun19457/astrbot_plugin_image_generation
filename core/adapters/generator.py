@@ -98,17 +98,9 @@ class ImageGenerator:
         images: list[ImageData],
     ) -> GenerationRequest:
         """Build a request with already converted reference images."""
-        return GenerationRequest(
-            prompt=request.prompt,
-            images=images,
-            aspect_ratio=request.aspect_ratio,
-            resolution=request.resolution,
-            task_id=request.task_id,
-            batch_index=request.batch_index,
-            batch_count=request.batch_count,
-            retry_status_callback=request.retry_status_callback,
-            gif_requested=request.gif_requested,
-        )
+        from dataclasses import replace
+
+        return replace(request, images=images)
 
     async def generate_preconverted(
         self,
@@ -135,11 +127,8 @@ class ImageGenerator:
 
         try:
             return await self.adapter.generate(patched_request)
-        except Exception as exc:  # noqa: BLE001
-            logger.error(
-                f"{log_prefix('Generator', request.task_id)} 生成失败: {safe_log_text(exc, 200)}",
-                exc_info=True,
-            )
+        except Exception as exc:
+            logger.exception(f"{log_prefix('Generator', request.task_id)} 生成失败")
             return GenerationResult(images=None, error=str(exc))
 
     async def close(self) -> None:

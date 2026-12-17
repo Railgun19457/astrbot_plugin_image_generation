@@ -54,18 +54,15 @@ class GenerationTaskStore:
         try:
             with persistence_file.open(encoding="utf-8") as f:
                 payload = json.load(f)
-        except Exception as exc:
-            logger.error(f"{LOG} 加载生图任务历史失败: {exc}", exc_info=True)
+        except Exception:
+            logger.exception(f"{LOG} 加载生图任务历史失败")
             corrupt_path = persistence_file.with_name(
                 f"{persistence_file.name}.{datetime.now().strftime('%Y%m%d%H%M%S')}.corrupt"
             )
             try:
                 os.replace(persistence_file, corrupt_path)
-            except Exception as rename_exc:
-                logger.error(
-                    f"{LOG} 保留损坏生图任务历史失败: {rename_exc}",
-                    exc_info=True,
-                )
+            except OSError:
+                logger.exception(f"{LOG} 保留损坏生图任务历史失败")
             return []
 
         raw_tasks = payload.get("tasks", []) if isinstance(payload, dict) else []
@@ -103,13 +100,13 @@ class GenerationTaskStore:
             with temp_file.open("w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
             os.replace(temp_file, target_file)
-        except Exception as exc:
-            logger.error(f"{LOG} 保存生图任务历史失败: {exc}", exc_info=True)
+        except Exception:
+            logger.exception(f"{LOG} 保存生图任务历史失败")
             try:
                 if temp_file.exists():
                     temp_file.unlink()
-            except Exception:
-                pass
+            except OSError:
+                logger.warning(f"{LOG} 清理任务历史临时文件失败")
             raise
 
     def record_to_dict(self, record: GenerationTaskRecord) -> dict[str, Any]:
@@ -134,6 +131,10 @@ class GenerationTaskStore:
             "aspect_ratio": record.aspect_ratio,
             "resolution": record.resolution,
             "model": record.model,
+            "native_size": record.native_size,
+            "model_locked": record.model_locked,
+            "strict_edit": record.strict_edit,
+            "remote_jobs": record.remote_jobs,
             "preset": record.preset,
             "preset_label": record.preset_label,
             "status": record.status.value,
@@ -225,6 +226,10 @@ class GenerationTaskStore:
             requested_count=requested_count,
             aspect_ratio=str(raw_record.get("aspect_ratio") or ""),
             resolution=str(raw_record.get("resolution") or ""),
+            remote_jobs=raw_record.get("remote_jobs") or {},
+            native_size=str(raw_record.get("native_size") or ""),
+            model_locked=bool(raw_record.get("model_locked")),
+            strict_edit=bool(raw_record.get("strict_edit")),
             model=str(raw_record.get("model") or ""),
             preset=(
                 str(raw_record.get("preset")) if raw_record.get("preset") else None

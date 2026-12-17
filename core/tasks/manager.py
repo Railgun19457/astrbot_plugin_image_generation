@@ -182,6 +182,9 @@ class TaskManager(
         resolution: str,
         conversation_id: str = "",
         model: str = "",
+        native_size: str = "",
+        model_locked: bool = False,
+        strict_edit: bool = False,
         preset: str | None = None,
         preset_label: str = "预设",
         usage_scope: str = "",
@@ -226,6 +229,9 @@ class TaskManager(
             requested_count=safe_requested_count,
             aspect_ratio=aspect_ratio,
             resolution=resolution,
+            native_size=native_size,
+            model_locked=model_locked,
+            strict_edit=strict_edit,
             model=str(model or "").strip(),
             preset=preset,
             preset_label=preset_label,
@@ -392,8 +398,7 @@ class TaskManager(
                         )
                     ]
                     record.result_paths = existing_paths
-                    if record.result_count > len(existing_paths):
-                        record.result_count = len(existing_paths)
+                    record.result_count = min(record.result_count, len(existing_paths))
                     for item in record.items.values():
                         if item.status == GenerationTaskItemStatus.RUNNING:
                             item.status = GenerationTaskItemStatus.PENDING
@@ -555,6 +560,7 @@ class TaskManager(
                         result_paths=[],
                         delivered_paths=[],
                         reference_image_paths=[],
+                        remote_jobs={},
                         wakeup_meta={},
                         items={},
                     )
@@ -563,6 +569,9 @@ class TaskManager(
             self._quota_recovery_store.save(recovery_records)
         else:
             self._quota_recovery_store.clear()
+
+    def checkpoint_remote(self):
+        self._save_generation_tasks()
 
     def _save_generation_tasks_after_completion(self) -> None:
         # The store logs write failures. Completion callbacks still need to run.
@@ -944,7 +953,12 @@ class TaskManager(
         logger.debug(f"{log_prefix('Task', task_id)} 收到取消生图任务请求")
         if record.task and not record.task.done():
             record.task.cancel()
-            return True, f"✅ 已请求取消任务: {task_id}"
+            warning = (
+                "（仅请求停止本地等待，远端可能继续运行，请查看任务详情）"
+                if record.remote_status()
+                else ""
+            )
+            return True, f"✅ 已请求取消任务: {task_id}{warning}"
 
         self.mark_generation_task_cancelled(task_id)
         return True, f"✅ 任务已取消: {task_id}"
