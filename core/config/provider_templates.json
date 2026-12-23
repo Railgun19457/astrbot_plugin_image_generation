@@ -1422,5 +1422,111 @@
         ]
       }
     }
+  },
+  "novelai": {
+    "name": "NovelAI 接口",
+    "hint": "调用 NovelAI V5 Full 图像接口 /ai/generate-image（Bearer API Key，返回 ZIP 并提取 PNG）。",
+    "display_item": "name",
+    "hide_hint_in_list": true,
+    "items": {
+      "name": {
+        "description": "供应商名称",
+        "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
+        "type": "string",
+        "default": "novelai"
+      },
+      "base_url": {
+        "description": "接口地址",
+        "hint": "必填。填写自己获准使用且兼容 NovelAI V5 的完整 /ai/generate-image 地址，例如 https://api.example.com/ai/generate-image。",
+        "type": "string",
+        "default": ""
+      },
+      "proxy": {
+        "description": "代理地址",
+        "hint": "可选，示例：http://127.0.0.1:7890。",
+        "type": "string",
+        "default": ""
+      },
+      "api_keys": {
+        "description": "API 密钥",
+        "hint": "填写 NAI 接口的 Bearer API Key；可配置多个用于轮换。",
+        "type": "list",
+        "default": []
+      },
+      "available_models": {
+        "description": "可用模型列表",
+        "hint": "用于 /生图模型 切换；NovelAI V5 Full 为 nai-diffusion-5-full。",
+        "type": "list",
+        "default": [
+          "nai-diffusion-5-full"
+        ]
+      },
+      "capability_options": {
+        "description": "模型能力",
+        "hint": "按当前模型实际能力勾选；NovelAI 支持文生图、图生图（img2img 参考图）与 NAI 分辨率。",
+        "type": "list",
+        "options": [
+          "文生图",
+          "图生图",
+          "宽高比",
+          "分辨率"
+        ],
+        "default": [
+          "文生图",
+          "图生图",
+          "分辨率"
+        ]
+      },
+      "timeout": {
+        "description": "超时时间覆盖（秒）",
+        "hint": "填 0 表示使用“运行控制”中的超时时间。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 600,
+          "step": 10
+        },
+        "default": 0
+      },
+      "max_retry_attempts": {
+        "description": "重试次数覆盖",
+        "hint": "NAI 计费接口默认且仅执行 1 次付费生成尝试；0/1 均按 1 次处理，不继承全局重试次数。超时或响应丢失不会自动再次提交。",
+        "type": "int",
+        "slider": {
+          "min": 0,
+          "max": 10,
+          "step": 1
+        },
+        "default": 1
+      },
+      "negative_prompt": {
+        "description": "原始负面提示词",
+        "hint": "作为 NAI 提示词适配器的 negative 输入；默认空字符串。",
+        "type": "text",
+        "default": ""
+      },
+      "quality_preset": {
+        "description": "NAI 画质预设",
+        "hint": "standard / light / none；默认 standard。",
+        "type": "string",
+        "options": [
+          "standard",
+          "light",
+          "none"
+        ],
+        "default": "standard"
+      },
+      "img2img_strength": {
+        "description": "NAI 参考图重绘强度",
+        "hint": "0.05–0.95；带参考图时作为 img2img 的 strength（越大越偏离参考图）。默认 0.55。",
+        "type": "float",
+        "slider": {
+          "min": 0.05,
+          "max": 0.95,
+          "step": 0.05
+        },
+        "default": 0.55
+      }
+    }
   }
 }

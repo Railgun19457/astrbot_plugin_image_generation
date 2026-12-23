@@ -35,6 +35,7 @@ DEFAULT_DOWNLOAD_TIMEOUT = 30
 """Default image download timeout in seconds."""
 
 DEFAULT_MAX_RETRY_ATTEMPTS = 3
+DEFAULT_NAI_MAX_RETRY_ATTEMPTS = 1
 """Default maximum retry attempts."""
 
 DEFAULT_NON_RETRYABLE_STATUS_CODES = (400, 401, 403, 404, 405, 422)

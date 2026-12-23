@@ -10,6 +10,7 @@ from astrbot.api import logger
 from ..oauth.codex_oauth import PROVIDER_ID_FIELD
 from ..shared.constants import (
     DEFAULT_MAX_RETRY_ATTEMPTS,
+    DEFAULT_NAI_MAX_RETRY_ATTEMPTS,
     DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
     DEFAULT_NON_RETRYABLE_STATUS_CODES,
     DEFAULT_TIMEOUT,
@@ -51,6 +52,7 @@ ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
         "controller_model": "",
         "output_format": "",
     },
+    AdapterType.NOVELAI: {"negative_prompt": "", "quality_preset": "standard"},
 }
 LOG = log_prefix("Config")
 
@@ -91,6 +93,20 @@ class ConfigProviderParserMixin:
         )
         proxy = str(provider_item.get("proxy") or "").strip() or None
 
+        # NAI is a paid per-request endpoint: never inherit the global 3-attempt
+        # retry policy.  0/1 (and any override) resolve to a single paid attempt;
+        # the adapter itself also refuses to auto-resubmit after timeout/loss.
+        if adapter_type == AdapterType.NOVELAI:
+            max_retry_attempts = DEFAULT_NAI_MAX_RETRY_ATTEMPTS
+        else:
+            max_retry_attempts = self._get_provider_int_override(
+                provider_item,
+                gen_cfg,
+                "max_retry_attempts",
+                DEFAULT_MAX_RETRY_ATTEMPTS,
+                min_value=0,
+            )
+
         return AdapterConfig(
             type=adapter_type,
             name=str(provider_item.get("name", "")).strip(),
@@ -101,6 +117,7 @@ class ConfigProviderParserMixin:
                     AdapterType.CUSTOM_HTTP,
                     AdapterType.CODEX_RESPONSES,
                     AdapterType.COMFYUI,
+                    AdapterType.NOVELAI,
                 },
             ),
             api_keys=self._parse_string_list(provider_item.get("api_keys", [])),
@@ -115,13 +132,7 @@ class ConfigProviderParserMixin:
                 DEFAULT_TIMEOUT,
                 min_value=1,
             ),
-            max_retry_attempts=self._get_provider_int_override(
-                provider_item,
-                gen_cfg,
-                "max_retry_attempts",
-                DEFAULT_MAX_RETRY_ATTEMPTS,
-                min_value=0,
-            ),
+            max_retry_attempts=max_retry_attempts,
             debug_request_logging=self._get_bool(
                 gen_cfg, "debug_request_logging", False
             ),
