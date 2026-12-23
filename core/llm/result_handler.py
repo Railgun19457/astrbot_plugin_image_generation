@@ -263,7 +263,7 @@ class LLMResultHandler:
             for path in record.result_paths
             if delivery_reference_key(path) not in sent_keys
         ]
-        if not pending_paths and (record.result_paths or record.delivered):
+        if not pending_paths and (record.delivered or (record.result_paths and not record.error)):
             return ""
 
         logger.warning(
@@ -871,10 +871,17 @@ class LLMResultHandler:
             supports_image_input=supports_images,
             delivery_paths=delivery_paths,
         )
+        system_prompt = IMAGE_GENERATION_TASK_WOKE_SYSTEM_PROMPT
+        if record.status == GenerationTaskStatus.FAILED:
+            system_prompt += (
+                "\n\n# FAILED TASK RULE\n"
+                "The task failed. Send one short plain-text failure notice via "
+                "send_message_to_user; do not start another generation."
+            )
         req = ProviderRequest(
             conversation=conversation,
             contexts=json.loads(conversation.history or "[]") if conversation else [],
-            system_prompt=IMAGE_GENERATION_TASK_WOKE_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             prompt=(
                 "Proceed according to your system instructions. "
                 "Output using same language as previous conversation. "
@@ -915,7 +922,9 @@ class LLMResultHandler:
                 )
         response = runner.get_final_llm_resp()
         if not runner.was_aborted() and (
-            tool.delivery_failed or (response is not None and response.role == "err")
+            tool.delivery_failed
+            or (response is not None and response.role == "err")
+            or (record.status == GenerationTaskStatus.FAILED and not tool.delivered)
         ):
             await self._send_fallback(record, reason="Agent 未能完成结果投递")
         return response
