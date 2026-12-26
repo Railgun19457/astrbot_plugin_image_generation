@@ -44,6 +44,7 @@ from .core.llm.tools import (
     ImageModelListTool,
     adjust_tool_parameters,
 )
+from .core.migrations.runner import migrate
 from .core.model_command import image_command
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
@@ -78,6 +79,7 @@ class ImageGenerationPlugin(
 
         # Store persistent data in the plugin directory and images in AstrBot temp.
         self.data_dir = StarTools.get_data_dir()
+        migrate(self.data_dir)
         self.astrbot_temp_dir = Path(get_astrbot_temp_path())
         self.image_temp_dir = self.astrbot_temp_dir / "astrbot_plugin_image_generation"
         self.persisted_image_dir = self.data_dir / "generated_images"

@@ -77,26 +77,10 @@ class GenerationTaskStore:
         if not persistence_file.exists():
             return []
 
-        try:
-            with persistence_file.open(encoding="utf-8") as f:
-                payload = json.load(f)
-        except Exception:
-            logger.exception(f"{LOG} 加载生图任务历史失败")
-            corrupt_path = persistence_file.with_name(
-                f"{persistence_file.name}.{datetime.now().strftime('%Y%m%d%H%M%S')}.corrupt"
-            )
-            try:
-                os.replace(persistence_file, corrupt_path)
-            except OSError:
-                logger.exception(f"{LOG} 保留损坏生图任务历史失败")
-            return []
-
-        raw_tasks = payload.get("tasks", []) if isinstance(payload, dict) else []
-        if isinstance(raw_tasks, dict):
-            raw_tasks = list(raw_tasks.values())
-        if not isinstance(raw_tasks, list):
-            raw_tasks = []
-
+        payload = json.loads(persistence_file.read_text(encoding="utf-8-sig"))
+        if payload.get("schema_version") != 1:
+            raise ValueError("任务快照需要迁移或版本过高")
+        raw_tasks = payload["tasks"]
         records: list[GenerationTaskRecord] = []
         for raw_record in raw_tasks:
             if not isinstance(raw_record, dict):
@@ -157,7 +141,7 @@ class GenerationTaskStore:
 
     def _write(self, target_file, snapshot_id, records):
         payload = {
-            "version": 1,
+            "schema_version": 1,
             "snapshot_id": snapshot_id,
             "updated_at": datetime.now().isoformat(),
             "tasks": [self.record_to_dict(record) for record in records],
@@ -215,7 +199,6 @@ class GenerationTaskStore:
             "created_at": self._datetime_to_str(record.created_at),
             "started_at": self._datetime_to_str(record.started_at),
             "finished_at": self._datetime_to_str(record.finished_at),
-            "schema_version": 2,
             "pending_paths": list(record.pending_paths) if record.is_active else [],
             "delivery_receipts": [
                 vars(receipt).copy() for receipt in record.delivery_receipts
@@ -340,10 +323,13 @@ class GenerationTaskStore:
             result_paths=self._safe_str_list(raw_record.get("result_paths"))
             if status == GenerationTaskStatus.SUCCEEDED
             else [],
-            pending_paths=self._safe_str_list(
-                raw_record.get("pending_paths", raw_record.get("result_paths"))
-            )
-            if status in {GenerationTaskStatus.RUNNING, GenerationTaskStatus.QUEUED}
+            pending_paths=self._safe_str_list(raw_record.get("pending_paths"))
+            if status
+            in {
+                GenerationTaskStatus.RUNNING,
+                GenerationTaskStatus.QUEUED,
+                GenerationTaskStatus.CANCELLING,
+            }
             else [],
             delivery_receipts=[
                 DeliveryReceipt(
@@ -409,25 +395,17 @@ class GenerationTaskStore:
         raw_items: Any,
         requested_count: int,
     ) -> dict[int, GenerationTaskItem]:
-        """Restore sub-request items from list or legacy dict forms.
+        """Restore sub-request items from a list.
 
         Args:
-            raw_items: Raw persisted item list or legacy dictionary.
+            raw_items: Raw persisted item list.
             requested_count: Requested sub-request count used to fill missing items.
 
         Returns:
             Mapping from sub-request index to restored item metadata.
         """
         items: dict[int, GenerationTaskItem] = {}
-        iterable: list[Any]
-        if isinstance(raw_items, dict):
-            iterable = list(raw_items.values())
-        elif isinstance(raw_items, list):
-            iterable = raw_items
-        else:
-            iterable = []
-
-        for raw_item in iterable:
+        for raw_item in raw_items or []:
             if not isinstance(raw_item, dict):
                 continue
             index = self._safe_int(raw_item.get("index"), 0, 1)

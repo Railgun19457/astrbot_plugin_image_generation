@@ -243,7 +243,6 @@ class GenerationTaskRecord:
                 if path in self.delivered_paths
                 else "unknown"
                 if path in self.sending_paths
-                or (self.delivered and not self.delivered_paths)
                 else "pending",
             )
             for i, path in enumerate(self.result_paths, 1)
