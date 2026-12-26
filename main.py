@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
@@ -29,17 +28,14 @@ from .core.config.manager import (
 )
 from .core.config.profiles import (
     AUTO,
-    incompatible,
     rank_models,
     resolve_choice,
-    select_size,
 )
 from .core.config.session_models import SessionModelStore
 from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
 from .core.generation.executor import GenerationExecutor
 from .core.generation.image_processor import (
-    GENERATED_IMAGE_EXTENSIONS,
     ImageProcessor,
     ensure_image_dir,
 )
@@ -51,8 +47,8 @@ from .core.generation.options import (
 from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from .core.generation.reference_collector import (
     collect_command_reference_images,
-    ensure_image_data,
 )
+from .core.generation.submission import GenerationSubmissionMixin
 from .core.llm.result_handler import LLMResultHandler
 from .core.llm.tools import (
     ImageGenerationTool,
@@ -76,7 +72,6 @@ from .core.tasks.ids import new_task_id
 from .core.tasks.manager import TaskManager
 from .core.tasks.models import (
     GenerationTaskCreationError,
-    GenerationTaskRecord,
 )
 from .core.tasks.usage import UsageManager
 from .service_protocol import ImageGenerationService
@@ -84,7 +79,7 @@ from .service_protocol import ImageGenerationService
 LOG = log_prefix("Plugin")
 
 
-class ImageGenerationPlugin(CommandHandlerMixin, Star):
+class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star):
     """Main image generation plugin class."""
 
     def __init__(self, context: Context, config: AstrBotConfig):
@@ -607,407 +602,6 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
         """
         self.config_manager.save_model_setting(model)
         await self.apply_config_update()
-
-    def _stage_task_reference_images(
-        self,
-        task_id: str,
-        images_data: list[ImageData | tuple[bytes, str]] | None,
-    ) -> list[str]:
-        """Persist task reference images so a reload can resume image-to-image tasks."""
-        if not images_data or not self.config_manager.resume_tasks_on_reload:
-            return []
-        target_dir = ensure_image_dir(self.pending_task_refs_dir / task_id)
-        staged_paths: list[str] = []
-        for idx, raw_image in enumerate(images_data):
-            image = ensure_image_data(raw_image)
-            suffix = GENERATED_IMAGE_EXTENSIONS.get(image.mime_type, ".png")
-            file_path = target_dir / f"ref_{idx}{suffix}"
-            try:
-                file_path.write_bytes(image.data)
-                staged_paths.append(str(file_path))
-            except OSError as exc:
-                logger.warning(
-                    f"{log_prefix('Task', task_id)} 暂存参考图失败: {safe_log_text(exc, 160)}"
-                )
-        return staged_paths
-
-    def _load_staged_reference_images(self, paths: list[str]) -> list[ImageData]:
-        """Load staged reference images back from disk for a resumed task."""
-        images: list[ImageData] = []
-        for raw_path in paths:
-            file_path = Path(raw_path)
-            if not file_path.is_file():
-                continue
-            try:
-                data = file_path.read_bytes()
-            except OSError:
-                continue
-            validated = self.image_processor.validate_image_data(
-                data,
-                log_source=file_path.name,
-            )
-            if validated:
-                images.append(validated)
-        return images
-
-    def _cleanup_task_reference_files(self, task_id: str) -> None:
-        """Remove staged reference images once a task reaches terminal state."""
-        target_dir = self.pending_task_refs_dir / task_id
-        if target_dir.exists():
-            shutil.rmtree(target_dir, ignore_errors=True)
-
-    def _cleanup_orphan_reference_dirs(self) -> None:
-        """Remove stale reference directories belonging to inactive tasks."""
-        if not self.pending_task_refs_dir.is_dir():
-            return
-        active_ids = {
-            record.task_id
-            for record in self.task_manager.list_generation_tasks(
-                include_finished=False,
-                limit=500,
-            )
-        }
-        for child in self.pending_task_refs_dir.iterdir():
-            if child.is_dir() and child.name not in active_ids:
-                shutil.rmtree(child, ignore_errors=True)
-
-    def _resume_persisted_tasks(
-        self,
-        resumable_records: list[GenerationTaskRecord],
-    ) -> None:
-        """Re-enqueue persisted unfinished tasks after plugin reload."""
-        if not resumable_records:
-            return
-        global_model, _ = self.resolve_session_model()
-        resumed_count = 0
-        for record in resumable_records:
-            model = record.model.strip()
-            try:
-                if model and model == global_model:
-                    generator, resolved_model = self.prepare_generation_model()
-                else:
-                    generator, resolved_model = self.prepare_generation_model(
-                        record.unified_msg_origin or None, requested_model=model
-                    )
-                if record.remote_status():
-                    from .adapter.custom_http_adapter import CustomHTTPAdapter
-
-                    job = record.remote_jobs.get("1", {})
-                    if (
-                        record.requested_count != 1
-                        or record.pending_paths
-                        or record.delivered
-                        or not job.get("id")
-                        or not isinstance(generator.adapter, CustomHTTPAdapter)
-                        or job.get("signature") != generator.adapter.signature()
-                        or job.get("stage") not in {"submitted", "pending", "running"}
-                    ):
-                        raise GenerationTaskCreationError(
-                            "rejected", "远端提交或交付状态待人工核对，未重新生成"
-                        )
-                if model and resolved_model != model:
-                    raise GenerationTaskCreationError(
-                        "model_not_found", f"原生图模型不可用: {model}"
-                    )
-            except GenerationTaskCreationError as exc:
-                self.task_manager.mark_generation_task_failed(
-                    record.task_id,
-                    f"插件重载后无法恢复任务: {exc.message}",
-                )
-                self._handle_generation_task_terminal(record)
-                continue
-            record.model = resolved_model
-            staged_images = self._load_staged_reference_images(
-                record.reference_image_paths
-            )
-            existing_paths = list(record.pending_paths)
-            existing_count = record.result_count or len(existing_paths)
-
-            def _make_resume_coro(
-                rec: GenerationTaskRecord = record,
-                gen: ImageGenerator = generator,
-                refs: list[ImageData] = staged_images,
-                prev_paths: list[str] = existing_paths,
-                prev_count: int = existing_count,
-            ):
-                return self.generation_executor.generate_and_send_image_async(
-                    prompt=rec.prompt,
-                    images_data=refs or None,
-                    unified_msg_origin=rec.unified_msg_origin,
-                    aspect_ratio=rec.aspect_ratio,
-                    resolution=rec.resolution,
-                    image_count=rec.requested_count,
-                    task_id=rec.task_id,
-                    is_usage_limit_admin=rec.is_usage_limit_admin,
-                    deliver_via_ai=rec.source == "LLM工具",
-                    auto_send=rec.auto_send,
-                    gif_requested=rec.gif_requested,
-                    generator=gen,
-                    existing_result_paths=prev_paths,
-                    existing_result_count=prev_count,
-                )
-
-            if self.task_manager.enqueue_resumed_generation_task(
-                record.task_id,
-                _make_resume_coro,
-                terminal_callback=self._handle_generation_task_terminal,
-            ):
-                resumed_count += 1
-                if record.source == "LLM工具":
-                    try:
-                        self.llm_result_handler.attach_task_wakeup(
-                            record,
-                            source_event=None,
-                        )
-                    except Exception:
-                        logger.exception(
-                            f"{log_prefix('Task', record.task_id)} 重载恢复任务注册唤醒失败"
-                        )
-        if resumed_count:
-            logger.info(f"{LOG} 已恢复插件重载前未完成的生图任务: {resumed_count} 个")
-
-    def create_generation_task(
-        self,
-        *,
-        task_id: str,
-        source: str,
-        prompt: str,
-        images_data: list[ImageData | tuple[bytes, str]] | None,
-        unified_msg_origin: str,
-        aspect_ratio: str,
-        resolution: str,
-        image_count: int,
-        is_usage_limit_admin: bool,
-        preset: str | None = None,
-        preset_label: str = "预设",
-        presets: list[str] | None = None,
-        personas: list[str] | None = None,
-        source_event: AstrMessageEvent | None = None,
-        sender_id: str | None = None,
-        group_id: str | None = None,
-        caller_type: str = "auto",
-        auto_send: bool = True,
-        gif_requested: bool = False,
-        model: str | None = None,
-        pixels: str = "",
-        strict_edit: bool = False,
-        requested_model: str | None = None,
-    ) -> GenerationTaskRecord:
-        """Create and track an image generation task in the unified task manager.
-
-        Pass the resolved model key as `model` and any explicit per-request
-        choice as `requested_model` so it is revalidated before queueing.
-        """
-        if preset is None:
-            preset, preset_label = format_template_summary(
-                presets or [],
-                personas or [],
-            )
-        image_count = self.normalize_image_count(image_count)
-        message_type = None
-        conversation_id = ""
-        wakeup_meta: dict[str, Any] = {}
-        if source_event is not None:
-            if source_event.unified_msg_origin != unified_msg_origin:
-                raise GenerationTaskCreationError(
-                    "invalid_identity", "发送者事件与任务会话不一致"
-                )
-            sender_id = source_event.get_sender_id()
-            message_type = source_event.get_message_type()
-            group_id = source_event.get_group_id()
-            source_request = source_event.get_extra("provider_request")
-            conversation_id = str(
-                getattr(
-                    getattr(source_event, "agent_session", None), "session_id", None
-                )
-                or getattr(getattr(source_request, "conversation", None), "cid", None)
-                or ""
-            ).strip()
-            if source == "LLM工具":
-                wakeup_meta = {
-                    "role": str(getattr(source_event, "role", "member") or "member"),
-                    "sender_id": str(sender_id or ""),
-                    "sender_name": str(
-                        source_event.get_sender_name()
-                        if hasattr(source_event, "get_sender_name")
-                        else ""
-                    ),
-                    "self_id": str(
-                        source_event.get_self_id()
-                        if hasattr(source_event, "get_self_id")
-                        else ""
-                    ),
-                    "group_id": str(group_id or ""),
-                    "allow_admin_role": source_event.get_extra(
-                        "_api_key_allow_admin_role"
-                    ),
-                }
-            caller_type = (
-                "user"
-                if sender_id
-                or self.config_manager.usage_settings.enable_user_daily_limit
-                else "legacy"
-            )
-        sender_id = str(sender_id or "").strip()
-        if caller_type == "auto":
-            caller_type = (
-                "user" if sender_id else ("legacy" if unified_msg_origin else "system")
-            )
-        if caller_type not in {"user", "system", "legacy"}:
-            raise GenerationTaskCreationError("invalid_identity", "无效的调用身份类型")
-        if sender_id and not unified_msg_origin:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "个人额度需要真实发送者及会话 UMO"
-            )
-        if caller_type == "system" and sender_id:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "系统调用不能携带用户身份"
-            )
-        if caller_type == "user" and not sender_id:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "用户调用缺少真实发送者 ID"
-            )
-        if sender_id:
-            caller_type = "user"
-        if str(requested_model or "").strip():
-            resolved_generator, current_model = self.prepare_generation_model(
-                unified_msg_origin or None, requested_model=requested_model
-            )
-        else:
-            resolved_generator, current_model = self.get_generator_for_session(
-                unified_msg_origin or None, explicit_model=model
-            )
-        if model and current_model != model:
-            raise GenerationTaskCreationError(
-                "model_not_found", "模型配置已变化，请重试"
-            )
-        profile = self.config_manager.catalog.get(current_model)
-        native_size = ""
-        if profile:
-            if not profile["enabled"] or (
-                requested_model
-                and not profile["selectable"]
-                and not is_usage_limit_admin
-            ):
-                raise GenerationTaskCreationError(
-                    "rejected", "模型已停用或不允许主动选择"
-                )
-            cfg = resolved_generator.adapter_config
-            if (
-                requested_model
-                or pixels
-                or strict_edit
-                or any(
-                    m.get("id") == cfg.model and m.get("capabilities")
-                    for m in cfg.extra.get("model_cache", [])
-                )
-                or cfg.extra.get("model_profiles", {}).get(cfg.model)
-            ):
-                if images_data and not (
-                    resolved_generator.adapter.get_capabilities()
-                    & ImageCapability.IMAGE_TO_IMAGE
-                ):
-                    raise GenerationTaskCreationError(
-                        "rejected", "适配器不支持本次参考图请求"
-                    )
-                reason = incompatible(
-                    profile,
-                    len(images_data or []),
-                    gif_requested,
-                    aspect_ratio,
-                    resolution,
-                    edit=strict_edit,
-                    pixels=pixels,
-                )
-                if reason:
-                    raise GenerationTaskCreationError("rejected", reason)
-                native_size = select_size(profile, aspect_ratio, resolution, pixels)
-        quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
-            task_id,
-            unified_msg_origin,
-            image_count,
-            sender_id=sender_id,
-            message_type=message_type,
-            group_id=str(group_id or "").strip(),
-            is_admin=is_usage_limit_admin,
-        )
-
-        def _generation_coro_factory():
-            return self.generation_executor.generate_and_send_image_async(
-                prompt=prompt,
-                images_data=images_data or None,
-                unified_msg_origin=unified_msg_origin,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
-                image_count=image_count,
-                task_id=task_id,
-                is_usage_limit_admin=is_usage_limit_admin,
-                deliver_via_ai=source == "LLM工具",
-                auto_send=auto_send,
-                gif_requested=gif_requested,
-                generator=resolved_generator,
-            )
-
-        try:
-            staged_ref_paths = self._stage_task_reference_images(task_id, images_data)
-            record = self.task_manager.create_generation_task(
-                _generation_coro_factory,
-                task_id=task_id,
-                source=source,
-                unified_msg_origin=unified_msg_origin,
-                conversation_id=conversation_id,
-                prompt=prompt,
-                reference_image_count=len(images_data or []),
-                requested_count=image_count,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
-                model=current_model,
-                native_size=native_size,
-                model_locked=bool(requested_model or pixels),
-                strict_edit=strict_edit,
-                preset=preset,
-                preset_label=preset_label,
-                usage_scope=unified_msg_origin,
-                quota_version=3,
-                sender_id=sender_id,
-                quota_caller_type=caller_type,
-                quota_scopes=quota_scopes,
-                quota_exempt=quota_exempt,
-                reserved_count=image_count if quota_scopes and not quota_exempt else 0,
-                quota_date=quota_date,
-                is_usage_limit_admin=is_usage_limit_admin,
-                auto_send=auto_send,
-                gif_requested=gif_requested,
-                reference_image_paths=staged_ref_paths,
-                wakeup_meta=wakeup_meta,
-                terminal_callback=self._handle_generation_task_terminal,
-            )
-        except BaseException:
-            self.usage_manager.rollback_task(task_id)
-            self._cleanup_task_reference_files(task_id)
-            raise
-        # Start the cooldown window only after the task is actually accepted.
-        self.usage_manager.record_request_timestamp(
-            unified_msg_origin,
-            is_admin=is_usage_limit_admin,
-        )
-        if source == "LLM工具":
-            try:
-                self.llm_result_handler.attach_task_wakeup(
-                    record, source_event=source_event
-                )
-            except Exception:
-                logger.exception(f"{LOG} 注册生图结果唤醒失败")
-        return record
-
-    def _handle_generation_task_terminal(self, record: GenerationTaskRecord) -> None:
-        """Handle quota and staged file cleanup when a task reaches terminal state.
-
-        Args:
-            record: Terminal generation task record.
-        """
-        self._cleanup_task_reference_files(record.task_id)
-        self.generation_executor.settle_generation_task_quota_once(record.task_id)
 
     # Command handlers.
 

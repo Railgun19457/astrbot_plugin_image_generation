@@ -11,23 +11,23 @@ from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
 
-from .config.templates import (
+from ..config.templates import (
     build_generation_prompt,
     extract_templates_from_prompt,
     find_named_entry,
     resolve_named_templates,
 )
-from .formatting.result import format_image_command_help as render_image_command_help
-from .formatting.result import format_start_task_message as render_start_task_message
-from .formatting.result import format_task_detail as render_task_detail
-from .formatting.result import format_task_list as render_task_list
-from .generation.options import split_trailing_count_token
-from .shared.logging import log_prefix
-from .tasks.models import GenerationTaskRecord
+from ..formatting.result import format_image_command_help as render_image_command_help
+from ..formatting.result import format_start_task_message as render_start_task_message
+from ..formatting.result import format_task_detail as render_task_detail
+from ..formatting.result import format_task_list as render_task_list
+from ..generation.options import split_trailing_count_token
+from ..shared.logging import log_prefix
+from ..tasks.models import GenerationTaskRecord
 
 if TYPE_CHECKING:
-    from .config.manager import ConfigManager
-    from .tasks.manager import TaskManager
+    from ..config.manager import ConfigManager
+    from ..tasks.manager import TaskManager
 
 LOG = log_prefix("Plugin")
 
