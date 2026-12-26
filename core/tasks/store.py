@@ -143,7 +143,11 @@ class GenerationTaskStore:
             "created_at": self._datetime_to_str(record.created_at),
             "started_at": self._datetime_to_str(record.started_at),
             "finished_at": self._datetime_to_str(record.finished_at),
-            "result_paths": list(record.result_paths),
+            "schema_version": 2,
+            "pending_paths": list(record.pending_paths) if record.is_active else [],
+            "sending_paths": list(record.sending_paths),
+            "used_models": list(record.used_models),
+            "result_paths": [a.path for a in record.artifacts],
             "delivered": record.delivered,
             "delivered_at": self._datetime_to_str(record.delivered_at),
             "delivered_paths": list(record.delivered_paths),
@@ -249,10 +253,21 @@ class GenerationTaskStore:
                 field_limit=TASK_ERROR_MAX_CHARS,
             ),
             result_count=self._safe_int(raw_record.get("result_count"), 0, 0),
-            result_paths=self._safe_str_list(raw_record.get("result_paths")),
+            result_paths=self._safe_str_list(raw_record.get("result_paths"))
+            if status == GenerationTaskStatus.SUCCEEDED
+            else [],
+            pending_paths=self._safe_str_list(
+                raw_record.get("pending_paths", raw_record.get("result_paths"))
+            )
+            if status in {GenerationTaskStatus.RUNNING, GenerationTaskStatus.QUEUED}
+            else [],
+            sending_paths=self._safe_str_list(raw_record.get("sending_paths")),
+            used_models=self._safe_str_list(raw_record.get("used_models")),
             delivered=bool(raw_record.get("delivered", False)),
             delivered_at=self._str_to_datetime(raw_record.get("delivered_at")),
-            delivered_paths=self._safe_str_list(raw_record.get("delivered_paths")),
+            delivered_paths=self._safe_str_list(raw_record.get("delivered_paths"))
+            if status == GenerationTaskStatus.SUCCEEDED
+            else [],
             current_index=self._safe_int(raw_record.get("current_index"), 0, 0),
             retry_attempt=self._safe_int(raw_record.get("retry_attempt"), 0, 0),
             max_retry_attempts=self._safe_int(

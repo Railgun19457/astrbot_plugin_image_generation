@@ -695,7 +695,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     job = record.remote_jobs.get("1", {})
                     if (
                         record.requested_count != 1
-                        or record.result_paths
+                        or record.pending_paths
                         or record.delivered
                         or not job.get("id")
                         or not isinstance(generator.adapter, CustomHTTPAdapter)
@@ -720,7 +720,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             staged_images = self._load_staged_reference_images(
                 record.reference_image_paths
             )
-            existing_paths = list(record.result_paths)
+            existing_paths = list(record.pending_paths)
             existing_count = record.result_count or len(existing_paths)
 
             def _make_resume_coro(
@@ -931,7 +931,6 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             group_id=str(group_id or "").strip(),
             is_admin=is_usage_limit_admin,
         )
-        staged_ref_paths = self._stage_task_reference_images(task_id, images_data)
 
         def _generation_coro_factory():
             return self.generation_executor.generate_and_send_image_async(
@@ -950,6 +949,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             )
 
         try:
+            staged_ref_paths = self._stage_task_reference_images(task_id, images_data)
             record = self.task_manager.create_generation_task(
                 _generation_coro_factory,
                 task_id=task_id,
@@ -983,8 +983,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                 terminal_callback=self._handle_generation_task_terminal,
             )
         except BaseException:
-            self._cleanup_task_reference_files(task_id)
             self.usage_manager.rollback_task(task_id)
+            self._cleanup_task_reference_files(task_id)
             raise
         # Start the cooldown window only after the task is actually accepted.
         self.usage_manager.record_request_timestamp(

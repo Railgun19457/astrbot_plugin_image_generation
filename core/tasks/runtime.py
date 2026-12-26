@@ -278,7 +278,7 @@ class GenerationQueueRunnerMixin:
             self._run_generation_task(queue_item.task_id, coro),
             name=f"image_generation:{queue_item.task_id}",
         )
-        record.task = task
+        record.runtime.task = task
         self._running_generation_tasks.add(task)
         task.add_done_callback(self._running_generation_tasks.discard)
         task.add_done_callback(
@@ -299,8 +299,8 @@ class GenerationQueueRunnerMixin:
                 "生图任务已取消，worker 继续处理后续任务"
             )
         finally:
-            if record.task is task:
-                record.task = None
+            if record.runtime.task is task:
+                record.runtime.task = None
 
     async def _run_generation_task(
         self, task_id: str, coro: Coroutine[Any, Any, Any]
@@ -336,7 +336,7 @@ class GenerationQueueRunnerMixin:
     def _on_generation_task_done(self, task_id: str, _task: asyncio.Task) -> None:
         """Detach asyncio task references when a generation task finishes."""
         if record := self._generation_tasks.get(task_id):
-            record.task = None
+            record.runtime.task = None
 
 
 GenerationTaskCallback = Callable[[GenerationTaskRecord], Any]

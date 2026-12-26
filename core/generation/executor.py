@@ -366,7 +366,7 @@ class GenerationExecutor:
 
         task_record = self.task_manager.get_generation_task(task_id)
         if task_record and model_label and model_label != task_record.model:
-            task_record.model = model_label
+            task_record.used_models = list(used_models) or [model_label]
 
         if skip_direct_delivery:
             self.task_manager.mark_generation_task_succeeded(

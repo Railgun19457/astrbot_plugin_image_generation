@@ -389,7 +389,7 @@ class TaskManager(
                 if can_resume:
                     existing_paths = [
                         path
-                        for path in record.result_paths
+                        for path in record.pending_paths
                         if path.strip()
                         and (
                             "://" in path
@@ -397,7 +397,7 @@ class TaskManager(
                             or os.path.isfile(path)
                         )
                     ]
-                    record.result_paths = existing_paths
+                    record.pending_paths = existing_paths
                     record.result_count = min(record.result_count, len(existing_paths))
                     for item in record.items.values():
                         if item.status == GenerationTaskItemStatus.RUNNING:
@@ -557,6 +557,8 @@ class TaskManager(
                         message="",
                         error="",
                         result_count=record.result_count or len(record.result_paths),
+                        pending_paths=[],
+                        sending_paths=[],
                         result_paths=[],
                         delivered_paths=[],
                         reference_image_paths=[],
@@ -629,8 +631,10 @@ class TaskManager(
             if error
             else ""
         )
-        if result_paths is not None:
-            record.result_paths = list(result_paths)
+        record.pending_paths.clear()
+        record.result_paths = (
+            list(result_paths or []) if status == GenerationTaskStatus.SUCCEEDED else []
+        )
         final_result_count = (
             result_count or record.result_count or len(record.result_paths)
         )
@@ -742,7 +746,7 @@ class TaskManager(
         """Persist produced images so cancellation/restart charges partial output."""
         record = self._generation_tasks.get(task_id)
         if record and record.is_active:
-            record.result_paths.append(path)
+            record.pending_paths.append(path)
             if counted:
                 record.result_count += 1
             self._save_generation_tasks()
@@ -951,8 +955,8 @@ class TaskManager(
 
         self.mark_generation_task_cancelling(task_id)
         logger.debug(f"{log_prefix('Task', task_id)} 收到取消生图任务请求")
-        if record.task and not record.task.done():
-            record.task.cancel()
+        if record.runtime.task and not record.runtime.task.done():
+            record.runtime.task.cancel()
             warning = (
                 "（仅请求停止本地等待，远端可能继续运行，请查看任务详情）"
                 if record.remote_status()

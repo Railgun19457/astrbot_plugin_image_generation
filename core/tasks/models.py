@@ -92,6 +92,18 @@ class GenerationQueueItem:
 
 
 @dataclass
+class TaskRuntime:
+    task: asyncio.Task | None = None
+
+
+@dataclass(frozen=True)
+class GeneratedArtifact:
+    artifact_id: str
+    path: str
+    delivery: str
+
+
+@dataclass
 class GenerationTaskRecord:
     """In-memory metadata for one image generation task."""
 
@@ -144,7 +156,29 @@ class GenerationTaskRecord:
     gif_requested: bool = False
     reference_image_paths: list[str] = field(default_factory=list)
     wakeup_meta: dict[str, Any] = field(default_factory=dict)
-    task: asyncio.Task | None = field(default=None, repr=False, compare=False)
+    runtime: TaskRuntime = field(default_factory=TaskRuntime, repr=False, compare=False)
+    pending_paths: list[str] = field(default_factory=list, repr=False)
+    sending_paths: list[str] = field(default_factory=list)
+    used_models: list[str] = field(default_factory=list)
+
+    @property
+    def artifacts(self) -> tuple[GeneratedArtifact, ...]:
+        """Only successful, audited output is publishable."""
+        if self.status != GenerationTaskStatus.SUCCEEDED:
+            return ()
+        return tuple(
+            GeneratedArtifact(
+                f"{self.task_id}/{i}",
+                path,
+                "sent"
+                if path in self.delivered_paths
+                else "unknown"
+                if path in self.sending_paths
+                or (self.delivered and not self.delivered_paths)
+                else "pending",
+            )
+            for i, path in enumerate(self.result_paths, 1)
+        )
 
     def remote_status(self):
         return {
