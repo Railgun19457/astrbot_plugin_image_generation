@@ -144,6 +144,7 @@ import { computed, provide, inject, onMounted, onBeforeUnmount, ref, watch } fro
 import { apiGet, apiPost } from "../api";
 import { t } from "../i18n";
 import ConflictDialog from "../components/config/ConflictDialog.vue";
+import { shortcutDraft } from "../components/config/commands.mjs";
 import { review } from "../components/config/merge.mjs";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
 import ModelManagementPanel from "../components/config/ModelManagementPanel.vue";
@@ -263,6 +264,7 @@ function mergeConfig(raw) {
   return {
     ...base,
     ...src,
+    shortcuts: (src.shortcuts || []).map(shortcutDraft),
     generation: { ...base.generation, ...(src.generation || {}) },
     generation_runtime: {
       ...base.generation_runtime,
@@ -324,7 +326,7 @@ const templateModels = computed(() => [...new Set([...availableModels.value,
 function addShortcut(parameters) {
   selectSection("tools");
   if(activeSection.value!=="tools") return;
-  draft.value.shortcuts.unshift({aliases:[],target:"生图",enabled:true,description:"",parameters});
+  draft.value.shortcuts.unshift(shortcutDraft({ parameters }));
   emit("configure");
 }
 provide("addShortcut",addShortcut);

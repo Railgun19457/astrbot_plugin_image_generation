@@ -39,6 +39,7 @@
   </section>
 </template>
 <script setup>
+import { shortcutDraft } from "./commands.mjs";
 import { computed } from "vue";
 const props = defineProps({ config: { type:Object, required:true } });
 const targets=["生图","生图模型","生图任务","生图取消","预设"];
@@ -51,6 +52,6 @@ function reset(row) {
   row.args="";
 }
 function add() {
-  props.config.shortcuts.unshift({aliases:[],target:"生图",enabled:true,description:"",parameters:{}});
+  props.config.shortcuts.unshift(shortcutDraft());
 }
 </script>
