@@ -14,6 +14,7 @@ SIZE = re.compile(r"(\d+)[*xX×](\d+)")
 class ParsedCommand:
     prompt: str = ""
     model: str = ""
+    named_model: bool = False
     edit: bool = False
     gif: bool = False
     count: int | None = None
@@ -33,8 +34,10 @@ def name_index(catalog, presets, personas):
                 key, None
             )
 
+    logical_names = {}
     for key, row in catalog.items():
         model = row.get("logical_id") or key.split("/", 1)[-1]
+        model = logical_names.setdefault(model.casefold(), model)
         for alias in [model, row.get("display_name"), *row["aliases"]]:
             add("模型", alias, model)
     for key in catalog:
@@ -92,6 +95,7 @@ def checked(data):
 def defaults(raw, index):
     if (
         not isinstance(raw, dict)
+        or "named_model" in raw
         or raw.keys() - ParsedCommand.__dataclass_fields__.keys()
     ):
         raise ValueError("快捷指令生图参数无效")
@@ -110,6 +114,7 @@ def defaults(raw, index):
         elif key != "count" and not isinstance(value, str):
             raise ValueError("快捷指令参数须为文本")
     if "model" in data and data["model"] != "自动":
+        data["named_model"] = True
         data["model"] = resolve(index, data["model"], "模型")[1]
     if "pixels" in data:
         data["pixels"] = normalize_size(data["pixels"])
@@ -168,6 +173,8 @@ def parse_command(text, index, shortcut=None):
                 return f"/{head.lstrip('/')} [{shlex.join(args)}] {body}".rstrip()
 
             key, value = resolve(index, token, retry=retry)
+        if key == "model":
+            fields["named_model"] = token != "自动"
         if key in ("preset", "persona"):
             group = key + "s"
             fields[group] = tuple(dict.fromkeys((*fields.get(group, ()), value)))

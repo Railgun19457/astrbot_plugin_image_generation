@@ -71,6 +71,7 @@ class GenerationRequest:
     pixels: str = ""
     strict_edit: bool = False
     requested_model: str | None = None
+    named_model: bool = False
     selection_source: str = ""
     auto_candidates: tuple[str, ...] = ()
 
@@ -140,7 +141,7 @@ class GenerationService:
             if choice
             else "default"
         )
-        auto = automatic(cfg, choice)
+        auto = not request.named_model and automatic(cfg, choice)
         generator = None
         if not auto:
             try:
