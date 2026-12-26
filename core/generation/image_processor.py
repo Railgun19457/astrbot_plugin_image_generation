@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -14,29 +15,21 @@ import time
 from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
-import astrbot.api.message_components as Comp
+import aiohttp
 from astrbot.api import logger
 from astrbot.core.utils.astrbot_path import get_astrbot_workspaces_path
-from astrbot.core.utils.io import download_image_by_url
 from PIL import Image, UnidentifiedImageError
 
+from ..references.event import EventReferencesMixin
 from ..shared.logging import (
     log_prefix,
-    mask_sensitive,
     safe_log_error_body,
     safe_log_url,
 )
 from ..shared.types import ImageData
 from .image_utils import detect_mime_type
-
-if TYPE_CHECKING:
-    from astrbot.api.event import AstrMessageEvent
-
-
-from ..tasks.models import GenerationTaskCreationError
 
 LOG = log_prefix("ImageProcessor")
 ALLOWED_IMAGE_MIME_TYPES = frozenset(
@@ -74,7 +67,7 @@ def ensure_image_dir(directory: str | os.PathLike[str]) -> Path:
     return path
 
 
-class ImageProcessor:
+class ImageProcessor(EventReferencesMixin):
     """Download, extract, validate, and store image files."""
 
     def __init__(
@@ -343,19 +336,18 @@ class ImageProcessor:
                 trusted_source=trusted_source,
             ):
                 source_url = None
-                with open(local_path, "rb") as f:
-                    data = f.read()
+                limit = int(self._max_image_size_mb * 1024 * 1024)
+
+                def read_local():
+                    with open(local_path, "rb") as handle:
+                        return handle.read(limit + 1)
+
+                data = await asyncio.to_thread(read_local)
             else:
                 if not self._is_network_url(url):
                     logger.warning(f"{LOG} 不支持的图片来源: {safe_log_url(url)}")
                     return None
-                # Use the plugin temporary directory for downloaded references.
-                file_name = f"ref_{hashlib.md5(url.encode()).hexdigest()[:10]}"
-                target = ensure_image_dir(self._temp_dir) / file_name
-                path = await download_image_by_url(url, path=str(target))
-                if path:
-                    with open(path, "rb") as f:
-                        data = f.read()
+                data = await self._download_reference(url)
 
             if not data:
                 return None
@@ -430,217 +422,33 @@ class ImageProcessor:
             return False
         return True
 
+    async def _download_reference(self, url: str) -> bytes | None:
+        """Bound decoded bytes even for chunked responses. Never share temporary files."""
+        limit = int(self._max_image_size_mb * 1024 * 1024)
+        timeout = aiohttp.ClientTimeout(total=30, connect=10)
+        async with (
+            aiohttp.ClientSession(
+                timeout=timeout, trust_env=True, cookie_jar=aiohttp.DummyCookieJar()
+            ) as session,
+            session.get(url) as response,
+        ):
+            if response.status != 200 or (response.content_length or 0) > limit:
+                return None
+            data = bytearray()
+            async for chunk in response.content.iter_chunked(65536):
+                if len(data) + len(chunk) > limit:
+                    return None
+                data.extend(chunk)
+            return bytes(data)
+
     async def get_avatar(self, user_id: str) -> bytes | None:
-        """Fetch a user's avatar image bytes."""
-        url = f"https://q4.qlogo.cn/headimg_dl?dst_uin={user_id}&spec=640"
-        try:
-            file_name = f"avatar_{user_id}.jpg"
-            target = ensure_image_dir(self._temp_dir) / file_name
-            path = await download_image_by_url(url, path=str(target))
-            if path:
-                with open(path, "rb") as f:
-                    data = f.read()
-                if self.validate_image_data(data, log_source=url):
-                    return data
-        except Exception as e:
-            logger.debug(
-                f"{LOG} 获取头像失败 (user_id={mask_sensitive(user_id)}): {safe_log_error_body(e)}"
-            )
-        return None
-
-    def _message_body_leading_component(self, event: AstrMessageEvent):
-        """Return the first non-reply, non-empty message component."""
-        if not event.message_obj or not event.message_obj.message:
+        """Fetch a numeric QQ avatar using the same limits as other references."""
+        if not user_id.isascii() or not user_id.isdigit():
             return None
-
-        for component in event.message_obj.message:
-            if isinstance(component, Comp.Reply):
-                continue
-            if isinstance(component, Comp.Plain) and not component.text.strip():
-                continue
-            return component
-        return None
-
-    def _has_reply_from_bot(self, event: AstrMessageEvent, bot_self_id: str) -> bool:
-        """Return whether the current event replies to a bot-sent message."""
-        if not bot_self_id or not event.message_obj or not event.message_obj.message:
-            return False
-
-        for component in event.message_obj.message:
-            if not isinstance(component, Comp.Reply):
-                continue
-            for value in (component.sender_id, component.qq):
-                if value is not None and str(value).strip() == bot_self_id:
-                    return True
-        return False
-
-    def _should_skip_leading_bot_at(
-        self,
-        event: AstrMessageEvent,
-        bot_self_id: str,
-    ) -> bool:
-        """Return whether the leading bot mention is only the command trigger."""
-        if not bot_self_id or self._has_reply_from_bot(event, bot_self_id):
-            return False
-
-        leading_component = self._message_body_leading_component(event)
-        if not isinstance(leading_component, Comp.At):
-            return False
-
-        return str(leading_component.qq).strip() == bot_self_id
-
-    def collect_event_image_urls(self, event: AstrMessageEvent) -> list[str]:
-        """Return deduplicated image URLs from the current and replied message chain."""
-        references: list[str] = []
-        if not event.message_obj or not event.message_obj.message:
-            return references
-
-        components = list(event.message_obj.message)
-        for component in components:
-            image_components = []
-            if isinstance(component, Comp.Image):
-                image_components.append(component)
-            elif isinstance(component, Comp.Reply) and component.chain:
-                image_components.extend(
-                    sub_comp
-                    for sub_comp in component.chain
-                    if isinstance(sub_comp, Comp.Image)
-                )
-            for image_component in image_components:
-                url = image_component.url or image_component.file
-                if url and str(url).strip():
-                    references.append(str(url).strip())
-        return list(dict.fromkeys(references))
-
-    def collect_direct_event_image_urls(self, event: AstrMessageEvent) -> list[str]:
-        """Return image URLs attached directly to the current message."""
-        references: list[str] = []
-        if not event.message_obj or not event.message_obj.message:
-            return references
-
-        for component in event.message_obj.message:
-            if not isinstance(component, Comp.Image):
-                continue
-            url = component.url or component.file
-            if url and str(url).strip():
-                references.append(str(url).strip())
-        return list(dict.fromkeys(references))
-
-    async def fetch_message_images_from_event(
-        self,
-        event: AstrMessageEvent,
-    ) -> list[ImageData]:
-        """Download images attached to the current message and its replies.
-
-        Mentioned-user avatars are intentionally excluded. Callers that want
-        avatars collect them through explicit avatar references.
-        """
-        images_data: list[ImageData] = []
-        workspace_dir = self.workspace_dir_for_origin(
-            getattr(event, "unified_msg_origin", None)
+        image = await self.download_image(
+            f"https://q4.qlogo.cn/headimg_dl?dst_uin={user_id}&spec=640"
         )
-        for reference in self.collect_event_image_urls(event):
-            if image := await self.download_image(
-                reference,
-                workspace_dir=workspace_dir,
-                trusted_source=True,
-            ):
-                images_data.append(image)
-        return images_data
-
-    async def fetch_images_from_event(
-        self,
-        event: AstrMessageEvent,
-        avatar_user_ids: set[str] | None = None,
-        *,
-        required: bool = False,
-    ) -> list[ImageData]:
-        """Extract direct, replied, and mentioned-user images from an event."""
-        images_data: list[ImageData] = []
-        if avatar_user_ids is None:
-            avatar_user_ids = set()
-
-        if not event.message_obj or not event.message_obj.message:
-            return images_data
-
-        workspace_dir = self.workspace_dir_for_origin(
-            getattr(event, "unified_msg_origin", None)
-        )
-        bot_self_id = str(event.get_self_id()) if hasattr(event, "get_self_id") else ""
-        should_skip_leading_bot_at = self._should_skip_leading_bot_at(
-            event,
-            bot_self_id,
-        )
-        leading_bot_at_skipped = False
-
-        for component in event.message_obj.message:
-            try:
-                if isinstance(component, Comp.Image):
-                    # Handle directly sent images.
-                    url = component.url or component.file
-                    if url and (
-                        data := await self.download_image(
-                            url,
-                            workspace_dir=workspace_dir,
-                            trusted_source=True,
-                        )
-                    ):
-                        images_data.append(data)
-                    elif required:
-                        raise GenerationTaskCreationError(
-                            "invalid_reference_image", "消息图片读取失败，请重新发送"
-                        )
-                elif isinstance(component, Comp.Reply):
-                    # Handle images inside replied messages.
-                    if component.chain:
-                        for sub_comp in component.chain:
-                            if isinstance(sub_comp, Comp.Image):
-                                url = sub_comp.url or sub_comp.file
-                                if url and (
-                                    data := await self.download_image(
-                                        url,
-                                        workspace_dir=workspace_dir,
-                                        trusted_source=True,
-                                    )
-                                ):
-                                    images_data.append(data)
-                                elif required:
-                                    raise GenerationTaskCreationError(
-                                        "invalid_reference_image",
-                                        "引用图片读取失败，请重新发送",
-                                    )
-                elif isinstance(component, Comp.At):
-                    # Handle mentioned-user avatars.
-                    if hasattr(component, "qq") and component.qq != "all":
-                        uid = str(component.qq).strip()
-                        if (
-                            should_skip_leading_bot_at
-                            and not leading_bot_at_skipped
-                            and uid == bot_self_id
-                        ):
-                            leading_bot_at_skipped = True
-                            continue
-                        if uid in avatar_user_ids:
-                            continue
-                        avatar_user_ids.add(uid)
-                        from ..references.avatar import AvatarReference
-
-                        images_data.append(
-                            await AvatarReference.resolve(event, uid).fetch(self)
-                        )
-            except GenerationTaskCreationError:
-                raise
-            except Exception as e:
-                logger.error(
-                    f"{LOG} 提取消息组件图片失败: {safe_log_error_body(e)}",
-                    exc_info=True,
-                )
-                if required or isinstance(component, Comp.At):
-                    raise GenerationTaskCreationError(
-                        "invalid_reference_image", "参考图获取失败，请重新发送"
-                    ) from e
-                continue
-        return images_data
+        return image.data if image else None
 
     def save_generated_image(self, task_id: str, img_bytes: bytes) -> str | None:
         """Save generated image bytes to the configured output directory."""

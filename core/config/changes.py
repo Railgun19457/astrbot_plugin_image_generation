@@ -23,7 +23,7 @@ def merge_templates(base, draft, current):
             raise ConfigConflict("模板选项已被修改，请刷新后重试")
         field = "preset_name" if key == "preset_templates" else "persona_name"
 
-        def index(rows):
+        def index(rows, field=field):
             by_name = {row.get(field) or row.get("name"): row for row in rows or []}
             if len(by_name) != len(rows or []) or None in by_name:
                 raise ValueError("存在重复模板名，请刷新后重试")

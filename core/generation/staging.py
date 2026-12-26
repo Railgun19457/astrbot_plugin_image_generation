@@ -1,4 +1,4 @@
-"""AstrBot image generation plugin entrypoint."""
+"""Temporary reference media for recoverable generation tasks."""
 
 from __future__ import annotations
 

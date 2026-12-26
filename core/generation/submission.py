@@ -1,4 +1,4 @@
-"""AstrBot image generation plugin entrypoint."""
+"""Validated generation intents and submission to the task queue."""
 
 from __future__ import annotations
 

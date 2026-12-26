@@ -110,9 +110,15 @@ LLM 工具默认由插件直接发图。「指令与 LLM 工具」可开启 AI �
 
 PR 请提交到 `dev` 分支，不要直接提交到主分支。
 
+[后端架构与验收范围](docs/architecture.md)列出了各模块的职责、任务 ID 和并发控制方式。
+
 ### 离线回归
 
-在具备 AstrBot ≥ 4.30.4 和插件依赖的 Python 3.12 环境中安装 pytest。将仓库目录命名为 `astrbot_plugin_image_generation`，把其父目录加入 `PYTHONPATH`。从独立临时工作目录执行 `python -m pytest /path/to/astrbot_plugin_image_generation/regression -q`（隔离宿主初始化产生的数据）。在仓库内运行 `node --test regression/templates.test.mjs`。接口测试使用本地 HTTP 模拟服务，不需要账号。
+在具备 AstrBot ≥ 4.30.4 和插件依赖的 Python 3.12 环境中安装 pytest。将仓库目录命名为 `astrbot_plugin_image_generation`，把其父目录加入 `PYTHONPATH`。从独立临时工作目录执行 `python -m pytest /path/to/astrbot_plugin_image_generation/regression -q`（隔离宿主初始化产生的数据）。在仓库内运行 `node --test regression/*.test.mjs`。接口测试使用本地 HTTP 模拟服务，不需要账号。
+
+### 本地宿主验收
+
+从插件仓库根目录运行 `python regression/host_smoke.py`。需要能导入 AstrBot 及其依赖。本次使用 AstrBot 4.30.5 验证。脚本在新进程的临时目录内运行，使用本地 HTTP 服务，输出 `HOST SMOKE OK` 表示场景断言通过。
 
 ### 页面构建
 

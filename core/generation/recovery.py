@@ -1,4 +1,4 @@
-"""AstrBot image generation plugin entrypoint."""
+"""Validate and reschedule interrupted tasks on plugin reload."""
 
 from __future__ import annotations
 

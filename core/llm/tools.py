@@ -32,13 +32,12 @@ from ..templates.prompts import (
     format_template_summary,
 )
 from .context import extract_event
-from .management import ImageTaskTool as ImageTaskTool
+from .management import ImageTaskTool
 from .preset_text import (
     ASPECT_RATIO_OPTIONS,
     RESOLUTION_OPTIONS,
 )
-from .templates import PresetEditTool as PresetEditTool
-from .templates import PresetQueryTool as PresetQueryTool
+from .templates import PresetEditTool, PresetQueryTool
 
 LOG = log_prefix("LLMTool")
 

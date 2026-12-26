@@ -1,4 +1,4 @@
-"""AstrBot image generation plugin entrypoint."""
+"""Post-generation cleanup, quota settlement and failure notices."""
 
 from __future__ import annotations
 

@@ -8,31 +8,15 @@ from astrbot.api import logger
 
 from ..shared.logging import log_prefix
 from ..templates.prompts import (
-    build_generation_prompt as build_generation_prompt,
-)
-from ..templates.prompts import (
-    extract_templates_from_prompt as extract_templates_from_prompt,
-)
-from ..templates.prompts import (
-    find_named_entry as find_named_entry,
-)
-from ..templates.prompts import (
-    format_template_summary as format_template_summary,
-)
-from ..templates.prompts import (
-    normalize_name_items as normalize_name_items,
-)
-from ..templates.prompts import (
-    normalize_preset_size as normalize_preset_size,
-)
-from ..templates.prompts import (
-    parse_legacy_preset_content as parse_legacy_preset_content,
-)
-from ..templates.prompts import (
-    resolve_named_templates as resolve_named_templates,
-)
-from ..templates.prompts import (
-    template_image_label as template_image_label,
+    build_generation_prompt,
+    extract_templates_from_prompt,
+    find_named_entry,
+    format_template_summary,
+    normalize_name_items,
+    normalize_preset_size,
+    parse_legacy_preset_content,
+    resolve_named_templates,
+    template_image_label,
 )
 from .models import PersonaTemplate, PresetTemplate
 from .validator import TEMPLATE_KEY_FIELD
@@ -358,6 +342,7 @@ __all__ = (
     "format_template_summary",
     "normalize_name_items",
     "normalize_preset_size",
+    "parse_legacy_preset_content",
     "resolve_named_templates",
     "template_image_label",
 )
