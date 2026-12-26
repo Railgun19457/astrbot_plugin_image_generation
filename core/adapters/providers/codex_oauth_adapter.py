@@ -11,8 +11,8 @@ from typing import Any, ClassVar
 import aiohttp
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.oauth.codex_oauth import (
+from ...adapters.base import BaseImageAdapter
+from ...oauth.codex_oauth import (
     CODEX_DEFAULT_BASE_URL,
     PROVIDER_ID_FIELD,
     CodexOAuthCredentials,
@@ -21,9 +21,9 @@ from ..core.oauth.codex_oauth import (
     OAuthTokenRejected,
     build_codex_backend_headers,
 )
-from ..core.shared.constants import UNSPECIFIED_OPTION
-from ..core.shared.logging import safe_log_error_body
-from ..core.shared.types import (
+from ...shared.constants import UNSPECIFIED_OPTION
+from ...shared.logging import safe_log_error_body
+from ...shared.types import (
     AdapterConfig,
     GenerationRequest,
     GenerationResult,

@@ -10,9 +10,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.logging import safe_log_error_body, safe_log_text, safe_log_url
-from ..core.shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...adapters.base import BaseImageAdapter
+from ...shared.logging import safe_log_error_body, safe_log_text, safe_log_url
+from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
 
 
 class CodexResponsesAdapter(BaseImageAdapter):

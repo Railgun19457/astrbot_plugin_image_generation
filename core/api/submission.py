@@ -8,13 +8,6 @@ from typing import TYPE_CHECKING
 from astrbot.api import logger
 
 from ...service_protocol import DEFAULT_SOURCE
-from ..config.templates import (
-    build_generation_prompt,
-    extract_templates_from_prompt,
-    format_template_summary,
-    normalize_name_items,
-    resolve_named_templates,
-)
 from ..generation.options import is_explicit_size, split_gif_prompt_option
 from ..references.collector import (
     collect_reference_images_from_templates,
@@ -31,6 +24,13 @@ from ..shared.logging import (
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
 from ..tasks.models import GenerationTaskCreationError
+from ..templates.prompts import (
+    build_generation_prompt,
+    extract_templates_from_prompt,
+    format_template_summary,
+    normalize_name_items,
+    resolve_named_templates,
+)
 from .models import ImageGenerationSubmitResult, PublicAPIResultCode
 
 if TYPE_CHECKING:

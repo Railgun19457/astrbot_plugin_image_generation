@@ -6,14 +6,14 @@ from typing import Any, ClassVar
 
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import SILICONFLOW_DEFAULT_BASE_URL, UNSPECIFIED_OPTION
-from ..core.shared.logging import (
+from ...adapters.base import BaseImageAdapter
+from ...shared.constants import SILICONFLOW_DEFAULT_BASE_URL, UNSPECIFIED_OPTION
+from ...shared.logging import (
     safe_log_error_body,
     safe_log_mapping,
     safe_log_url,
 )
-from ..core.shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import GenerationRequest, ImageCapability, ImageData
 
 
 class SiliconFlowAdapter(BaseImageAdapter):

@@ -11,18 +11,18 @@ from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
 
-from ..config.templates import (
-    build_generation_prompt,
-    extract_templates_from_prompt,
-    find_named_entry,
-    resolve_named_templates,
-)
 from ..formatting.result import format_image_command_help as render_image_command_help
 from ..formatting.result import format_start_task_message as render_start_task_message
 from ..formatting.result import format_task_detail as render_task_detail
 from ..formatting.result import format_task_list as render_task_list
 from ..shared.logging import log_prefix
 from ..tasks.models import GenerationTaskRecord
+from ..templates.prompts import (
+    build_generation_prompt,
+    extract_templates_from_prompt,
+    find_named_entry,
+    resolve_named_templates,
+)
 
 if TYPE_CHECKING:
     from ..config.manager import ConfigManager
@@ -79,7 +79,7 @@ class CommandHandlerMixin:
         if target or explicit or literal:
             names = {"preset": [], "persona": []}
             images = []
-            parts = []
+            parts = {"preset": [], "persona": []}
             for kind, name in ([target] if target else []) + list(explicit):
                 entries = (
                     self.config_manager.presets
@@ -99,9 +99,11 @@ class CommandHandlerMixin:
                     raise ValueError(error)
                 names[kind].extend(matched)
                 images.extend(refs)
-                parts.extend(prompts)
+                parts[kind].extend(prompts)
             content = build_generation_prompt(
-                preset_prompts=parts, persona_prompts=[], extra_prompt=raw_prompt
+                preset_prompts=parts["preset"],
+                persona_prompts=parts["persona"],
+                extra_prompt=raw_prompt,
             )
             return (
                 content,

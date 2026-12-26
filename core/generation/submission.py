@@ -11,7 +11,6 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 from ..adapters.generator import ImageGenerator
-from ..config.templates import format_template_summary
 from ..generation.executor import GenerationExecutor
 from ..generation.image_processor import (
     GENERATED_IMAGE_EXTENSIONS,
@@ -33,6 +32,7 @@ from ..tasks.models import (
     GenerationTaskCreationError,
     GenerationTaskRecord,
 )
+from ..templates.prompts import format_template_summary
 
 LOG = log_prefix("Submission")
 
@@ -178,7 +178,9 @@ class GenerationSubmissionMixin:
                         record.unified_msg_origin or None, requested_model=model
                     )
                 if record.remote_status():
-                    from ...adapter.custom_http_adapter import CustomHTTPAdapter
+                    from ..adapters.providers.custom_http_adapter import (
+                        CustomHTTPAdapter,
+                    )
 
                     job = record.remote_jobs.get("1", {})
                     if (

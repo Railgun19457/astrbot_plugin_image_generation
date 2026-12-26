@@ -9,10 +9,10 @@ from typing import Any
 import aiohttp
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import OPENAI_DEFAULT_BASE_URL
-from ..core.shared.logging import safe_log_error_body, safe_log_url
-from ..core.shared.types import GenerationRequest, ImageCapability
+from ...adapters.base import BaseImageAdapter
+from ...shared.constants import OPENAI_DEFAULT_BASE_URL
+from ...shared.logging import safe_log_error_body, safe_log_url
+from ...shared.types import GenerationRequest, ImageCapability
 
 
 class OpenAIChatAdapter(BaseImageAdapter):

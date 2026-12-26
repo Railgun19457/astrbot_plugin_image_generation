@@ -15,9 +15,6 @@ from astrbot_plugin_image_generation.core.shared.types import (
 def test_command(plugin, monkeypatch):
     calls = []
     monkeypatch.setattr(plugin, "create_generation_task", lambda **kw: calls.append(kw))
-    monkeypatch.setattr(
-        main, "collect_command_reference_images", AsyncMock(return_value=[])
-    )
 
     async def invoke(text):
         event = MagicMock(
@@ -90,6 +87,12 @@ def test_command(plugin, monkeypatch):
         persona.update(shortcut_enabled=True)
         plugin.config_manager.save_full_config(cfg)
         plugin.config_manager.reload()
+        await invoke("生图 -- 夜景 2026")
+        assert calls[-1]["prompt"] == "夜景 2026"
+        await invoke("生图 --preset 夜景 --persona 看板娘 --count 2 -- 森林")
+        assert calls[-1]["image_count"] == 2 and all(
+            word in calls[-1]["prompt"] for word in ("柔光", "红色衣服", "森林")
+        )
         await invoke("夜画")
         assert (
             calls[-1]["prompt"] == "柔光" and calls[-1]["model"] == "provider_a/second"
@@ -101,7 +104,7 @@ def test_command(plugin, monkeypatch):
             calls[-1]["model"] == "provider_a/first" and calls[-1]["image_count"] == 2
         )
         assert "山林" in calls[-1]["prompt"] and calls[-1]["pixels"] == "1216x832"
-        assert len(calls) == 11
+        assert len(calls) == 13
         plugin.config_manager.save_preset_template(name="夜景", prompt="新柔光")
         plugin.config_manager.reload()
         await invoke("夜画")

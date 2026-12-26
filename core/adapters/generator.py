@@ -28,7 +28,7 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
     Raises:
         ValueError: If the configured adapter type is not supported.
     """
-    from ...adapter import (
+    from .providers import (
         AgnesAIAdapter,
         CodexOAuthAdapter,
         CodexResponsesAdapter,

@@ -12,8 +12,8 @@ from typing import Any
 
 import aiohttp
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.adapters.http_transport import (
+from ...adapters.base import BaseImageAdapter
+from ...adapters.http_transport import (
     MAX_RESPONSE,
     ProtocolError,
     bounded_read,
@@ -21,11 +21,11 @@ from ..core.adapters.http_transport import (
     endpoint_url,
     verify_image,
 )
-from ..core.adapters.scheduling import Dispatch, Group, retry_after
-from ..core.shared.constants import (
+from ...adapters.scheduling import Dispatch, Group, retry_after
+from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
-from ..core.shared.types import (
+from ...shared.types import (
     GenerationRequest,
     GenerationResult,
     ImageCapability,
@@ -302,7 +302,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
             or not submit.get("task_id_path")
         ):
             raise ProtocolError("异步模式缺少提交 ID 路径或轮询配置")
-        from ..core.config.http_settings import state_map
+        from ...config.http_settings import state_map
 
         try:
             states = state_map(poll)
@@ -450,7 +450,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
 
         aspect_ratio = self._placeholder_optional(request.aspect_ratio)
         resolution = self._placeholder_optional(request.resolution)
-        from ..core.config.profiles import image_size
+        from ...routing.catalog import image_size
 
         width, height = (
             map(int, request.native_size.split("x"))
@@ -461,7 +461,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         first_data_url = image_data_urls[0] if image_data_urls else ""
         first_mime_type = image_mime_types[0] if image_mime_types else ""
 
-        from ..core.config.profiles import extension_defaults
+        from ...routing.catalog import extension_defaults
 
         row = self.config.extra.get("model_profiles", {}).get(self.model, {})
         return {

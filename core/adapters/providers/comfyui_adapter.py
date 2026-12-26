@@ -15,19 +15,19 @@ import aiohttp
 from astrbot.api import logger
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import (
+from ...adapters.base import BaseImageAdapter
+from ...shared.constants import (
     PLUGIN_NAME,
     RESOLUTION_1K_MAP,
     RESOLUTION_2K_MAP,
     UNSPECIFIED_OPTION,
 )
-from ..core.shared.logging import (
+from ...shared.logging import (
     format_cn_log_fields,
     safe_log_error_body,
     safe_log_text,
 )
-from ..core.shared.types import (
+from ...shared.types import (
     AdapterConfig,
     GenerationRequest,
     ImageCapability,

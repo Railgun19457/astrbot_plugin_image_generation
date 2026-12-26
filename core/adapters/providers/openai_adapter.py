@@ -12,11 +12,11 @@ import aiohttp
 from astrbot.api import logger
 from PIL import Image
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.generation.image_utils import detect_mime_type
-from ..core.shared.constants import UNSPECIFIED_OPTION
-from ..core.shared.logging import safe_log_error_body, safe_log_url
-from ..core.shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...adapters.base import BaseImageAdapter
+from ...generation.image_utils import detect_mime_type
+from ...shared.constants import UNSPECIFIED_OPTION
+from ...shared.logging import safe_log_error_body, safe_log_url
+from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
 
 _COMPLETED_REQUEST_ERROR = "生成请求已完成，请勿自动重试"
 _MAX_IMAGE_URL_LENGTH = 20_971_520

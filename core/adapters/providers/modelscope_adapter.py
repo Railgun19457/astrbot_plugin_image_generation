@@ -10,7 +10,7 @@ from typing import Any
 
 from astrbot.api import logger
 
-from ..core.adapters.async_polling import (
+from ...adapters.async_polling import (
     ASYNC_AMBIGUOUS_SUBMIT_ERROR,
     AsyncAttemptContext,
     AsyncPollingImageAdapter,
@@ -18,13 +18,13 @@ from ..core.adapters.async_polling import (
     AsyncRemoteStatus,
     AsyncSubmitResult,
 )
-from ..core.shared.constants import (
+from ...shared.constants import (
     RESOLUTION_1K_MAP,
     RESOLUTION_2K_MAP,
     UNSPECIFIED_OPTION,
 )
-from ..core.shared.logging import safe_log_error_body, safe_log_mapping
-from ..core.shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.logging import safe_log_error_body, safe_log_mapping
+from ...shared.types import GenerationRequest, ImageCapability, ImageData
 
 SIZE_PATTERN = re.compile(r"^\d{2,5}x\d{2,5}$")
 

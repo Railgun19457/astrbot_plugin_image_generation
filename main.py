@@ -18,8 +18,7 @@ from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 from .core.adapters.generator import ImageGenerator, ImageGeneratorPool, create_adapter
 from .core.api.service import ImageGenerationServiceImpl
 from .core.audit.safety import SafetyAuditor
-from .core.commands import CommandHandlerMixin
-from .core.commands.parser import parse_command
+from .core.commands import CommandHandlerMixin, generate, models, presets, tasks
 from .core.config.manager import (
     LLM_TOOL_IMAGE_GENERATION,
     LLM_TOOL_PRESET_EDIT,
@@ -28,17 +27,12 @@ from .core.config.manager import (
     ConfigManager,
 )
 from .core.config.session_models import SessionModelStore
-from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
 from .core.generation.executor import GenerationExecutor
 from .core.generation.image_processor import (
     ImageProcessor,
     ensure_image_dir,
 )
-from .core.generation.options import (
-    is_explicit_size,
-)
-from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from .core.generation.submission import GenerationSubmissionMixin
 from .core.llm.tools import (
     ImageGenerationTool,
@@ -51,33 +45,23 @@ from .core.llm.tools import (
 from .core.model_command import image_command
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
-from .core.references.collector import (
-    collect_command_reference_images,
-)
-from .core.routing.catalog import (
-    AUTO,
-    rank_models,
-    resolve_choice,
-)
+from .core.routing.session import SessionRoutingMixin
 from .core.shared.logging import (
     log_prefix,
     mask_sensitive,
-    safe_log_error_body,
     safe_log_text,
 )
-from .core.shared.types import AdapterConfig, ImageCapability, ImageData
-from .core.tasks.ids import new_task_id
+from .core.shared.types import ImageCapability, ImageData
 from .core.tasks.manager import TaskManager
-from .core.tasks.models import (
-    GenerationTaskCreationError,
-)
 from .core.tasks.usage import UsageManager
 from .service_protocol import ImageGenerationService
 
 LOG = log_prefix("Plugin")
 
 
-class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star):
+class ImageGenerationPlugin(
+    SessionRoutingMixin, GenerationSubmissionMixin, CommandHandlerMixin, Star
+):
     """Main image generation plugin class."""
 
     def __init__(self, context: Context, config: AstrBotConfig):
@@ -376,160 +360,6 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         """Create a background task and register it with the task manager."""
         return self.task_manager.create_task(coro, name=name)
 
-    def resolve_session_model(
-        self,
-        unified_msg_origin: str | None = None,
-        *,
-        explicit_model: str | None = None,
-    ) -> tuple[str, AdapterConfig | None]:
-        """Resolve the effective `provider/model` and adapter config for a session.
-
-        Resolution priority: explicit model > per-session override > global default.
-
-        Args:
-            unified_msg_origin: Optional session UMO.
-            explicit_model: Optional explicit `provider/model` override.
-
-        Returns:
-            A `(model_key, adapter_config)` tuple.
-        """
-        explicit = str(explicit_model or "").strip()
-        if explicit:
-            cfg = self.config_manager.resolve_adapter_config(
-                explicit,
-                fallback_to_default=False,
-                require_listed_model=False,
-            )
-            if cfg is not None:
-                return ImageGeneratorPool.model_key(cfg), cfg
-
-        session_override = self.session_model_store.get(unified_msg_origin)
-        if session_override:
-            cfg = self.config_manager.resolve_adapter_config(
-                session_override,
-                fallback_to_default=False,
-                require_listed_model=True,
-            )
-            if cfg is not None:
-                return ImageGeneratorPool.model_key(cfg), cfg
-
-        default_cfg = self.config_manager.adapter_config
-        if default_cfg is None:
-            return "", None
-        return ImageGeneratorPool.model_key(default_cfg), default_cfg
-
-    def get_generator_for_session(
-        self,
-        unified_msg_origin: str | None = None,
-        *,
-        explicit_model: str | None = None,
-    ) -> tuple[ImageGenerator | None, str]:
-        """Return a pooled generator and canonical model key for one session."""
-        model_key, adapter_config = self.resolve_session_model(
-            unified_msg_origin,
-            explicit_model=explicit_model,
-        )
-        if adapter_config is None:
-            return None, ""
-        return self.generator_pool.get_or_create(adapter_config), model_key
-
-    def get_generation_models(
-        self, unified_msg_origin: str | None = None
-    ) -> tuple[list[str], str, str]:
-        """Return the selectable models, effective session model and global default."""
-        global_model, _ = self.resolve_session_model()
-        effective_model = global_model
-        if unified_msg_origin:
-            effective_model, _ = self.resolve_session_model(unified_msg_origin)
-        return self.config_manager.available_models, effective_model, global_model
-
-    def prepare_generation_model(
-        self,
-        unified_msg_origin: str | None = None,
-        *,
-        requested_model: str | None = None,
-    ) -> tuple[ImageGenerator, str]:
-        """Select a generator for a new request and validate its credentials.
-
-        An explicit request must match a selectable model. An omitted model uses
-        the current session binding or the global default.
-
-        Raises:
-            GenerationTaskCreationError: If the model, adapter or API key is unavailable.
-        """
-        model = str(requested_model or "").strip()
-        model = resolve_choice(self.config_manager.catalog, model)
-        if model and model not in self.config_manager.available_models:
-            raise GenerationTaskCreationError(
-                "model_not_found", f"未知生图模型: {model}"
-            )
-        generator, model_key = self.get_generator_for_session(
-            unified_msg_origin, explicit_model=model
-        )
-        if model and model != model_key:
-            raise GenerationTaskCreationError(
-                "model_not_found", "模型解析不一致，请检查供应商名称"
-            )
-        if not generator or not generator.adapter:
-            raise GenerationTaskCreationError(
-                "generator_not_initialized", "生图生成器未初始化"
-            )
-        if not self._generator_has_required_api_key(generator):
-            raise GenerationTaskCreationError(
-                "api_key_missing", "未配置 API Key，无法生成图片"
-            )
-        return generator, model_key
-
-    def set_session_model(self, unified_msg_origin: str, model: str) -> str:
-        """Bind a session UMO to a configured model without changing global default.
-
-        Args:
-            unified_msg_origin: Target session UMO.
-            model: Model identifier in `provider/model` form.
-
-        Returns:
-            Canonical bound model string.
-
-        Raises:
-            ValueError: When `unified_msg_origin` is empty or `model` is unknown.
-        """
-        umo = str(unified_msg_origin or "").strip()
-        normalized_model = str(model or "").strip()
-        if not umo:
-            raise ValueError("缺少会话 UMO")
-        if not normalized_model:
-            self.session_model_store.delete(umo)
-            return ""
-        if normalized_model not in self.config_manager.available_models:
-            raise ValueError(f"未知模型: {normalized_model}")
-        self.session_model_store.set(umo, normalized_model)
-        return normalized_model
-
-    def reset_session_model(self, unified_msg_origin: str) -> bool:
-        """Remove a session's model override so it follows the global default."""
-        return self.session_model_store.delete(unified_msg_origin)
-
-    def has_required_api_key(
-        self,
-        unified_msg_origin: str | None = None,
-        *,
-        explicit_model: str | None = None,
-    ) -> bool:
-        """Return whether the resolved adapter has all required credentials."""
-        generator, _ = self.get_generator_for_session(
-            unified_msg_origin,
-            explicit_model=explicit_model,
-        )
-        return self._generator_has_required_api_key(generator)
-
-    @staticmethod
-    def _generator_has_required_api_key(generator: ImageGenerator | None) -> bool:
-        adapter = generator.adapter if generator else None
-        if not bool(getattr(adapter, "requires_api_key", True)):
-            return True
-        adapter_config = generator.adapter_config if generator else None
-        return bool(adapter_config and adapter_config.api_keys)
-
     def reload_runtime_settings(self) -> None:
         """Refresh runtime helpers after config values are reloaded."""
         self.usage_manager.update_settings(self.config_manager.usage_settings)
@@ -583,596 +413,37 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
     @filter.command("生图重发")
     async def resend_command(self, event: AstrMessageEvent, task_id: str = ""):
         """Resend on explicit user request only."""
-        from .core.delivery.access import owns_task
-
-        event.stop_event()
-        record = self.task_manager.get_generation_task(task_id.strip())
-        if (
-            not record
-            or not owns_task(record, event, check_conversation=False)
-            or not record.artifacts
-        ):
-            yield event.plain_result("请提供本会话中你本人已完成的任务 ID")
-            return
-        sent, errors = await self.generation_executor.send_artifacts(
-            record, resend=True
-        )
-        if errors or not sent:
-            yield event.plain_result("未能完整重发，请检查任务状态")
+        async for result in tasks.resend_command(self, event, task_id):
+            yield result
 
     @filter.command("生图任务")
     async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
         """Show image generation tasks or one task detail."""
-        # Command replies must not fall through to the default LLM request.
-        event.stop_event()
-        user_id = event.unified_msg_origin
-        task_id = (task_id or "").strip()
-
-        if task_id:
-            record = self.resolve_task_reference(
-                user_id,
-                task_id,
-                include_finished=True,
-            )
-            if not record:
-                if task_id.isdigit():
-                    yield event.plain_result(
-                        "❌ 未找到编号对应的进行中任务；已结束任务请使用完整任务ID查看"
-                    )
-                    return
-                yield event.plain_result(f"❌ 任务不存在或已被清理: {task_id}")
-                return
-            if record.unified_msg_origin != user_id and not self.is_usage_limit_admin(
-                event
-            ):
-                yield event.plain_result("❌ 不能查看其他会话的生图任务")
-                return
-            yield event.plain_result(self.format_task_detail(record))
-            return
-
-        records = self.task_manager.list_generation_tasks(
-            unified_msg_origin=user_id,
-            include_finished=False,
-            limit=10,
-        )
-        yield event.plain_result(self.format_task_list(records))
+        async for result in tasks.image_task_command(self, event, task_id):
+            yield result
 
     @filter.command("生图取消")
     async def cancel_image_task_command(
         self, event: AstrMessageEvent, task_id: str = ""
     ):
         """Cancel one image generation task."""
-        # Command replies must not fall through to the default LLM request.
-        event.stop_event()
-        task_id = (task_id or "").strip()
-        if not task_id:
-            active_records = self.task_manager.list_generation_tasks(
-                unified_msg_origin=event.unified_msg_origin,
-                include_finished=False,
-                limit=5,
-            )
-            if active_records:
-                yield event.plain_result(
-                    "❌ 请提供要取消的编号或任务ID\n"
-                    + self.format_task_list(active_records)
-                )
-            else:
-                yield event.plain_result("📭 当前没有可取消的生图任务")
-            return
-
-        record = self.resolve_active_task_reference(event.unified_msg_origin, task_id)
-        if not record:
-            yield event.plain_result(
-                f"❌ 未找到对应的进行中任务，请检查编号或任务ID: {task_id}"
-            )
-            return
-
-        _, message = self.task_manager.cancel_generation_task(
-            record.task_id,
-            unified_msg_origin=event.unified_msg_origin,
-        )
-        logger.debug(
-            f"{log_prefix('Task', record.task_id)} 用户请求取消任务: "
-            f"用户={mask_sensitive(event.unified_msg_origin)}，结果={safe_log_text(message)}"
-        )
-        yield event.plain_result(message)
+        async for result in tasks.cancel_image_task_command(self, event, task_id):
+            yield result
 
     @image_command
     async def generate_image_command(self, event: AstrMessageEvent):
         """Handle the image generation command."""
-        # Command replies must not fall through to the default LLM request.
-        event.stop_event()
-        user_id = event.unified_msg_origin
-        is_usage_limit_admin = self.is_usage_limit_admin(event)
-
-        user_input = (event.message_str or "").strip()
-        masked_uid = mask_sensitive(user_id)
-        logger.debug(
-            f"{LOG} 收到生图指令: 用户={masked_uid}，输入长度={len(user_input)}"
-        )
-
-        try:
-            parsed = parse_command(
-                user_input, event.get_extra("image_generation_shortcut") or ""
-            )
-            choice = parsed.choice
-            auto = choice.casefold() in AUTO
-            if auto and not self.config_manager.auto_route:
-                raise ValueError("自动选择模型未启用")
-            if choice and not auto:
-                session_generator, session_model_key = self.prepare_generation_model(
-                    user_id, requested_model=choice
-                )
-            else:
-                session_generator, session_model_key = self.get_generator_for_session(
-                    user_id
-                )
-        except (ValueError, GenerationTaskCreationError) as exc:
-            yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
-            return
-        edit = parsed.edit
-        options = parsed.options
-        raw_prompt = options.prompt
-        # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
-        target = event.get_extra("image_generation_template")
-        if (
-            not target
-            and not parsed.templates
-            and not raw_prompt
-            and not has_quoted_text_source(event)
-        ):
-            yield event.plain_result(
-                self.format_image_command_help(current_model=session_model_key)
-            )
-            return
-
-        if not auto and (not session_generator or not session_generator.adapter):
-            logger.debug(f"{LOG} 生图指令失败: 生成器未初始化，用户={masked_uid}")
-            yield event.plain_result("❌ 生图生成器未初始化")
-            return
-
-        gif_requested = options.gif_requested
-        pixels = parsed.pixels
-        image_count = self.normalize_image_count(parsed.count)
-        try:
-            (
-                prompt,
-                aspect_ratio,
-                resolution,
-                matched_presets,
-                matched_personas,
-                template_images,
-            ) = self._parse_command_prompt_templates(
-                raw_prompt,
-                self.config_manager.default_aspect_ratio,
-                self.config_manager.default_resolution,
-                target=target,
-                explicit=parsed.templates,
-                literal=parsed.literal,
-            )
-        except ValueError as exc:
-            yield event.plain_result(f"❌ {exc}")
-            return
-        if is_explicit_size(options.aspect_ratio):
-            aspect_ratio = str(options.aspect_ratio)
-        if is_explicit_size(options.resolution):
-            resolution = str(options.resolution)
-        preset_or_persona, preset_label = format_template_summary(
-            matched_presets,
-            matched_personas,
-        )
-
-        if not choice:
-            choice = self.config_manager.template_model(
-                matched_presets, matched_personas
-            )
-            if choice:
-                try:
-                    session_generator, session_model_key = (
-                        self.prepare_generation_model(user_id, requested_model=choice)
-                    )
-                except GenerationTaskCreationError as exc:
-                    yield event.plain_result(f"❌ 模板绑定模型不可用：{exc.message}")
-                    return
-        if not auto and not self._generator_has_required_api_key(session_generator):
-            logger.debug(f"{LOG} 生图指令失败: 未配置 API Key，用户={masked_uid}")
-            yield event.plain_result("❌ 未配置 API Key，无法生成图片")
-            return
-
-        # 引用消息与合并转发卡片的文字并入提示词；只解析一层。
-        # 放在用户自己写的要求前面，作为素材。解析会调用平台接口，故放在前置校验之后。
-        has_source = has_quoted_text_source(event)
-        quoted_text = await collect_quoted_text(event) if has_source else ""
-        if quoted_text:
-            prompt = f"{quoted_text}\n{prompt}".strip() if prompt else quoted_text
-
-        if not prompt:
-            if has_source:
-                yield event.plain_result(
-                    "❌ 未能从引用或转发的消息中读取到文字，请补充提示词！"
-                )
-            else:
-                yield event.plain_result("❌ 请提供图片生成的提示词或预设名称！")
-            return
-
-        check_result = self.usage_manager.check_rate_limit(
-            user_id,
-            is_admin=is_usage_limit_admin,
-            requested_count=image_count,
-            sender_id=event.get_sender_id(),
-            message_type=event.get_message_type(),
-            group_id=event.get_group_id(),
-        )
-        if isinstance(check_result, str):
-            if check_result:
-                yield event.plain_result(check_result)
-            return
-
-        prompt_allowed, prompt_reason = await self.safety_auditor.audit_prompt(
-            prompt, event.unified_msg_origin
-        )
-        if not prompt_allowed:
-            logger.warning(
-                f"{LOG} 提示词审核未通过: 用户={masked_uid}, 原因={safe_log_text(prompt_reason, 160)}"
-            )
-            yield event.plain_result(f"❌ 提示词审核未通过: {prompt_reason}")
-            return
-
-        if rejection := self.task_manager.get_generation_queue_rejection():
-            _code, message = rejection
-            yield event.plain_result(f"❌ 生图任务提交失败: {message}")
-            return
-
-        task_id = new_task_id()
-        try:
-            images_data: list[ImageData] | None = None
-            images_data = await collect_command_reference_images(
-                self.image_processor,
-                event,
-                template_images,
-                task_id=task_id,
-            )
-            if (
-                images_data
-                and not auto
-                and not (
-                    session_generator.adapter.get_capabilities()
-                    & ImageCapability.IMAGE_TO_IMAGE
-                )
-            ):
-                raise GenerationTaskCreationError(
-                    "invalid_reference_image", "当前模型不支持参考图"
-                )
-            reference_image_count = len(images_data or [])
-            if auto:
-                for candidate in rank_models(
-                    self.config_manager.catalog,
-                    prompt,
-                    session_model_key,
-                    reference_image_count,
-                    gif_requested or options.gif_requested,
-                    aspect_ratio,
-                    resolution,
-                    prefer_session=self.config_manager.prefer_session,
-                    edit=edit,
-                    pixels=pixels,
-                ):
-                    try:
-                        session_generator, session_model_key = (
-                            self.prepare_generation_model(
-                                user_id, requested_model=candidate
-                            )
-                        )
-                        break
-                    except GenerationTaskCreationError:
-                        continue
-                else:
-                    raise GenerationTaskCreationError(
-                        "model_not_found", "没有满足能力要求的可用自动路由模型"
-                    )
-
-            if edit and (
-                not reference_image_count
-                or not self.config_manager.catalog.get(session_model_key, {}).get(
-                    "edit"
-                )
-            ):
-                raise GenerationTaskCreationError(
-                    "rejected", "编辑需要参考图和支持编辑的模型"
-                )
-            self.create_generation_task(
-                task_id=task_id,
-                source="指令",
-                prompt=prompt,
-                images_data=images_data,
-                unified_msg_origin=event.unified_msg_origin,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
-                image_count=image_count,
-                is_usage_limit_admin=is_usage_limit_admin,
-                preset=preset_or_persona,
-                preset_label=preset_label,
-                presets=matched_presets,
-                personas=matched_personas,
-                source_event=event,
-                gif_requested=gif_requested or options.gif_requested,
-                model=session_model_key,
-                requested_model=session_model_key if choice else None,
-                strict_edit=edit,
-                pixels=pixels,
-            )
-        except GenerationTaskCreationError as exc:
-            yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")
-            return
-        except Exception as exc:
-            logger.exception(f"{log_prefix('Task', task_id)} 生图任务提交前处理失败")
-            yield event.plain_result(
-                f"❌ 生图任务提交失败: {safe_log_error_body(exc, 160)}"
-            )
-            return
-
-        msg = self.format_start_task_message(
-            prompt=prompt,
-            reference_image_count=reference_image_count,
-            image_count=image_count,
-            preset=preset_or_persona,
-            preset_label=preset_label,
-            presets=matched_presets,
-            personas=matched_personas,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            task_id=task_id,
-            model=session_model_key,
-        )
-        if auto and self.config_manager.show_route:
-            p = self.config_manager.catalog[session_model_key]
-            hits = [
-                v for v in p["tags"] + p["aliases"] if v.casefold() in prompt.casefold()
-            ]
-            reason = "匹配 " + "、".join(hits) if hits else "满足能力要求"
-            msg = f"{msg or ''}\n自动选择：{session_model_key}（{reason}，优先级 {p['priority']}）".strip()
-        if msg:
-            yield event.plain_result(msg)
+        async for result in generate.generate_image_command(self, event):
+            yield result
 
     @filter.command("生图模型")
     async def model_command(self, event: AstrMessageEvent):
         """View or switch the image generation model for current session or globally."""
-        # Command replies must not fall through to the default LLM request.
-        event.stop_event()
-        origin = event.unified_msg_origin
-        models, effective_model, global_model = self.get_generation_models(origin)
-        if not self.config_manager.adapter_config and not models:
-            yield event.plain_result("❌ 适配器未初始化")
-            return
-
-        session_override = self.session_model_store.get(origin)
-        is_override_valid = bool(session_override and session_override in models)
-
-        message_str = (event.message_str or "").strip()
-        cmd_parts = message_str.split(maxsplit=1)
-        arg_text = cmd_parts[1].strip() if len(cmd_parts) > 1 else ""
-        tokens = arg_text.split() if arg_text else []
-
-        if not tokens:
-            if not models:
-                yield event.plain_result(
-                    f"📋 当前没有配置可用模型\n\n当前使用: {effective_model or '未配置'}"
-                )
-                return
-
-            lines = ["📋 可用模型列表:"]
-            for idx, model in enumerate(models, 1):
-                markers: list[str] = []
-                if model == effective_model:
-                    markers.append("当前")
-                if model == global_model:
-                    markers.append("全局默认")
-                suffix = f" [{' / '.join(markers)}]" if markers else ""
-                p = self.config_manager.catalog[model]
-                if not p["enabled"]:
-                    suffix += " [已停用]"
-                elif not p["selectable"]:
-                    suffix += " [限制主动选择]"
-                lines.append(f"{idx}. {model}{suffix}")
-                details = [
-                    p["display_name"],
-                    "、".join(p["aliases"]),
-                    p["description"],
-                    " ".join("/" + s for s in p["shortcut_commands"]),
-                ]
-                if any(details):
-                    lines.append(
-                        "   "
-                        + " · ".join(
-                            filter_text for filter_text in details if filter_text
-                        )
-                    )
-
-            if is_override_valid:
-                lines.append(f"\n当前会话: {effective_model}（独立配置）")
-                lines.append(f"全局默认: {global_model}")
-            elif session_override:
-                lines.append(
-                    f"\n当前会话: {effective_model}（原绑定 {session_override} 已失效，已回退全局默认）"
-                )
-            else:
-                lines.append(f"\n当前会话: {effective_model}（跟随全局默认）")
-            lines.extend(
-                [
-                    "",
-                    "用法: /生图:别名 提示词 或 /生图 --model 供应商/模型 提示词",
-                    "/生图模型 <序号> - 为当前会话切换模型",
-                    "/生图模型 重置 - 当前会话恢复跟随全局默认",
-                    "/生图模型 全局 <序号> - 切换全局默认模型（仅管理员）",
-                ]
-            )
-            yield event.plain_result("\n".join(lines))
-            return
-
-        first = tokens[0].lower()
-        if first in {"重置", "默认", "恢复", "reset", "default"}:
-            removed = self.reset_session_model(origin)
-            if removed:
-                yield event.plain_result(
-                    f"✅ 当前会话已恢复跟随全局默认模型: {global_model}"
-                )
-            else:
-                yield event.plain_result(
-                    f"ℹ️ 当前会话本来就跟随全局默认模型: {global_model}"
-                )
-            return
-
-        if first in {"全局", "global"}:
-            if not self.is_usage_limit_admin(event):
-                yield event.plain_result("❌ 仅管理员可切换全局默认模型")
-                return
-            if len(tokens) < 2:
-                yield event.plain_result("❌ 用法: /生图模型 全局 <序号>")
-                return
-            try:
-                index = int(tokens[1]) - 1
-            except ValueError:
-                yield event.plain_result("❌ 请输入有效的数字序号")
-                return
-            if not (0 <= index < len(models)):
-                yield event.plain_result("❌ 无效的序号")
-                return
-            raw_model = models[index]
-            await self.switch_generation_model(raw_model)
-            yield event.plain_result(f"✅ 全局默认模型已切换: {raw_model}")
-            return
-
-        try:
-            index = int(tokens[0]) - 1
-        except ValueError:
-            yield event.plain_result(
-                "❌ 无效参数\n用法:\n"
-                "/生图模型 <序号> - 切换当前会话模型\n"
-                "/生图模型 重置 - 恢复跟随全局默认\n"
-                "/生图模型 全局 <序号> - 切换全局默认（管理员）"
-            )
-            return
-
-        if not (0 <= index < len(models)):
-            yield event.plain_result("❌ 无效的序号")
-            return
-
-        raw_model = models[index]
-        p = self.config_manager.catalog[raw_model]
-        if not p["enabled"] or (
-            not p["selectable"] and not self.is_usage_limit_admin(event)
-        ):
-            yield event.plain_result("❌ 该模型不允许手动切换")
-            return
-        self.set_session_model(origin, raw_model)
-        yield event.plain_result(
-            f"✅ 当前会话模型已切换: {raw_model}\n"
-            f"（仅本会话生效；发送 /生图模型 重置 可恢复跟随全局默认）"
-        )
+        async for result in models.model_command(self, event):
+            yield result
 
     @filter.command("预设")
     async def preset_command(self, event: AstrMessageEvent):
         """Manage image generation presets."""
-        # Command replies must not fall through to the default LLM request.
-        event.stop_event()
-        user_id = event.unified_msg_origin
-        masked_uid = mask_sensitive(user_id)
-        message_str = (event.message_str or "").strip()
-        logger.debug(
-            f"{LOG} 收到预设指令: 用户={masked_uid}，输入={safe_log_text(message_str)}"
-        )
-
-        parts = message_str.split(maxsplit=1)
-        cmd_text = parts[1].strip() if len(parts) > 1 else ""
-
-        if not cmd_text:
-            if not self.config_manager.presets and not self.config_manager.personas:
-                yield event.plain_result("📋 当前没有预设或人设")
-                return
-            shortcuts = {}
-            for alias, target in self.config_manager.template_commands.items():
-                shortcuts.setdefault(target, []).append("/" + alias)
-            preset_list = []
-            if self.config_manager.presets:
-                preset_list.append("📋 预设列表:")
-            for idx, (name, preset) in enumerate(
-                self.config_manager.presets.items(), 1
-            ):
-                display = (
-                    preset.prompt[:20] + "..."
-                    if len(preset.prompt) > 20
-                    else preset.prompt
-                )
-                image_mark = "有参考图" if preset.image else "无参考图"
-                aliases = " ".join(shortcuts.get(("preset", name), []))
-                preset_list.append(
-                    f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
-                )
-
-            if self.config_manager.personas:
-                if preset_list:
-                    preset_list.append("")
-                preset_list.append("👤 人设列表:")
-                for idx, (name, persona) in enumerate(
-                    self.config_manager.personas.items(), 1
-                ):
-                    display = (
-                        persona.prompt[:20] + "..."
-                        if len(persona.prompt) > 20
-                        else persona.prompt
-                    )
-                    image_mark = f"{len(persona.references)} 张参考图"
-                    aliases = " ".join(shortcuts.get(("persona", name), []))
-                    preset_list.append(
-                        f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
-                    )
-            yield event.plain_result("\n".join(preset_list))
-            return
-
-        if cmd_text.startswith("添加 "):
-            preset_text = cmd_text[3:].strip()
-            delimiter_positions = [
-                (index, delimiter)
-                for index, delimiter in (
-                    (preset_text.find(":"), ":"),
-                    (preset_text.find("："), "："),
-                )
-                if index >= 0
-            ]
-            if delimiter_positions:
-                split_index, _ = min(delimiter_positions, key=lambda item: item[0])
-                name = preset_text[:split_index].strip()
-                prompt = preset_text[split_index + 1 :].strip()
-                if not name or not prompt:
-                    yield event.plain_result("❌ 格式错误: /预设 添加 名称:内容")
-                    return
-                try:
-                    self.config_manager.save_preset_template(name=name, prompt=prompt)
-                except ValueError as exc:
-                    yield event.plain_result(
-                        f"❌ 预设保存失败：{exc}。请更换预设名称或检查快捷指令。"
-                    )
-                    return
-                except OSError:
-                    yield event.plain_result(
-                        "❌ 预设保存失败，请检查配置目录权限和磁盘空间。"
-                    )
-                    return
-                yield event.plain_result(f"✅ 预设已添加: {name}")
-            else:
-                yield event.plain_result("❌ 格式错误: /预设 添加 名称:内容")
-        elif cmd_text.startswith("删除 "):
-            name = cmd_text[3:].strip()
-            if not name:
-                yield event.plain_result("❌ 格式错误: /预设 删除 名称")
-            elif self.config_manager.delete_preset(name):
-                yield event.plain_result(f"✅ 预设已删除: {name}")
-            else:
-                yield event.plain_result(f"❌ 预设不存在: {name}")
-        else:
-            yield event.plain_result(
-                "❌ 未知操作\n用法:\n"
-                "/预设 - 查看预设与人设\n"
-                "/预设 添加 名称:内容\n"
-                "/预设 删除 名称"
-            )
+        async for result in presets.preset_command(self, event):
+            yield result

@@ -6,10 +6,10 @@ from typing import Any
 
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import UNSPECIFIED_OPTION
-from ..core.shared.logging import safe_log_error_body
-from ..core.shared.types import GenerationRequest, ImageCapability, ImageData
+from ...adapters.base import BaseImageAdapter
+from ...shared.constants import UNSPECIFIED_OPTION
+from ...shared.logging import safe_log_error_body
+from ...shared.types import GenerationRequest, ImageCapability, ImageData
 
 # xAI official multi-image editing supports up to 3 source images.
 MAX_EDIT_IMAGES = 3

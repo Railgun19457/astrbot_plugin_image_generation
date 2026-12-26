@@ -6,17 +6,17 @@ from typing import Any, ClassVar
 
 from astrbot.api import logger
 
-from ..core.adapters.base import BaseImageAdapter
-from ..core.shared.constants import (
+from ...adapters.base import BaseImageAdapter
+from ...shared.constants import (
     RESOLUTION_1K_MAP,
     RESOLUTION_2K_MAP,
     UNSPECIFIED_OPTION,
 )
-from ..core.shared.logging import (
+from ...shared.logging import (
     safe_log_error_body,
     safe_log_mapping,
 )
-from ..core.shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import GenerationRequest, ImageCapability, ImageData
 
 
 class AgnesAIAdapter(BaseImageAdapter):
