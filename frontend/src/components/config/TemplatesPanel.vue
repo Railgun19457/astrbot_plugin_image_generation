@@ -1,56 +1,6 @@
 <template>
   <div class="cfg-stack">
     <v-progress-linear v-if="busy" indeterminate color="primary" />
-    <v-expansion-panels flat variant="accordion">
-      <v-expansion-panel class="stat-card" title="模板库设置 · 快捷指令与正文匹配">
-        <v-expansion-panel-text>
-    <section class="mb-4">
-      <v-switch :model-value="shortcutsEnabled" color="primary" hide-details
-        label="启用预设与人设快捷指令"
-        @update:model-value="value => persist({ ...props.modelValue, shortcuts_enabled: value })" />
-      <p class="section-subtitle">
-        {{ legacyMixed ? "当前仅部分模板沿用旧设置。切换后统一控制所有模板。" : "开启后可直接发送 /模板名 或自定义指令。关闭保留别名，不影响模型快捷指令。" }}
-      </p>
-    </section>
-    <!-- Prompt Body Matching Card -->
-    <section class="mb-4">
-      <div class="card-head compact mb-0">
-        <div>
-          <div class="eyebrow-label">Matching</div>
-          <h2 class="section-title">
-            {{ t("config.templates.matchTitle", "提示词正文匹配") }}
-          </h2>
-          <p class="section-subtitle">
-            {{
-              t(
-                "config.templates.matchHint",
-                "默认仅在提示词开头连续匹配预设/人设名称；开启后会额外扫描正文中的名称。",
-              )
-            }}
-          </p>
-        </div>
-        <div class="match-pills">
-          <button
-            v-for="opt in ['预设', '人设']"
-            :key="opt"
-            type="button"
-            class="toggle-pill"
-            :class="{ 'toggle-pill--active': promptBodyMatch.includes(opt) }"
-            @click="toggleBodyMatch(opt)"
-          >
-            <v-icon
-              :icon="promptBodyMatch.includes(opt) ? '$check' : '$plus'"
-              size="16"
-            />
-            <span>匹配{{ opt }}</span>
-          </button>
-        </div>
-      </div>
-    </section>
-
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
     <!-- Tabbed Preset & Persona Manager (Paginated + Search + Batch) -->
     <section class="stat-card panel-card">
       <div class="card-head">
@@ -311,12 +261,12 @@
                 <span v-if="!models.includes(entry.model)" class="text-warning">模型不可用 · </span>{{ entry.model }}
                 <div class="section-subtitle">{{ bindingPolicy }}</div>
               </div>
-              <div v-if="entry.commands" class="text-primary text-body-2" style="overflow-wrap:anywhere">{{entry.commands}}</div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
                 {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
               </div>
               <v-btn class="mt-2" variant="tonal" color="primary" size="small" :disabled="!entry.name || (!!entry.model && !models.includes(entry.model))"
                 @click="emit('generate', { kind: activeKind, name: entry.name })">带入生成</v-btn>
+              <v-btn size="small" class="mt-2" variant="text" :disabled="!entry.name" @click="emit('shortcut',{[activeKind+'s']:[entry.name]})">创建快捷指令</v-btn>
             </div>
           </div>
         </div>
@@ -406,13 +356,6 @@
               />
             </ConfigField>
 
-            <ConfigField label="模板指令名" description="开启后默认使用模板名称。自定义名称按回车确认，不带 /。">
-              <v-combobox v-model="editor.commands"
-                multiple chips closable-chips label="指令名称（可多填）"
-                :placeholder="editor.name || '留空沿用模板名称'" variant="outlined" density="comfortable"
-                :error-messages="shortcutError"
-                :hint="'示例：/' + (editor.commands[0] || editor.name || '模板名') + ' 森林夜景'" persistent-hint />
-            </ConfigField>
             <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
               <v-autocomplete v-model="editor.model" :items="props.models" clearable
                 placeholder="跟随会话或默认模型" variant="outlined" density="comfortable" hide-details />
@@ -560,17 +503,16 @@ const PAGE_SIZE_OPTIONS = [
 const props = defineProps({
   persist: { type: Function, required: true },
   busy: Boolean,
-  allowChannelSwitch: Boolean,
   kind: { type: String, required: true },
   models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["generate"]);
 defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) });
 const notify = inject("notify", () => {});
 
-const bindingPolicy = computed(() => props.allowChannelSwitch ? "允许同名模型跨渠道重试" : "固定当前渠道");
+const emit = defineEmits(["generate","shortcut"]);
+const bindingPolicy = "使用逻辑模型可按策略切换渠道，供应商/模型固定渠道";
 const activeKind = ref(props.kind);
 watch(() => props.kind, kind => switchKind(kind));
 const keyword = ref("");
@@ -598,8 +540,6 @@ const editor = reactive({
   aspectRatio: "",
   resolution: "",
   images: [""],
-  shortcutEnabled: false,
-  commands: [],
 });
 
 const aspectRatioItems = ASPECT_RATIO_OPTIONS;
@@ -613,7 +553,6 @@ const batchResolutionItems = [
   ...RESOLUTION_OPTIONS,
 ];
 
-const promptBodyMatch = computed(() => props.modelValue?.prompt_body_template_match || []);
 const presetList = computed(() => props.modelValue?.preset_templates || []);
 const personaList = computed(() => props.modelValue?.personas || []);
 const currentList = computed(() =>
@@ -635,44 +574,28 @@ function removeImage(i) {
   editor.images.splice(i, 1);
   if (!editor.images.length) editor.images.push("");
 }
-const legacyActive = computed(() => [...presetList.value, ...personaList.value].filter(t => t.shortcut_enabled).length);
-const shortcutsEnabled = computed(() => props.modelValue?.shortcuts_enabled ?? (legacyActive.value > 0));
-const legacyMixed = computed(() => props.modelValue?.shortcuts_enabled == null && legacyActive.value > 0 &&
-  legacyActive.value < presetList.value.length + personaList.value.length);
-const shortcutError = computed(() => {
-  if (!(props.modelValue?.shortcuts_enabled ?? editor.shortcutEnabled)) return "";
-  const names = editor.commands.length ? editor.commands : [editor.name.trim()];
-  if (names.some(s => !/^[\p{L}\p{N}_.-]{1,64}$/u.test(s))) return "请输入 1–64 位文字、数字、点、短横线或下划线，不带前缀";
-  return new Set(names.map(s => s.toLowerCase())).size === names.length ? "" : "指令名称重复";
-});
-function commandsFor(item, name) {
-  return (props.modelValue?.shortcuts_enabled ?? item.shortcut_enabled) ? (item.shortcut_commands?.length ? item.shortcut_commands : [name]).map(v => "/"+v).join(" · ") : "";
-}
-
 const normalizedItems = computed(() =>
   currentList.value.map((item, index) => {
     if (activeKind.value === "preset") {
       return {
         index,
         model: item.model,
-        name: item.preset_name || item.name || "",
-        commands: commandsFor(item,item.preset_name || item.name),
-        prompt: item.preset_prompt || item.prompt || "",
-        aspectRatio: item.preset_aspect_ratio || item.aspect_ratio || "",
-        resolution: item.preset_resolution || item.resolution || "",
-        image: firstImage(item.preset_image || item.image || item.reference_image),
+        name: item.preset_name || "",
+        prompt: item.preset_prompt || "",
+        aspectRatio: item.preset_aspect_ratio || "",
+        resolution: item.preset_resolution || "",
+        image: firstImage(item.preset_image),
       };
     }
     return {
       index,
       model: item.model,
-      name: item.persona_name || item.name || "",
-        commands: commandsFor(item,item.persona_name || item.name),
-      prompt: item.persona_prompt || item.prompt || "",
+      name: item.persona_name || "",
+      prompt: item.persona_prompt || "",
       aspectRatio: "",
       resolution: "",
-      image: firstImage(item.persona_image || item.image || item.reference_image),
-      imageCount: imageList(item.persona_image || item.image || item.reference_image).length,
+      image: firstImage(item.persona_image),
+      imageCount: imageList(item.persona_image).length,
     };
   }),
 );
@@ -763,20 +686,6 @@ function switchKind(kind) {
   batchResolution.value = "__keep__";
 }
 
-function toggleBodyMatch(opt) {
-  const current = [...promptBodyMatch.value];
-  const idx = current.indexOf(opt);
-  if (idx >= 0) {
-    current.splice(idx, 1);
-  } else {
-    current.push(opt);
-  }
-  props.persist({
-    ...props.modelValue,
-    prompt_body_template_match: current,
-  });
-}
-
 function toggleSelectIndex(index) {
   const next = new Set(selectedIndices.value);
   if (next.has(index)) {
@@ -818,11 +727,11 @@ async function applyBatchPresetSize() {
       ...item,
       preset_aspect_ratio:
         batchAspectRatio.value === "__keep__"
-          ? item.preset_aspect_ratio || item.aspect_ratio || ""
+          ? item.preset_aspect_ratio || ""
           : batchAspectRatio.value,
       preset_resolution:
         batchResolution.value === "__keep__"
-          ? item.preset_resolution || item.resolution || ""
+          ? item.preset_resolution || ""
           : batchResolution.value,
     };
   });
@@ -849,7 +758,7 @@ async function executeBatchDelete() {
 
 const canSaveEditor = computed(
   () =>
-    !uploading.value && !shortcutError.value && editor.name.trim().length > 0 &&
+    !uploading.value && editor.name.trim().length > 0 &&
     (Boolean(editor.model) || editor.prompt.trim().length > 0 ||
       editor.images.some(src => src.trim()) ||
       (editor.kind === "preset" &&
@@ -884,25 +793,22 @@ async function ensurePreview(path) {
 function openEditor(kind, index) {
   editor.kind = kind;
   editor.index = index;
-  const current = (kind === "preset" ? presetList : personaList).value[index];
-  editor.shortcutEnabled = current?.shortcut_enabled === true;
-  editor.commands = [...(current?.shortcut_commands || [])];
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
     editor.model = item.model || "";
-    editor.name = item.preset_name || item.name || "";
-    editor.prompt = item.preset_prompt || item.prompt || "";
-    editor.aspectRatio = item.preset_aspect_ratio || item.aspect_ratio || "";
-    editor.resolution = item.preset_resolution || item.resolution || "";
-    editor.images = [firstImage(item.preset_image || item.image || item.reference_image)];
+    editor.name = item.preset_name || "";
+    editor.prompt = item.preset_prompt || "";
+    editor.aspectRatio = item.preset_aspect_ratio || "";
+    editor.resolution = item.preset_resolution || "";
+    editor.images = [firstImage(item.preset_image)];
   } else if (kind === "persona" && index >= 0) {
     const item = personaList.value[index];
     editor.model = item.model || "";
-    editor.name = item.persona_name || item.name || "";
-    editor.prompt = item.persona_prompt || item.prompt || "";
+    editor.name = item.persona_name || "";
+    editor.prompt = item.persona_prompt || "";
     editor.aspectRatio = "";
     editor.resolution = "";
-    editor.images = imageList(item.persona_image || item.image || item.reference_image);
+    editor.images = imageList(item.persona_image);
   } else {
     editor.model = "";
     editor.name = "";
@@ -957,8 +863,6 @@ async function saveEditor() {
     const entry = {
       __template_key: "preset",
       model: editor.model || "",
-      shortcut_enabled: editor.shortcutEnabled,
-      shortcut_commands: [...editor.commands],
       preset_name: editor.name.trim(),
       preset_prompt: editor.prompt.trim(),
       preset_aspect_ratio: editor.aspectRatio || "",
@@ -976,8 +880,6 @@ async function saveEditor() {
     const entry = {
       __template_key: "persona",
       model: editor.model || "",
-      shortcut_enabled: editor.shortcutEnabled,
-      shortcut_commands: [...editor.commands],
       persona_name: editor.name.trim(),
       persona_prompt: editor.prompt.trim(),
       persona_image: images,
@@ -1003,8 +905,6 @@ async function duplicateItem(kind, index) {
   delete copy.name;
   copy[field] = base;
   for (let n = 2; names.has(copy[field]); n++) copy[field] = base + "_" + n;
-  copy.shortcut_enabled = false;
-  copy.shortcut_commands = [];
   next.splice(index + 1, 0, copy);
   const key = kind === "preset" ? "preset_templates" : "personas";
   if (await props.persist({ ...props.modelValue, [key]: next })) selectedIndices.value = [];

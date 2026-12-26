@@ -132,7 +132,6 @@ export function preview(text) {
       throw Error("单模型覆盖应为对象");
     for (const field of [
       "aliases",
-      "shortcut_commands",
       "tags",
       "aspect_ratios",
       "resolutions",

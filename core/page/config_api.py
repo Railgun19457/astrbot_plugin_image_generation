@@ -320,7 +320,7 @@ class PageConfigMixin:
                         "channels": [
                             {"model": key, **{k: p[k] for k in fields}}
                             for key, p in catalog.items()
-                            if key.partition("/")[2] == body["compare"]
+                            if p["logical_id"].casefold() == body["compare"].casefold()
                         ]
                     }
                 )

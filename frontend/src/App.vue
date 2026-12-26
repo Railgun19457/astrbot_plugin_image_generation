@@ -103,6 +103,7 @@
           :workspace="tab"
           :refresh-key="refreshKey"
           @generate="initialTemplate = $event; tab = 'generate'"
+          @configure="tab = 'config'"
           @config-saved="handleConfigSaved"
         />
       </div>

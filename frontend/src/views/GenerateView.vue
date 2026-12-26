@@ -31,6 +31,7 @@
           />
         </ConfigField>
 
+        <v-checkbox v-model="form.gif" label="生成 GIF 动图" hide-details />
         <div class="params-grid">
           <ConfigField
             :label="t('form.model', '模型')"
@@ -369,6 +370,7 @@ const { cache, loadPreview } = usePreview();
 
 const form = reactive({
   prompt: "",
+  gif: false,
   model: "",
   imageCount: 1,
   aspectRatio: "",
@@ -527,6 +529,7 @@ async function submit() {
   try {
     const result = await apiPost("page/generate", {
       prompt: form.prompt.trim(),
+      gif: form.gif,
       model: form.model || "",
       image_count: form.imageCount || 1,
       aspect_ratio: form.aspectRatio || undefined,

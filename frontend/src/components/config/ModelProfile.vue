@@ -9,9 +9,10 @@
   >
     <div class="profile-fields">
       <p class="section-subtitle mb-4">
-        未设置的字段继承远端能力或供应商默认值。快捷指令无需填写 /。
+        未设置的字段继承远端能力或供应商默认值。
       </p>
       <template v-if="model">
+        <v-btn v-if="addShortcut && form.name" variant="text" color="primary" @click="addShortcut({model:form.name+'/'+model})">为此渠道创建快捷指令</v-btn>
         <p v-if="remote" class="mb-3">
           远端快照：{{ remote.name }} · {{ remote.description }}
         </p>
@@ -23,6 +24,7 @@
         </div>
         <v-btn v-if="!row" variant="tonal" @click="create">自定义此模型</v-btn>
         <div v-else class="cfg-grid">
+          <v-text-field v-model="row.logical_id" label="逻辑模型 ID" :placeholder="model" hint="留空按上游 ID 分组，相同 ID 共用渠道。" persistent-hint />
           <v-text-field v-model="row.display_name" label="显示名称" />
           <v-text-field v-model="row.description" label="用途描述" />
           <v-combobox
@@ -97,7 +99,8 @@
   </v-defaults-provider>
 </template>
 <script setup>
-import { computed } from "vue";
+import { computed, inject } from "vue";
+const addShortcut = inject("addShortcut");
 const props = defineProps({ form: Object, id: String });
 const field = {
   density: "comfortable",
@@ -155,7 +158,6 @@ const choices = [
 ];
 const lists = {
   aliases: "别名",
-  shortcut_commands: "快捷指令",
   tags: "自动匹配标签",
   aspect_ratios: "宽高比",
   resolutions: "分辨率档位（如 1K、2K）",

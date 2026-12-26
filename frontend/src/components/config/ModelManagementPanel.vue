@@ -107,11 +107,7 @@
         </div>
       </div>
 
-      <p class="section-subtitle">默认锁定指定渠道。勾选后，失败时可切换到其他供应商的同名兼容模型。</p>
-      <div class="d-flex flex-wrap ga-4">
-        <v-checkbox v-model="routing.same_model_sources" value="explicit" color="primary" label="手动指定模型" hide-details />
-        <v-checkbox v-model="routing.same_model_sources" value="template" color="primary" label="模板绑定模型" hide-details />
-      </div>
+      <p class="section-subtitle">逻辑模型按优先级选择兼容渠道。使用供应商/模型时固定渠道。</p>
       <div v-if="!multiChannelGroups.length" class="hint-banner">
         <v-icon icon="$swap" size="20" />
         <span>
@@ -475,7 +471,7 @@
           </div>
 
           <div class="drag-row__actions">
-            <v-btn v-if="item.channelCount > 1" color="primary" variant="text" size="small" @click="compareModel=item.modelName">对比渠道</v-btn>
+            <v-btn v-if="item.channelCount > 1" color="primary" variant="text" size="small" @click="compareModel=item.logicalId">对比渠道</v-btn>
             <v-btn color="primary" variant="tonal" size="small" @click="selected = item; editing = true">模型设置</v-btn>
             <v-btn
               v-if="item.key !== effectiveDefaultModel"
@@ -773,7 +769,7 @@ const rawModels = computed(() => {
       seen.add(key);
       list.push({
         key,
-        modelName, provider,
+        modelName, provider, logicalId: provider.model_profiles?.[modelName]?.logical_id || modelName,
         providerName: providerName || "未命名供应商",
         templateKey: tplKey,
         templateTitle: templateTitle(tplKey),
@@ -787,7 +783,7 @@ const rawModels = computed(() => {
 const channelCounts = computed(() => {
   const counts = {};
   for (const item of rawModels.value) {
-    counts[item.modelName] = (counts[item.modelName] || 0) + 1;
+    counts[item.logicalId] = (counts[item.logicalId] || 0) + 1;
   }
   return counts;
 });
@@ -812,7 +808,7 @@ const orderedModels = computed(() => {
   return result.map((item, idx) => ({
     ...item,
     globalIndex: idx,
-    channelCount: channelCounts.value[item.modelName] || 1,
+    channelCount: channelCounts.value[item.logicalId] || 1,
   }));
 });
 
@@ -831,10 +827,10 @@ const effectiveDefaultModel = computed(() => {
 const multiChannelGroups = computed(() => {
   const groups = new Map();
   for (const item of orderedModels.value) {
-    if (!groups.has(item.modelName)) {
-      groups.set(item.modelName, []);
+    if (!groups.has(item.logicalId)) {
+      groups.set(item.logicalId, []);
     }
-    groups.get(item.modelName).push(item);
+    groups.get(item.logicalId).push(item);
   }
   return [...groups.entries()]
     .filter(([, channels]) => channels.length >= 2)
@@ -1093,7 +1089,7 @@ const previewFailoverSteps = computed(() => {
 
   if (routing.value.enable_cross_channel_retry && sourceItem) {
     for (const item of orderedModels.value) {
-      if (item.modelName === sourceItem.modelName && !seen.has(item.key)) {
+      if (item.logicalId === sourceItem.logicalId && !seen.has(item.key)) {
         seen.add(item.key);
         steps.push({ kind: "cross_channel", key: item.key });
       }

@@ -1,60 +1,56 @@
 <template>
   <section class="stat-card panel-card">
-    <div class="card-head compact">
-      <div>
-        <div class="eyebrow-label">Shortcuts</div>
-        <h2 class="section-title">快捷指令一览</h2>
-        <p class="section-subtitle">
-          按当前配置草稿和已保存模板检查。与其他插件的冲突会在保存时检查。
-        </p>
-      </div>
-      <v-chip v-if="issues" color="warning">{{ issues }} 项需处理</v-chip>
+    <div class="card-head">
+      <h2 class="section-title">快捷指令</h2>
+      <v-btn color="primary" variant="tonal" @click="add">新增指令</v-btn>
     </div>
-    <v-text-field
-      v-model="search"
-      label="查找指令、模型或模板"
-      variant="outlined"
-      density="comfortable"
-      clearable
-      hide-details
-    />
-    <v-table v-if="filtered.length" density="comfortable">
-      <thead>
-        <tr>
-          <th>指令</th>
-          <th>来源</th>
-          <th>目标</th>
-          <th>检查结果</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="(row, index) in filtered" :key="index">
-          <td>/{{ row.name }}</td>
-          <td>{{ row.source }}</td>
-          <td>{{ row.target }}</td>
-          <td :class="{ 'text-warning': row.issue }">
-            {{ row.issue || "可用" }}
-          </td>
-        </tr>
-      </tbody>
-    </v-table>
-    <p v-else class="section-subtitle mt-4">
-      {{ search ? "没有匹配的指令" : "暂未配置快捷指令" }}
-    </p>
+    <p class="section-subtitle mb-4">输入别名后按回车，不带 /。生图时可用 [参数] 覆盖默认值。</p>
+    <v-defaults-provider :defaults="inputs">
+      <v-expansion-panels multiple>
+        <v-expansion-panel v-for="(row,i) in config.shortcuts" :key="i">
+          <v-expansion-panel-title>
+            {{ row.enabled === false ? "已停用 · " : "" }}{{ row.aliases.map(a=>"/"+a).join(" · ") || "新指令" }} → {{ row.target }}
+          </v-expansion-panel-title>
+          <v-expansion-panel-text>
+            <div class="cfg-grid">
+              <v-combobox v-model="row.aliases" label="指令别名" multiple chips closable-chips />
+              <v-select v-model="row.target" label="目标指令" :items="targets" @update:model-value="reset(row)" />
+              <v-text-field v-model="row.description" label="说明" />
+              <v-switch v-model="row.enabled" label="启用" color="primary" hide-details />
+              <template v-if="row.target==='生图'">
+                <v-combobox v-model="row.parameters.model" label="模型或精确渠道" :items="models" clearable />
+                <v-select v-model="row.parameters.presets" label="预设" :items="presets" multiple chips />
+                <v-select v-model="row.parameters.personas" label="人设" :items="personas" multiple chips />
+                <v-text-field v-model.number="row.parameters.count" label="数量" type="number" min="1" />
+                <v-text-field v-model="row.parameters.ratio" label="比例" placeholder="16:9" />
+                <v-select v-model="row.parameters.resolution" label="分辨率" :items="['1K','1.5K','2K','4K']" clearable />
+                <v-text-field v-model="row.parameters.pixels" label="像素尺寸（与比例、分辨率互斥）" placeholder="1216x832" />
+                <v-textarea v-model="row.parameters.prompt" label="前置提示词" rows="2" />
+                <v-checkbox v-model="row.parameters.edit" label="编辑" hide-details />
+                <v-checkbox v-model="row.parameters.gif" label="GIF" hide-details />
+              </template>
+              <v-text-field v-else v-model="row.args" label="默认子命令和参数" />
+            </div>
+            <v-btn color="error" variant="text" @click="config.shortcuts.splice(i,1)">删除指令</v-btn>
+          </v-expansion-panel-text>
+        </v-expansion-panel>
+      </v-expansion-panels>
+    </v-defaults-provider>
   </section>
 </template>
 <script setup>
-import { computed, ref } from "vue";
-import { commandRows } from "./commands.mjs";
-const props = defineProps({ config: Object });
-const search = ref("");
-const rows = computed(() => commandRows(props.config));
-const issues = computed(() => rows.value.filter((row) => row.issue).length);
-const filtered = computed(() =>
-  rows.value.filter((row) =>
-    ("/" + row.key + " " + row.source + " " + row.target)
-      .toLowerCase()
-      .includes(search.value?.trim().toLowerCase() || ""),
-  ),
-);
+import { computed } from "vue";
+const props = defineProps({ config: { type:Object, required:true } });
+const targets=["生图","生图模型","生图任务","生图取消","预设"];
+const inputs=Object.fromEntries(["VCombobox","VTextarea","VTextField","VSelect"].map(k=>[k,{variant:"outlined",density:"comfortable",hideDetails:"auto"}]));
+const models=computed(()=>[...new Set(["自动",...props.config.api_providers.flatMap(p=>(p.available_models||[]).flatMap(id=>[p.model_profiles?.[id]?.logical_id||id,p.name+"/"+id]))])]);
+const presets=computed(()=>props.config.prompt_templates.preset_templates.map(p=>p.preset_name));
+const personas=computed(()=>props.config.prompt_templates.personas.map(p=>p.persona_name));
+function reset(row) {
+  row.parameters={};
+  row.args="";
+}
+function add() {
+  props.config.shortcuts.unshift({aliases:[],target:"生图",enabled:true,description:"",parameters:{}});
+}
 </script>

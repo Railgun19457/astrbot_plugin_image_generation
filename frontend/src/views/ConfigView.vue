@@ -92,10 +92,10 @@
           :kind="library || 'preset'"
           ref="templates"
           :model-value="draft.prompt_templates"
-          :models="availableModels"
+          :models="templateModels"
           :busy="saving"
           :persist="saveTemplates"
-          :allow-channel-switch="templateSwitch"
+          @shortcut="addShortcut"
           @generate="emit('generate', $event)"
         />
         <div v-show="!library">
@@ -140,7 +140,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, provide, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { apiGet, apiPost } from "../api";
 import { t } from "../i18n";
 import ConflictDialog from "../components/config/ConflictDialog.vue";
@@ -156,7 +156,7 @@ const props = defineProps({
   refreshKey: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(["config-saved", "generate"]);
+const emit = defineEmits(["config-saved", "generate","configure"]);
 const notify = inject("notify", () => {});
 
 const library = computed(() =>
@@ -178,6 +178,7 @@ const chatProviders = ref([]);
 
 function createEmptyConfig() {
   return {
+    shortcuts: [],
     enable_llm_tool: ["生图工具", "预设查询工具", "生图任务工具"],
     api_providers: [],
     generation: {
@@ -232,7 +233,6 @@ function createEmptyConfig() {
       },
     },
     prompt_templates: {
-      prompt_body_template_match: [],
       preset_templates: [],
       personas: [],
     },
@@ -249,7 +249,6 @@ function createEmptyConfig() {
       auto_route: false,
       prefer_session: true,
       enable_cross_channel_retry: false,
-      same_model_sources: [],
       enable_fallback_models: false,
       fallback_models: [],
       model_order: [],
@@ -320,14 +319,15 @@ const hasDraft = computed(() =>
   ),
 );
 
-const templateSwitch = computed(() => {
-  if (!savedSnapshot.value) return false;
-  const routing = JSON.parse(savedSnapshot.value).model_routing;
-  return Boolean(
-    routing.enable_cross_channel_retry &&
-      routing.same_model_sources?.includes("template"),
-  );
-});
+const templateModels = computed(() => [...new Set([...availableModels.value,
+  ...draft.value.api_providers.flatMap(p => (p.available_models || []).map(id => p.model_profiles?.[id]?.logical_id || id))])]);
+function addShortcut(parameters) {
+  selectSection("tools");
+  if(activeSection.value!=="tools") return;
+  draft.value.shortcuts.unshift({aliases:[],target:"生图",enabled:true,description:"",parameters});
+  emit("configure");
+}
+provide("addShortcut",addShortcut);
 
 const draftAvailableModels = computed(() => {
   const natural = [];

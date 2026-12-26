@@ -40,11 +40,6 @@
         <v-switch v-model="config.generation.agent_delivery" class="mt-4" color="primary" hide-details label="由 AI 决定何时发送结果" />
         <p class="section-subtitle">默认开启。生图和任务工具同时启用时，后台任务完成后唤醒 AI 决定是否发图。关闭此选项或停用任务工具后，由插件直接发图。</p>
       </section>
-      <section class="stat-card panel-card">
-        <div class="eyebrow-label">Commands</div>
-        <h2 class="section-title mb-4">生图指令</h2>
-        <v-combobox v-model="config.model_routing.command_aliases" label="通用别名" multiple chips closable-chips variant="outlined" density="comfortable" hint="输入后按回车，不带 /。模型指令在模型管理中设置，模板指令在预设和人设页设置。" persistent-hint />
-      </section>
     <CommandOverview :config="config" />
     </template>
     <template v-else-if="section === 'generation'">
