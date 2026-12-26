@@ -12,8 +12,6 @@ from astrbot.core.astr_agent_context import AstrAgentContext
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from ..generation.options import is_explicit_size
-from ..generation.preparation import check_admission, prepare_prompt
 from ..generation.submission import GenerationRequest
 from ..references.collector import (
     ContextReferenceImageNotFoundError,
@@ -21,7 +19,6 @@ from ..references.collector import (
     extract_latest_user_context_images,
     normalize_string_items,
 )
-from ..routing.policy import automatic, select_auto
 from ..shared.logging import (
     log_prefix,
     safe_log_error_body,
@@ -29,9 +26,6 @@ from ..shared.logging import (
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
 from ..tasks.models import GenerationTaskCreationError, GenerationTaskStatus
-from ..templates.prompts import (
-    format_template_summary,
-)
 from .context import extract_event
 from .preset_text import (
     ASPECT_RATIO_OPTIONS,
@@ -56,58 +50,16 @@ async def _start_generation_task(
     cached_context_images: list[ImageData] | None = None,
     use_context_images: bool = False,
     avatar_references: Any = None,
-    template_images: list[tuple[str, str]] | None = None,
-    preset_or_persona: str | None = None,
-    preset_label: str = "预设",
     presets: list[str] | None = None,
     personas: list[str] | None = None,
     image_count: int = 1,
     model: str | None = None,
 ) -> ToolExecResult:
     """Validate request, collect references, and schedule image generation."""
-    try:
-        selection_source = "explicit" if model else "template"
-        model = model or plugin.config_manager.template_model(presets, personas)
-        auto = automatic(plugin.config_manager, model)
-        generator, model_key = (
-            (None, "")
-            if auto
-            else plugin.router.prepare_generation_model(
-                event.unified_msg_origin, requested_model=model
-            )
-        )
-    except GenerationTaskCreationError as exc:
-        if exc.code == "model_not_found":
-            return f"❌ {exc.message}。请用 list_image_models 查询可用模型。"
-        return f"❌ {exc.message}"
-
-    if model and model not in plugin.config_manager.catalog:
-        generator = None
-    capabilities = generator.adapter.get_capabilities() if generator else None
-    profile = plugin.config_manager.catalog.get(model_key, {})
-    if (
-        generator is not None
-        and (use_context_images or reference_images)
-        and (
-            not (capabilities & ImageCapability.IMAGE_TO_IMAGE)
-            or profile.get("edit") is False
-        )
-    ):
-        return "❌ 当前模型不支持图生图，无法按要求修改图片"
-
-    image_count = plugin.config_manager.normalize_image_count(image_count)
-    is_usage_limit_admin = plugin.commands.is_usage_limit_admin(event)
-
     task_id = new_task_id()
-    try:
-        await check_admission(
-            plugin,
-            event.unified_msg_origin,
-            prompt,
-            image_count,
-            is_admin=is_usage_limit_admin,
-            event=event,
-        )
+
+    async def collect(template_images, generator):
+        capabilities = generator.adapter.get_capabilities() if generator else None
         try:
             images_data = await collect_tool_reference_images(
                 plugin.image_processor,
@@ -131,48 +83,29 @@ async def _start_generation_task(
         if (use_context_images or reference_images) and not images_data:
             raise ContextReferenceImageNotFoundError
 
-        candidates = ()
-        if auto:
-            model_key, candidates = select_auto(
-                plugin,
-                event.unified_msg_origin,
-                prompt,
-                len(images_data),
-                gif_requested,
-                aspect_ratio,
-                resolution,
-                edit=bool(use_context_images or reference_images),
-            )
-            model = model_key
-        record = plugin.submission.submit(
+        return images_data
+
+    try:
+        record = await plugin.submission.submit(
             GenerationRequest(
-                selection_source="auto"
-                if auto
-                else selection_source
-                if model
-                else "default",
-                auto_candidates=candidates,
                 task_id=task_id,
                 source="LLM工具",
-                agent_delivery=agent_delivery,
-                strict_edit=bool(use_context_images or reference_images),
-                auto_send=allow_send and not agent_delivery,
                 prompt=prompt,
-                images_data=images_data,
                 unified_msg_origin=event.unified_msg_origin,
                 aspect_ratio=aspect_ratio,
                 resolution=resolution,
                 image_count=image_count,
-                is_usage_limit_admin=is_usage_limit_admin,
-                preset=preset_or_persona,
-                preset_label=preset_label,
+                is_usage_limit_admin=plugin.commands.is_usage_limit_admin(event),
                 presets=presets,
                 personas=personas,
                 source_event=event,
                 gif_requested=gif_requested,
-                model=model_key,
                 requested_model=model,
-            )
+                strict_edit=bool(use_context_images or reference_images),
+                agent_delivery=agent_delivery,
+                auto_send=allow_send and not agent_delivery,
+            ),
+            collect,
         )
     except GenerationTaskCreationError as exc:
         if exc.code == "rate_limited":
@@ -291,47 +224,6 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         prompt = kwargs.get("prompt", "")
         gif_requested = kwargs.get("gif") is True
         prompt = prompt.strip()
-        raw_aspect_ratio = kwargs.get("aspect_ratio")
-        raw_resolution = kwargs.get("resolution")
-        aspect_ratio = (
-            raw_aspect_ratio or plugin.config_manager.generation.default_aspect_ratio
-        )
-        resolution = (
-            raw_resolution or plugin.config_manager.generation.default_resolution
-        )
-
-        (
-            prompt,
-            aspect_ratio,
-            resolution,
-            matched_presets,
-            matched_personas,
-            template_images,
-            error,
-        ) = prepare_prompt(
-            plugin.config_manager,
-            prompt=prompt,
-            presets=kwargs.get("preset"),
-            personas=kwargs.get("persona"),
-            aspect_ratio=str(aspect_ratio),
-            resolution=str(resolution),
-            fixed_aspect_ratio=str(raw_aspect_ratio)
-            if is_explicit_size(raw_aspect_ratio)
-            else None,
-            fixed_resolution=str(raw_resolution)
-            if is_explicit_size(raw_resolution)
-            else None,
-        )
-        if error:
-            return f"❌ {error}"
-        if not prompt:
-            return "❌ 请提供图片生成的提示词、预设或人设"
-
-        preset_or_persona, preset_label = format_template_summary(
-            matched_presets,
-            matched_personas,
-        )
-
         event = extract_event(context)
         if not event:
             logger.warning(f"{LOG} 工具调用上下文缺少事件。上下文类型: {type(context)}")
@@ -388,18 +280,15 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
             allow_send=getattr(getattr(context, "context", None), "send_to_user", True),
             prompt=prompt,
             gif_requested=gif_requested,
-            aspect_ratio=str(aspect_ratio),
-            resolution=str(resolution),
+            aspect_ratio=kwargs.get("aspect_ratio") or "",
+            resolution=kwargs.get("resolution") or "",
             reference_images=reference_images,
             context_images=context_references,
             cached_context_images=cached_context_images,
             use_context_images=use_context_images,
             avatar_references=kwargs.get("avatar_references"),
-            template_images=template_images,
-            preset_or_persona=preset_or_persona,
-            preset_label=preset_label,
-            presets=matched_presets,
-            personas=matched_personas,
+            presets=kwargs.get("preset"),
+            personas=kwargs.get("persona"),
             image_count=kwargs.get("image_count")
             or plugin.config_manager.generation.default_image_count,
             model=kwargs.get("model"),

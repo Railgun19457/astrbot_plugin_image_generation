@@ -3,7 +3,6 @@
 from typing import NotRequired, Protocol, TypedDict
 
 DEFAULT_SOURCE: str = "公共接口"
-DEFAULT_WAIT_POLL_INTERVAL_SECONDS: float = 0.5
 
 type ReferenceImageSource = (
     str | list[ReferenceImageSource] | dict[str, ReferenceImageSource]
@@ -91,6 +90,7 @@ class ImageGenerationService(Protocol):
         self,
         *,
         prompt: str = "",
+        gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
         image_count: int | None = None,
@@ -123,7 +123,7 @@ class ImageGenerationService(Protocol):
             is_admin: Quota exemption input derived from the actual event's admin status.
             sender_id: Actual sender ID for per-user quota accounting.
             group_id: Actual group or channel ID for group quota accounting.
-            caller_type: Quota identity mode, one of auto, user, legacy or system.
+            caller_type: Quota identity mode, one of auto, user or system.
             model: Optional provider/model key returned by list_models.
 
         Returns:
@@ -150,18 +150,17 @@ class ImageGenerationService(Protocol):
         *,
         unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
-        poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
         """Wait for a task by ID and return its saved local image paths.
 
         timeout_seconds ends the wait while the task continues in the background.
-        poll_interval_seconds is accepted for compatibility with earlier callers.
         """
 
     async def generate_image_files(
         self,
         *,
         prompt: str = "",
+        gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
         image_count: int | None = None,
@@ -177,12 +176,11 @@ class ImageGenerationService(Protocol):
         caller_type: str = "auto",
         model: str | None = None,
         timeout_seconds: float | None = None,
-        poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
         """Submit a task with the same inputs as submit_generation_task and wait.
 
         The wait uses timeout_seconds and returns local paths. An expired wait
-        leaves the task running. poll_interval_seconds is accepted for compatibility.
+        leaves the task running.
         """
 
     async def list_models(

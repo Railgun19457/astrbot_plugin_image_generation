@@ -37,7 +37,7 @@ from .core.generation.image_processor import (
 )
 from .core.generation.recovery import GenerationRecovery
 from .core.generation.staging import ReferenceStaging
-from .core.generation.submission import GenerationSubmission
+from .core.generation.submission import GenerationService
 from .core.llm.management import ImageTaskTool
 from .core.llm.templates import PresetEditTool, PresetQueryTool
 from .core.llm.tools import (
@@ -161,7 +161,8 @@ class ImageGenerationPlugin(Star):
             generation_executor=self.generation_executor,
             generator_pool=self.generator_pool,
         )
-        self.submission = GenerationSubmission(
+        self.submission = GenerationService(
+            safety_auditor=self.safety_auditor,
             config_manager=self.config_manager,
             router=self.router,
             staging=self.staging,

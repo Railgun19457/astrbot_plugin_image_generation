@@ -59,14 +59,14 @@ dependencies:
 | 调用形态 | 任务记录中的身份 | 额度处理 |
 | :--- | :--- | :--- |
 | UMO + 真实 sender_id | `user` | 群聊额度（或私聊兼容额度）与个人额度按各自开关共同检查、预留和结算。 |
-| 仅 UMO，默认 `auto` | `legacy` | 保留旧会话限额及黑白名单/冷却；跳过无法识别的个人额度，不把 UMO 当个人 ID。 |
+| 仅 UMO，默认 `auto` | 拒绝 | 请传真实发送者，后台任务可显式指定 `system`。 |
 | 无 UMO、无 sender_id | `system` | 沿用旧系统调用，不计会话/个人额度；仍执行审核与任务队列限制。 |
 | 显式 `system` + UMO，无 sender_id | `system` | 计入群聊/兼容会话额度及会话限制；不计个人额度。 |
 | 显式 `user` 缺 sender_id，或 sender_id 缺 UMO | 拒绝 | 返回 `rejected`，`error="invalid_identity"`，不会创建任务或预留。 |
 
-显式 `system` 不能携带 sender_id；`legacy` 携带 sender_id 会按 `user` 处理，不能借此绕过个人额度。非法 `caller_type` 会被拒绝。群私聊通过 AstrBot `MessageSession.from_str()` 和标准 `MessageType` 识别；旧的不透明 UMO 保留会话限额，不误称为群聊。
+显式 `system` 不能携带 sender_id。非法调用类型在审核和预留额度前被拒绝。
 
-只有个人额度启用而调用方未传 sender_id 时，兼容旧调用仍然可用，个人额度不会生效。公共 API 是受信任的插件间 Python 接口，不能依靠可省略身份参数阻止恶意插件；面向用户的调用方应传真实事件身份，后台系统任务则明确标注 `caller_type="system"`。`is_admin` 也应来自 `event.is_admin()`，不可由用户文本或 LLM 决定。
+用户调用应传真实事件身份，后台系统任务可明确标注 `caller_type="system"`。管理员标识取自 `event.is_admin()`。
 
 开启跨会话共享后，个人额度在同一适配器实例内按发送者汇总。群聊调用可同时传入 `group_id=event.get_group_id()`，让群额度使用实际群或频道标识，尤其适用于隔离 UMO。
 
@@ -84,7 +84,7 @@ dependencies:
 | `submit_generation_task(...)` | `ImageGenerationSubmitResult` | 提交后台任务，立即返回任务 ID。 |
 | `get_generation_task(task_id)` | `ImageGenerationTaskSnapshot \| None` | 查询任务快照。 |
 | `cancel_generation_task(task_id, *, unified_msg_origin=None)` | `ImageGenerationOperationResult` | 取消任务。 |
-| `wait_generation_result(task_id, *, timeout_seconds=None, poll_interval_seconds=0.5)` | `ImageGenerationResult` | 等待任务结束并返回图片路径。 |
+| `wait_generation_result(task_id, *, timeout_seconds=None)` | `ImageGenerationResult` | 等待任务结束并返回图片路径。 |
 | `generate_image_files(...)` | `ImageGenerationResult` | 提交任务并等待完成的快捷方法。 |
 | `list_models(unified_msg_origin=None)` | `ImageGenerationModelList` | 查询可选模型、会话当前模型及全局默认模型。 |
 
@@ -109,6 +109,7 @@ dependencies:
 async def submit_generation_task(
     *,
     prompt: str = "",
+    gif_requested: bool = False,
     unified_msg_origin: str | None = None,
     source: str = "公共接口",
     image_count: int | None = None,
@@ -143,7 +144,7 @@ async def submit_generation_task(
 | `is_admin` | 仅在传入 `unified_msg_origin` 时生效，用于 AstrBot 管理员额度豁免判断，豁免后仍记录用量。 |
 | `sender_id` | 可选真实发送者 ID；请直接传 `event.get_sender_id()`。与 UMO 一起用于个人额度，不接受昵称、提示词推断或群 UMO 冒充个人。 |
 | `group_id` | 可选实际群或频道 ID，取自 `event.get_group_id()`。用于标准群聊 UMO 的共享群额度。 |
-| `caller_type` | 默认 `"auto"`：根据是否提供 UMO / sender_id 区分用户、旧版会话和系统调用。可显式传 `"user"`、`"legacy"`、`"system"`，见下文。 |
+| `caller_type` | 支持 auto、user 和 system。auto 在传入会话或发送者时按用户校验，否则按系统调用。 |
 | `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识或已配置的别名。启用自动选择后可传 `"auto"`。指定模型默认固定渠道，可配置同名跨渠道重试。省略时优先使用模板绑定，再使用会话模型或全局默认模型。 |
 
 ### 行为
@@ -265,7 +266,6 @@ async def wait_generation_result(
     *,
     unified_msg_origin: str | None = None,
     timeout_seconds: float | None = None,
-    poll_interval_seconds: float = 0.5,
 ) -> ImageGenerationResult
 ```
 
@@ -275,7 +275,6 @@ async def wait_generation_result(
 | :--- | :--- |
 | `task_id` | 要等待的任务 ID。 |
 | `timeout_seconds` | 等待超时时间；`None` 表示不主动超时。 |
-| `poll_interval_seconds` | 兼容旧版本保留；当前优先使用任务完成事件等待。 |
 
 `queued`、`running`、`cancelling` 都是等待过程中的中间状态；本接口会继续等待直到任务进入终态、超时或任务不存在。
 
@@ -314,6 +313,7 @@ else:
 async def generate_image_files(
     *,
     prompt: str = "",
+    gif_requested: bool = False,
     unified_msg_origin: str | None = None,
     source: str = "公共接口",
     image_count: int | None = None,
@@ -329,18 +329,16 @@ async def generate_image_files(
     caller_type: str = "auto",
     model: str | None = None,
     timeout_seconds: float | None = None,
-    poll_interval_seconds: float = 0.5,
 ) -> ImageGenerationResult
 ```
 
 ### 参数
 
-除 `timeout_seconds` 和 `poll_interval_seconds` 外，其余生图参数与 `submit_generation_task()` 相同。
+除 `timeout_seconds` 外，其余生图参数与 `submit_generation_task()` 相同。
 
 | 参数 | 说明 |
 | :--- | :--- |
 | `timeout_seconds` | 等待任务完成的超时时间；提交失败时不会等待。 |
-| `poll_interval_seconds` | 兼容旧版本保留；当前优先使用任务完成事件等待。 |
 
 ## 返回码总览
 

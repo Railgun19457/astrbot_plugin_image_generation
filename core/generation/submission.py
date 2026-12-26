@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+
+from ..audit.safety import SafetyAuditor
+from ..routing.policy import automatic, select_auto
+from .options import is_explicit_size
+from .preparation import check_admission, prepare_prompt
 
 if TYPE_CHECKING:
     from ..config.manager import ConfigManager
@@ -44,16 +49,17 @@ class GenerationRequest:
     task_id: str
     source: str
     prompt: str
-    images_data: list[ImageData | tuple[bytes, str]] | None
+    images_data: list[ImageData | tuple[bytes, str]] | None = None
+    quoted_text: str = ""
     unified_msg_origin: str
     aspect_ratio: str
     resolution: str
-    image_count: int
+    image_count: int | None
     is_usage_limit_admin: bool
     preset: str | None = None
     preset_label: str = "预设"
-    presets: list[str] | None = None
-    personas: list[str] | None = None
+    presets: str | list[str] | None = None
+    personas: str | list[str] | None = None
     source_event: AstrMessageEvent | None = None
     sender_id: str | None = None
     group_id: str | None = None
@@ -70,7 +76,8 @@ class GenerationRequest:
 
 
 @dataclass
-class GenerationSubmission:
+class GenerationService:
+    safety_auditor: SafetyAuditor
     config_manager: ConfigManager
     router: SessionRouter
     staging: ReferenceStaging
@@ -79,7 +86,120 @@ class GenerationSubmission:
     usage_manager: UsageManager
     completion: GenerationCompletion
 
-    def submit(self, intent: GenerationRequest) -> GenerationTask:
+    async def submit(self, request: GenerationRequest, collect) -> GenerationTask:
+        """Check the caller and prompt before invoking the entry-specific collector."""
+        cfg = self.config_manager
+        scope = request.unified_msg_origin
+        event = request.source_event
+        sender = str(
+            (event.get_sender_id() if event else request.sender_id) or ""
+        ).strip()
+        caller = "user" if event else request.caller_type
+        if caller == "auto":
+            caller = "user" if sender or scope else "system"
+        if (
+            caller not in {"user", "system"}
+            or (caller == "user" and (not sender or not scope))
+            or (caller == "system" and sender)
+            or (event and event.unified_msg_origin != scope)
+        ):
+            raise GenerationTaskCreationError(
+                "invalid_identity",
+                "用户调用需要真实发送者和会话，系统调用不能携带发送者",
+            )
+        count = cfg.normalize_image_count(request.image_count)
+        prompt, ratio, resolution, presets, personas, refs, error = prepare_prompt(
+            cfg,
+            prompt=request.prompt,
+            presets=request.presets,
+            personas=request.personas,
+            aspect_ratio=cfg.generation.default_aspect_ratio,
+            resolution=cfg.generation.default_resolution,
+            fixed_aspect_ratio=request.aspect_ratio
+            if is_explicit_size(request.aspect_ratio)
+            else None,
+            fixed_resolution=request.resolution
+            if is_explicit_size(request.resolution)
+            else None,
+        )
+        if error:
+            raise GenerationTaskCreationError("template_not_found", error)
+        if request.quoted_text:
+            prompt = f"{request.quoted_text}\n{prompt}".strip()
+        if not prompt:
+            raise GenerationTaskCreationError(
+                "empty_prompt", "请提供图片生成提示词、预设或人设"
+            )
+        if request.pixels:
+            ratio = resolution = ""
+        choice = request.requested_model or cfg.template_model(presets, personas)
+        source = (
+            "explicit"
+            if request.requested_model
+            else "template"
+            if choice
+            else "default"
+        )
+        auto = automatic(cfg, choice)
+        generator = None
+        if not auto:
+            try:
+                generator, key = self.router.prepare_generation_model(
+                    scope, requested_model=choice
+                )
+            except GenerationTaskCreationError as exc:
+                if source == "template":
+                    raise GenerationTaskCreationError(
+                        exc.code, "模板绑定模型不可用：" + exc.message
+                    ) from exc
+                raise
+        await check_admission(
+            self,
+            scope,
+            prompt,
+            count,
+            is_admin=request.is_usage_limit_admin,
+            event=event,
+            sender_id=sender,
+            group_id=request.group_id,
+        )
+        images = await collect(
+            refs, generator if not choice or choice in cfg.catalog else None
+        )
+        candidates = ()
+        if auto:
+            key, candidates = select_auto(
+                self,
+                scope,
+                prompt,
+                len(images),
+                request.gif_requested,
+                ratio,
+                resolution,
+                edit=request.strict_edit,
+                pixels=request.pixels,
+            )
+            choice = key
+            source = "auto"
+        prepared = replace(
+            request,
+            prompt=prompt,
+            presets=presets,
+            personas=personas,
+            aspect_ratio=ratio,
+            resolution=resolution,
+            images_data=images,
+            image_count=count,
+            model=key,
+            requested_model=choice,
+            selection_source=source,
+            auto_candidates=candidates,
+            sender_id=sender,
+            caller_type=caller,
+        )
+        return self._enqueue(prepared)
+
+    def _enqueue(self, intent: GenerationRequest) -> GenerationTask:
         task_id = intent.task_id
         unified_msg_origin = intent.unified_msg_origin
         image_count = intent.image_count
@@ -101,7 +221,6 @@ class GenerationSubmission:
                 intent.presets or [],
                 intent.personas or [],
             )
-        image_count = self.config_manager.normalize_image_count(image_count)
         message_type = None
         conversation_id = ""
         wakeup_meta: dict[str, Any] = {"agent_delivery": intent.agent_delivery}
@@ -121,33 +240,7 @@ class GenerationSubmission:
                 or getattr(getattr(source_request, "conversation", None), "cid", None)
                 or ""
             ).strip()
-            caller_type = (
-                "user"
-                if sender_id
-                or self.config_manager.usage_settings.enable_user_daily_limit
-                else "legacy"
-            )
         sender_id = str(sender_id or "").strip()
-        if caller_type == "auto":
-            caller_type = (
-                "user" if sender_id else ("legacy" if unified_msg_origin else "system")
-            )
-        if caller_type not in {"user", "system", "legacy"}:
-            raise GenerationTaskCreationError("invalid_identity", "无效的调用身份类型")
-        if sender_id and not unified_msg_origin:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "个人额度需要真实发送者及会话 UMO"
-            )
-        if caller_type == "system" and sender_id:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "系统调用不能携带用户身份"
-            )
-        if caller_type == "user" and not sender_id:
-            raise GenerationTaskCreationError(
-                "invalid_identity", "用户调用缺少真实发送者 ID"
-            )
-        if sender_id:
-            caller_type = "user"
         if str(intent.requested_model or "").strip():
             resolved_generator, current_model = self.router.prepare_generation_model(
                 unified_msg_origin or None,
@@ -164,8 +257,8 @@ class GenerationSubmission:
                 else None,
             )
         else:
-            resolved_generator, current_model = self.router.get_generator_for_session(
-                unified_msg_origin or None, explicit_model=intent.model
+            resolved_generator, current_model = self.router.prepare_generation_model(
+                unified_msg_origin or None, requested_model=intent.model
             )
         if (
             route_scope != "same_model"

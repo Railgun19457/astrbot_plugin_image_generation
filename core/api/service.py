@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from ...service_protocol import (
     DEFAULT_SOURCE,
-    DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ImageGenerationModelList,
     ImageGenerationOperationResult,
     ImageGenerationResult,
@@ -127,10 +126,8 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         *,
         unified_msg_origin: str | None = None,
         timeout_seconds: float | None = None,
-        poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
         """Wait until a task finishes and return generated image paths."""
-        _ = poll_interval_seconds  # The task manager uses terminal events.
         normalized_task_id = task_id.strip()
         task_manager = self._plugin.task_manager
         record = task_manager.get_generation_task(normalized_task_id)
@@ -212,7 +209,6 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         caller_type: str = "auto",
         model: str | None = None,
         timeout_seconds: float | None = None,
-        poll_interval_seconds: float = DEFAULT_WAIT_POLL_INTERVAL_SECONDS,
     ) -> ImageGenerationResult:
         """Submit an image generation task and wait for local image file paths."""
         submit_result = await self.submit_generation_task(
@@ -246,7 +242,6 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         return await self.wait_generation_result(
             task_id,
             timeout_seconds=timeout_seconds,
-            poll_interval_seconds=poll_interval_seconds,
         )
 
     async def list_models(

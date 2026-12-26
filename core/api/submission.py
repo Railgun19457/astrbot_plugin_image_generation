@@ -8,14 +8,12 @@ from typing import TYPE_CHECKING
 from astrbot.api import logger
 
 from ...service_protocol import DEFAULT_SOURCE
-from ..generation.options import is_explicit_size
 from ..generation.submission import GenerationRequest
 from ..references.collector import (
     collect_reference_images_from_templates,
     deduplicate_reference_images,
     download_reference_images,
 )
-from ..routing.policy import automatic, select_auto
 from ..shared.logging import (
     format_log_event,
     log_prefix,
@@ -25,9 +23,6 @@ from ..shared.logging import (
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
 from ..tasks.models import GenerationTaskCreationError
-from ..templates.prompts import (
-    format_template_summary,
-)
 from .models import ImageGenerationSubmitResult, PublicAPIResultCode
 
 if TYPE_CHECKING:
@@ -35,10 +30,11 @@ if TYPE_CHECKING:
     from ...service_protocol import ReferenceImageData, ReferenceImageSource
     from ..adapters.generator import ImageGenerator
 
-from ..generation.preparation import check_admission, prepare_prompt
 
 LOG = log_prefix("PublicAPI")
 _TASK_CREATION_ERROR_CODES = {
+    "template_not_found": PublicAPIResultCode.TEMPLATE_NOT_FOUND,
+    "empty_prompt": PublicAPIResultCode.EMPTY_PROMPT,
     "prompt_blocked": PublicAPIResultCode.PROMPT_BLOCKED,
     "rate_limited": PublicAPIResultCode.RATE_LIMITED,
     PublicAPIResultCode.QUEUE_FULL.value: PublicAPIResultCode.QUEUE_FULL,
@@ -78,78 +74,8 @@ async def submit_image_generation(
     safe_is_admin = bool(is_admin) if use_usage_scope else False
     task_id = new_task_id()
 
-    requested_count = plugin.config_manager.normalize_image_count(
-        image_count
-        if image_count is not None
-        else plugin.config_manager.generation.default_image_count
-    )
-    final_aspect_ratio = (
-        aspect_ratio or plugin.config_manager.generation.default_aspect_ratio
-    )
-    final_resolution = resolution or plugin.config_manager.generation.default_resolution
-
-    (
-        final_prompt,
-        final_aspect_ratio,
-        final_resolution,
-        matched_presets,
-        matched_personas,
-        template_images,
-        parse_error,
-    ) = prepare_prompt(
-        plugin.config_manager,
-        prompt=prompt,
-        presets=presets,
-        personas=personas,
-        aspect_ratio=str(final_aspect_ratio),
-        resolution=str(final_resolution),
-        fixed_aspect_ratio=(
-            str(aspect_ratio) if is_explicit_size(aspect_ratio) else None
-        ),
-        fixed_resolution=(str(resolution) if is_explicit_size(resolution) else None),
-    )
-    if parse_error:
-        return _submit_error(
-            PublicAPIResultCode.TEMPLATE_NOT_FOUND,
-            parse_error,
-        )
-    if not final_prompt:
-        return _submit_error(
-            PublicAPIResultCode.EMPTY_PROMPT,
-            "请提供图片生成提示词、预设或人设",
-        )
-
-    selection_source = "explicit" if requested_model else "template"
-    requested_model = requested_model or plugin.config_manager.template_model(
-        matched_presets, matched_personas
-    )
-    try:
-        auto = automatic(plugin.config_manager, requested_model)
-        generator, resolved_model = (
-            (None, "")
-            if auto
-            else plugin.router.prepare_generation_model(
-                scope or None, requested_model=requested_model
-            )
-        )
-    except GenerationTaskCreationError as exc:
-        return _submit_error(
-            _TASK_CREATION_ERROR_CODES.get(exc.code, PublicAPIResultCode.REJECTED),
-            exc.message,
-            error=exc.code,
-        )
-
-    try:
-        await check_admission(
-            plugin,
-            scope,
-            final_prompt,
-            requested_count,
-            is_admin=safe_is_admin,
-            sender_id=sender_id,
-            group_id=group_id,
-        )
-        references = await _collect_reference_images(
+    async def collect(template_images, generator):
+        return await _collect_reference_images(
             plugin,
             reference_image_sources=reference_image_sources,
             reference_image_data=reference_image_data,
@@ -157,56 +83,30 @@ async def submit_image_generation(
             task_id=task_id,
             unified_msg_origin=scope,
             request_source=request_source,
-            generator=generator
-            if not requested_model or requested_model in plugin.config_manager.catalog
-            else None,
+            generator=generator,
         )
 
-        candidates = ()
-        if auto:
-            resolved_model, candidates = select_auto(
-                plugin,
-                scope,
-                final_prompt,
-                len(references),
-                gif_requested,
-                final_aspect_ratio,
-                final_resolution,
-            )
-            requested_model = resolved_model
-        preset_summary, preset_label = format_template_summary(
-            matched_presets,
-            matched_personas,
-        )
-        record = plugin.submission.submit(
+    try:
+        record = await plugin.submission.submit(
             GenerationRequest(
                 task_id=task_id,
                 source=request_source,
-                prompt=final_prompt,
-                images_data=references,
-                gif_requested=gif_requested,
+                prompt=prompt,
                 unified_msg_origin=scope,
-                aspect_ratio=str(final_aspect_ratio),
-                resolution=str(final_resolution),
-                image_count=requested_count,
+                aspect_ratio=aspect_ratio or "",
+                resolution=resolution or "",
+                gif_requested=gif_requested,
+                image_count=image_count,
                 is_usage_limit_admin=safe_is_admin,
                 sender_id=sender_id,
                 group_id=group_id,
                 caller_type=caller_type,
-                preset=preset_summary,
-                preset_label=preset_label,
-                presets=matched_presets,
-                personas=matched_personas,
+                presets=presets,
+                personas=personas,
                 auto_send=False,
-                selection_source="auto"
-                if auto
-                else selection_source
-                if requested_model
-                else "default",
-                auto_candidates=candidates,
-                model=resolved_model,
                 requested_model=requested_model,
-            )
+            ),
+            collect,
         )
         logger.debug(
             f"{log_prefix('PublicAPI', task_id)} "
@@ -214,8 +114,8 @@ async def submit_image_generation(
                 "公共接口任务提交",
                 调用方=request_source,
                 用户=mask_sensitive(scope),
-                数量=f"{requested_count}张",
-                参考图=f"{len(references)}张",
+                数量=f"{record.requested_count}张",
+                参考图=f"{record.reference_image_count}张",
             )
         )
     except GenerationTaskCreationError as exc:

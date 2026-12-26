@@ -621,6 +621,8 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             prompt=prompt,
             gif_requested=payload.get("gif") is True,
             source="Page",
+            sender_id=webui_username or "admin",
+            caller_type="user",
             unified_msg_origin=page_user_origin,
             image_count=image_count,
             aspect_ratio=aspect_ratio,
