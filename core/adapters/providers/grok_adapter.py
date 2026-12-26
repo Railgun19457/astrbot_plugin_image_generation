@@ -9,7 +9,12 @@ from astrbot.api import logger
 from ...adapters.base import BaseImageAdapter
 from ...shared.constants import UNSPECIFIED_OPTION
 from ...shared.logging import safe_log_error_body
-from ...shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import (
+    GenerationRequest,
+    GenerationResult,
+    ImageCapability,
+    ImageData,
+)
 
 # xAI official multi-image editing supports up to 3 source images.
 MAX_EDIT_IMAGES = 3
@@ -48,9 +53,7 @@ class GrokAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation or edit request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -79,9 +82,8 @@ class GrokAdapter(BaseImageAdapter):
                     error_text = await resp.text()
                     self._log_debug_json_text("响应", error_text, request.task_id)
                     self._log_api_error(request, resp.status, duration, error_text)
-                    return None, self._format_api_error_message(
-                        resp.status,
-                        error_text,
+                    return GenerationResult(
+                        error=self._format_api_error_message(resp.status, error_text)
                     )
 
                 data = await self._read_response_json(resp, request.task_id)
@@ -89,7 +91,7 @@ class GrokAdapter(BaseImageAdapter):
         except Exception as e:
             duration = time.time() - start_time
             self._log_request_exception(request, duration, e)
-            return None, safe_log_error_body(e)
+            return GenerationResult(error=safe_log_error_body(e))
 
     def _endpoint_url(self, end_point: str) -> str:
         """Build an xAI v1 image endpoint URL."""
@@ -175,12 +177,10 @@ class GrokAdapter(BaseImageAdapter):
             return None
         return value if value in ACCEPTED_RESOLUTIONS else None
 
-    async def _extract_images(
-        self, response: dict
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _extract_images(self, response: dict) -> GenerationResult:
         """Extract image bytes from the response payload."""
         if "data" not in response:
-            return None, "响应中未找到 data 字段"
+            return GenerationResult(error="响应中未找到 data 字段")
 
         images = []
         for item in response["data"]:
@@ -197,6 +197,6 @@ class GrokAdapter(BaseImageAdapter):
                         images.append(await resp.read())
 
         if not images:
-            return None, "未找到有效的图片数据"
+            return GenerationResult(error="未找到有效的图片数据")
 
-        return images, None
+        return GenerationResult(images=images)

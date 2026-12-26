@@ -16,7 +16,12 @@ from ...shared.logging import (
     safe_log_error_body,
     safe_log_mapping,
 )
-from ...shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import (
+    GenerationRequest,
+    GenerationResult,
+    ImageCapability,
+    ImageData,
+)
 
 
 class AgnesAIAdapter(BaseImageAdapter):
@@ -70,9 +75,7 @@ class AgnesAIAdapter(BaseImageAdapter):
             return defaults
         return configured | ImageCapability.ASPECT_RATIO
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -99,9 +102,8 @@ class AgnesAIAdapter(BaseImageAdapter):
                     error_text = await resp.text()
                     self._log_debug_json_text("响应", error_text, request.task_id)
                     self._log_api_error(request, resp.status, duration, error_text)
-                    return None, self._format_api_error_message(
-                        resp.status,
-                        error_text,
+                    return GenerationResult(
+                        error=self._format_api_error_message(resp.status, error_text)
                     )
 
                 data = await self._read_response_json(resp, request.task_id)
@@ -109,7 +111,7 @@ class AgnesAIAdapter(BaseImageAdapter):
         except Exception as e:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(request, duration, e)
-            return None, safe_log_error_body(e)
+            return GenerationResult(error=safe_log_error_body(e))
 
     def _endpoint_url(self) -> str:
         """Build the Agnes AI image generation endpoint URL."""
@@ -228,17 +230,19 @@ class AgnesAIAdapter(BaseImageAdapter):
 
     async def _extract_images(
         self, response: dict[str, Any], task_id: str | None = None
-    ) -> tuple[list[bytes] | None, str | None]:
+    ) -> GenerationResult:
         """Extract image bytes from the response payload."""
         if response_error := response.get("error"):
             if isinstance(response_error, dict):
                 message = response_error.get("message") or response_error.get("code")
-                return None, f"API 错误: {message}"
-            return None, f"API 错误: {response_error}"
+                return GenerationResult(error=f"API 错误: {message}")
+            return GenerationResult(error=f"API 错误: {response_error}")
 
         data_items = response.get("data")
         if not isinstance(data_items, list):
-            return None, f"响应中未找到 data 字段: {safe_log_mapping(response)}"
+            return GenerationResult(
+                error=f"响应中未找到 data 字段: {safe_log_mapping(response)}"
+            )
 
         images: list[bytes] = []
         for item in data_items:
@@ -264,9 +268,9 @@ class AgnesAIAdapter(BaseImageAdapter):
                     images.append(data)
 
         if not images:
-            return None, "未找到有效的图片数据"
+            return GenerationResult(error="未找到有效的图片数据")
 
-        return images, None
+        return GenerationResult(images=images)
 
     async def _download_image(
         self, url: str, task_id: str | None = None

@@ -413,16 +413,9 @@ class BaseImageAdapter(abc.ABC):
                 else nullcontext()
             ):
                 attempt_result = await self._generate_once(request)
-            if isinstance(attempt_result, GenerationResult):
-                if attempt_result.images is not None:
-                    return attempt_result
-                err = attempt_result.error
-            else:
-                images, err = attempt_result
-                if images is not None:
-                    return GenerationResult(images=images)
-
-            last_error = err or "生成失败"
+            if attempt_result.images or attempt_result.stop_failover:
+                return attempt_result
+            last_error = attempt_result.error or "生成失败"
             logger.debug(
                 f"{prefix} 生图请求尝试失败 ({attempt + 1}/{self.max_retry_attempts}): "
                 f"{safe_log_text(last_error, 200)}"
@@ -518,11 +511,9 @@ class BaseImageAdapter(abc.ABC):
         return None
 
     @abc.abstractmethod
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> GenerationResult | tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one provider-specific generation request.
 
         Returns:
-            A generation result or the legacy tuple of images and error message.
+            Generated images, optional partial error and failover policy.
         """

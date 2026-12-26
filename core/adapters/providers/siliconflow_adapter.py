@@ -13,7 +13,12 @@ from ...shared.logging import (
     safe_log_mapping,
     safe_log_url,
 )
-from ...shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import (
+    GenerationRequest,
+    GenerationResult,
+    ImageCapability,
+    ImageData,
+)
 
 
 class SiliconFlowAdapter(BaseImageAdapter):
@@ -51,9 +56,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
         """Return adapter capabilities."""
         return self._get_configured_capabilities()
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -83,9 +86,8 @@ class SiliconFlowAdapter(BaseImageAdapter):
                     error_text = await resp.text()
                     self._log_debug_json_text("响应", error_text, request.task_id)
                     self._log_api_error(request, resp.status, duration, error_text)
-                    return None, self._format_api_error_message(
-                        resp.status,
-                        error_text,
+                    return GenerationResult(
+                        error=self._format_api_error_message(resp.status, error_text)
                     )
 
                 data = await self._read_response_json(resp, request.task_id)
@@ -93,7 +95,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
         except Exception as exc:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(request, duration, exc)
-            return None, safe_log_error_body(exc)
+            return GenerationResult(error=safe_log_error_body(exc))
 
     def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
         """Build the SiliconFlow image generation request payload."""
@@ -161,12 +163,14 @@ class SiliconFlowAdapter(BaseImageAdapter):
 
     async def _extract_images(
         self, response: dict[str, Any], task_id: str | None = None
-    ) -> tuple[list[bytes] | None, str | None]:
+    ) -> GenerationResult:
         """Extract and download image bytes from a SiliconFlow response."""
         prefix = self._get_log_prefix(task_id)
         image_items = response.get("images")
         if not isinstance(image_items, list):
-            return None, f"响应中未找到 images 字段: {safe_log_mapping(response)}"
+            return GenerationResult(
+                error=f"响应中未找到 images 字段: {safe_log_mapping(response)}"
+            )
 
         images: list[bytes] = []
         for item in image_items:
@@ -198,8 +202,8 @@ class SiliconFlowAdapter(BaseImageAdapter):
                 images.append(data)
 
         if not images:
-            return None, "未找到有效的图片数据"
-        return images, None
+            return GenerationResult(error="未找到有效的图片数据")
+        return GenerationResult(images=images)
 
     async def _download_image(
         self, url: str, task_id: str | None = None

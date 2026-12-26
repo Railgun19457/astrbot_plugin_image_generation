@@ -82,7 +82,9 @@ class CodexOAuthAdapter(BaseImageAdapter):
         return f"{self.DEFAULT_BASE_URL}/responses"
 
     def _is_retryable_error(self, error: str) -> bool:
-        if self._extract_status_code(error) == 401 or error.startswith("Codex OAuth 授权失败:"):
+        if self._extract_status_code(error) == 401 or error.startswith(
+            "Codex OAuth 授权失败:"
+        ):
             return False
         return super()._is_retryable_error(error)
 
@@ -95,9 +97,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
             return None
         return self.ASPECT_RATIO_SIZE_MAP.get(ratio)
 
-    def _resolve_models(
-        self, creds: CodexOAuthCredentials
-    ) -> tuple[str, str | None]:
+    def _resolve_models(self, creds: CodexOAuthCredentials) -> tuple[str, str | None]:
         """Resolve `(controller_model, image_model)` for the Responses payload."""
         selected = (self.model or "").strip()
         controller_override = str(
@@ -139,22 +139,24 @@ class CodexOAuthAdapter(BaseImageAdapter):
 
         return None
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         store = self.oauth_store
         if store is None:
-            return None, "Codex OAuth 凭据管理器未初始化"
+            return GenerationResult(error="Codex OAuth 凭据管理器未初始化")
         try:
             return await self._generate_authenticated(request, store)
         except (OAuthCredentialsChanged, OAuthTokenRejected) as exc:
-            return None, f"Codex OAuth 授权失败: {safe_log_error_body(exc)}"
+            return GenerationResult(
+                error=f"Codex OAuth 授权失败: {safe_log_error_body(exc)}"
+            )
         except Exception as exc:  # noqa: BLE001
-            return None, safe_log_error_body(exc)
+            return GenerationResult(error=safe_log_error_body(exc))
 
     async def _generate_authenticated(
-        self, request: GenerationRequest, store: CodexOAuthStore,
-    ) -> tuple[list[bytes] | None, str | None]:
+        self,
+        request: GenerationRequest,
+        store: CodexOAuthStore,
+    ) -> GenerationResult:
         creds = await store.get_valid_credentials(self.provider_id, proxy=self.proxy)
         selected_model = (self.model or "default").strip().lower()
         uses_default_controller = (
@@ -166,7 +168,9 @@ class CodexOAuthAdapter(BaseImageAdapter):
             and not creds.discovered_models
         ):
             try:
-                await store.fetch_models(self.provider_id, proxy=self.proxy, expected=creds)
+                await store.fetch_models(
+                    self.provider_id, proxy=self.proxy, expected=creds
+                )
             except OAuthCredentialsChanged:
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -208,8 +212,11 @@ class CodexOAuthAdapter(BaseImageAdapter):
         )
         if status == 401:
             creds = await store.get_valid_credentials(
-                self.provider_id, proxy=self.proxy, force_refresh=True,
-                expected=creds, rejected_token=rejected_token,
+                self.provider_id,
+                proxy=self.proxy,
+                force_refresh=True,
+                expected=creds,
+                rejected_token=rejected_token,
             )
             status, response_data, error = await self._post_responses(
                 url,
@@ -221,13 +228,13 @@ class CodexOAuthAdapter(BaseImageAdapter):
             )
 
         if error:
-            return None, error
+            return GenerationResult(error=error)
         if not response_data:
-            return None, "Codex OAuth 响应为空"
+            return GenerationResult(error="Codex OAuth 响应为空")
 
         images = self._extract_images_from_response(response_data, request.task_id)
         if images:
-            return images, None
+            return GenerationResult(images=images)
         output_types = [
             str(item.get("type") or "unknown")
             for item in (response_data.get("output") or [])
@@ -237,7 +244,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
             f"{self._get_log_prefix(request.task_id)} Codex OAuth 响应未包含可提取的图片数据 "
             f"(status={response_data.get('status')}, output_types={output_types})"
         )
-        return None, "Codex OAuth 响应未包含可提取的图片数据"
+        return GenerationResult(error="Codex OAuth 响应未包含可提取的图片数据")
 
     def _build_payload(
         self,
@@ -373,7 +380,11 @@ class CodexOAuthAdapter(BaseImageAdapter):
         first_line = True
 
         def _record_event_type(event_type: str) -> None:
-            if event_type and event_type not in seen_event_types and len(seen_event_types) < 20:
+            if (
+                event_type
+                and event_type not in seen_event_types
+                and len(seen_event_types) < 20
+            ):
                 seen_event_types.append(event_type)
 
         def _record_output_item(item: dict[str, Any]) -> None:
@@ -389,8 +400,8 @@ class CodexOAuthAdapter(BaseImageAdapter):
                 return False
             payload_str = "\n".join(data_lines).strip()
             data_lines.clear()
-            done, event_type, event_resp, event_item, event_err = self._handle_sse_payload(
-                payload_str, task_id
+            done, event_type, event_resp, event_item, event_err = (
+                self._handle_sse_payload(payload_str, task_id)
             )
             _record_event_type(event_type)
             if event_err:
@@ -456,7 +467,12 @@ class CodexOAuthAdapter(BaseImageAdapter):
             return None, last_error
 
         # Fallback: non-SSE plain JSON object body when Content-Type was missing.
-        if completed_response is None and not output_items and not saw_sse_field and raw_non_sse_lines:
+        if (
+            completed_response is None
+            and not output_items
+            and not saw_sse_field
+            and raw_non_sse_lines
+        ):
             joined = "\n".join(raw_non_sse_lines).strip()
             if joined.startswith("{"):
                 try:
@@ -509,7 +525,13 @@ class CodexOAuthAdapter(BaseImageAdapter):
         task_id: str | None,
     ) -> tuple[bool, str, dict[str, Any] | None, dict[str, Any] | None, str | None]:
         if not data_str or data_str == "[DONE]":
-            return data_str == "[DONE]", "[DONE]" if data_str == "[DONE]" else "", None, None, None
+            return (
+                data_str == "[DONE]",
+                "[DONE]" if data_str == "[DONE]" else "",
+                None,
+                None,
+                None,
+            )
         try:
             event = json.loads(data_str)
         except json.JSONDecodeError:
@@ -521,15 +543,32 @@ class CodexOAuthAdapter(BaseImageAdapter):
         event_type = str(event.get("type") or "").strip().lower()
         if event_type in {"error", "response.error"}:
             err = event.get("error") or event.get("message") or event
-            return True, event_type, None, None, f"Codex OAuth 返回错误: {safe_log_error_body(err, 200)}"
+            return (
+                True,
+                event_type,
+                None,
+                None,
+                f"Codex OAuth 返回错误: {safe_log_error_body(err, 200)}",
+            )
 
         if event_type in {"response.failed", "response.incomplete"}:
-            resp_obj = event.get("response") if isinstance(event.get("response"), dict) else event
-            err_msg = self._response_error(resp_obj) or f"Codex OAuth 请求未完成 ({event_type})"
+            resp_obj = (
+                event.get("response")
+                if isinstance(event.get("response"), dict)
+                else event
+            )
+            err_msg = (
+                self._response_error(resp_obj)
+                or f"Codex OAuth 请求未完成 ({event_type})"
+            )
             return True, event_type, None, None, err_msg
 
         if event_type == "response.completed":
-            resp_obj = event.get("response") if isinstance(event.get("response"), dict) else event
+            resp_obj = (
+                event.get("response")
+                if isinstance(event.get("response"), dict)
+                else event
+            )
             return True, event_type, resp_obj, None, None
 
         if event_type == "response.output_item.done":
@@ -581,7 +620,13 @@ class CodexOAuthAdapter(BaseImageAdapter):
                     part_type = str(part.get("type") or "").strip().lower()
                     if part_type not in {"output_image", "image"}:
                         continue
-                    for field in ("image_base64", "b64_json", "data", "result", "base64"):
+                    for field in (
+                        "image_base64",
+                        "b64_json",
+                        "data",
+                        "result",
+                        "base64",
+                    ):
                         raw = part.get(field)
                         if isinstance(raw, str) and raw.strip():
                             decoded = self._decode_base64_str(raw, task_id)

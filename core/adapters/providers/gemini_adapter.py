@@ -13,7 +13,7 @@ from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
 from ...shared.logging import safe_log_error_body
-from ...shared.types import GenerationRequest, ImageCapability
+from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
 
 
 class GeminiAdapter(BaseImageAdapter):
@@ -27,25 +27,23 @@ class GeminiAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation request."""
         payload = self._build_payload(request)
         session = self._get_session()
         response = await self._make_request(session, payload, request)
         if response is None:
-            return None, "API 请求失败"
+            return GenerationResult(error="API 请求失败")
         if response_error := response.get("error"):
             if isinstance(response_error, dict):
                 message = response_error.get("message") or response_error.get("code")
-                return None, str(message or response_error)
-            return None, str(response_error)
+                return GenerationResult(error=str(message or response_error))
+            return GenerationResult(error=str(response_error))
 
         images = self._extract_images(response, request.task_id)
         if images:
-            return images, None
-        return None, "响应中未找到图片数据"
+            return GenerationResult(images=images)
+        return GenerationResult(error="响应中未找到图片数据")
 
     def _build_payload(self, request: GenerationRequest) -> dict:
         """Build the request payload."""

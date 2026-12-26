@@ -82,9 +82,7 @@ class GiteeAIAdapter(BaseImageAdapter):
         )
         return None
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         session = self._get_session()
@@ -121,9 +119,8 @@ class GiteeAIAdapter(BaseImageAdapter):
                     error_text = await resp.text()
                     self._log_debug_json_text("响应", error_text, request.task_id)
                     self._log_api_error(request, resp.status, duration, error_text)
-                    return None, self._format_api_error_message(
-                        resp.status,
-                        error_text,
+                    return GenerationResult(
+                        error=self._format_api_error_message(resp.status, error_text)
                     )
 
                 data = await self._read_response_json(resp, request.task_id)
@@ -131,7 +128,7 @@ class GiteeAIAdapter(BaseImageAdapter):
         except Exception as e:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(request, duration, e)
-            return None, safe_log_error_body(e)
+            return GenerationResult(error=safe_log_error_body(e))
 
     def _endpoint_url(self, path: str) -> str:
         """Build a Gitee AI v1 image endpoint URL."""
@@ -283,18 +280,18 @@ class GiteeAIAdapter(BaseImageAdapter):
 
     async def _extract_images(
         self, data: dict, task_id: str | None = None
-    ) -> tuple[list[bytes] | None, str | None]:
+    ) -> GenerationResult:
         """Extract image bytes from an API response."""
         prefix = self._get_log_prefix(task_id)
 
         if response_error := data.get("error"):
             if isinstance(response_error, dict):
                 message = response_error.get("message") or response_error.get("code")
-                return None, f"API 错误: {message}"
-            return None, f"API 错误: {response_error}"
+                return GenerationResult(error=f"API 错误: {message}")
+            return GenerationResult(error=f"API 错误: {response_error}")
 
         if "data" not in data:
-            return None, f"响应格式错误: {safe_log_mapping(data)}"
+            return GenerationResult(error=f"响应格式错误: {safe_log_mapping(data)}")
 
         images: list[bytes] = []
         for item in data["data"]:
@@ -323,11 +320,11 @@ class GiteeAIAdapter(BaseImageAdapter):
                 )
 
         if not images:
-            return None, "未生成任何图像"
+            return GenerationResult(error="未生成任何图像")
 
         if self.debug_request_logging:
             logger.debug(f"{prefix} 成功提取 {len(images)} 张图像")
-        return images, None
+        return GenerationResult(images=images)
 
     async def _download_image(
         self, url: str, task_id: str | None = None

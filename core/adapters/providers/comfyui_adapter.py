@@ -30,6 +30,7 @@ from ...shared.logging import (
 from ...shared.types import (
     AdapterConfig,
     GenerationRequest,
+    GenerationResult,
     ImageCapability,
     ImageData,
 )
@@ -81,9 +82,7 @@ class ComfyUIAdapter(BaseImageAdapter):
             capabilities = ImageCapability.TEXT_TO_IMAGE
         return capabilities
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Submit one ComfyUI workflow and wait for its output images.
 
         Args:
@@ -94,20 +93,20 @@ class ComfyUIAdapter(BaseImageAdapter):
         """
         workflow, error = self._load_workflow()
         if error:
-            return None, error
+            return GenerationResult(error=error)
 
         if error := self._inject_prompt(workflow, request.prompt):
-            return None, error
+            return GenerationResult(error=error)
 
         await self._apply_generation_options(workflow, request)
 
         error = await self._apply_reference_images(workflow, request)
         if error:
-            return None, error
+            return GenerationResult(error=error)
 
         prompt_id, error = await self._submit_prompt(workflow, request)
         if error:
-            return None, error
+            return GenerationResult(error=error)
 
         return await self._wait_for_result(prompt_id, request)
 
@@ -723,7 +722,7 @@ class ComfyUIAdapter(BaseImageAdapter):
         self,
         prompt_id: str,
         request: GenerationRequest,
-    ) -> tuple[list[bytes] | None, str | None]:
+    ) -> GenerationResult:
         """Poll ComfyUI history until the queued workflow finishes."""
         deadline = time.monotonic() + max(1, self.timeout)
         interval = self._poll_interval()
@@ -764,7 +763,7 @@ class ComfyUIAdapter(BaseImageAdapter):
             if isinstance(entry, dict):
                 status = entry.get("status")
                 if isinstance(status, dict) and status.get("status_str") == "error":
-                    return None, self._format_execution_error(status)
+                    return GenerationResult(error=self._format_execution_error(status))
                 if status is None or status.get("completed", True):
                     outputs = entry.get("outputs")
                     return await self._download_outputs(
@@ -781,15 +780,14 @@ class ComfyUIAdapter(BaseImageAdapter):
         self,
         prompt_id: str,
         request: GenerationRequest,
-    ) -> tuple[None, str]:
+    ) -> GenerationResult:
         """Build the timeout result and optionally cancel the prompt."""
         cancel_note = "，任务仍在 ComfyUI 中运行"
         if self._cancel_on_timeout():
             cancelled = await self._cancel_prompt(prompt_id, request)
             cancel_note = "，已尝试取消任务" if cancelled else "，取消任务失败"
-        return None, (
-            f"ComfyUI 生成超时（{int(max(1, self.timeout))} 秒）{cancel_note}，"
-            "请检查超时参数"
+        return GenerationResult(
+            error=f"ComfyUI 生成超时（{int(max(1, self.timeout))} 秒）{cancel_note}，请检查超时参数"
         )
 
     def _cancel_on_timeout(self) -> bool:
@@ -913,7 +911,7 @@ class ComfyUIAdapter(BaseImageAdapter):
         self,
         outputs: dict[str, Any],
         request: GenerationRequest,
-    ) -> tuple[list[bytes] | None, str | None]:
+    ) -> GenerationResult:
         """Download every image produced by one finished workflow."""
         images: list[bytes] = []
         for node_output in outputs.values():
@@ -948,18 +946,19 @@ class ComfyUIAdapter(BaseImageAdapter):
                                 error_text,
                                 label="结果下载错误",
                             )
-                            return None, self._format_api_error_message(
-                                response.status,
-                                error_text,
+                            return GenerationResult(
+                                error=self._format_api_error_message(
+                                    response.status, error_text
+                                )
                             )
                         images.append(await response.read())
                 except Exception as exc:  # noqa: BLE001
                     self._log_request_exception(request, 0, exc, label="结果下载异常")
-                    return None, safe_log_error_body(exc)
+                    return GenerationResult(error=safe_log_error_body(exc))
 
         if not images:
-            return None, "ComfyUI 未返回图片结果"
-        return images, None
+            return GenerationResult(error="ComfyUI 未返回图片结果")
+        return GenerationResult(images=images)
 
     # Helpers.
 

@@ -51,7 +51,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         data = [self.base_url, self.model, self.api_keys, self.config.extra]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
-    async def _generate_once(self, request):
+    async def _generate_once(self, request) -> GenerationResult:
         return await self.generate(request)
 
     async def generate(self, request, *, runtime: AttemptRuntime | None = None):

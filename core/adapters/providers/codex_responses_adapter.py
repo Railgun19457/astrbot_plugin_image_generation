@@ -31,13 +31,11 @@ class CodexResponsesAdapter(BaseImageAdapter):
             return GenerationResult(images=None, error=error)
         return None
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Send one synchronous image-generation request to Codex Responses."""
         url, url_error = self._build_responses_url()
         if url_error:
-            return None, url_error
+            return GenerationResult(error=url_error)
 
         payload = self._build_payload(request)
         api_key = self._get_current_api_key()
@@ -79,29 +77,33 @@ class CodexResponsesAdapter(BaseImageAdapter):
                         error_text,
                         label="Codex Responses 错误",
                     )
-                    return None, self._format_http_error(response.status, error_text)
+                    return GenerationResult(
+                        error=self._format_http_error(response.status, error_text)
+                    )
 
                 content_type = response.headers.get("Content-Type", "").lower()
                 if content_type.startswith("image/"):
-                    return [body], None
+                    return GenerationResult(images=[body])
 
                 response_data, parse_error = self._parse_response_json(
                     body, request.task_id
                 )
                 if parse_error:
-                    return None, parse_error
+                    return GenerationResult(error=parse_error)
                 if not isinstance(response_data, dict):
-                    return None, "Codex Responses 响应必须是 JSON 对象"
+                    return GenerationResult(
+                        error="Codex Responses 响应必须是 JSON 对象"
+                    )
 
                 if error := self._response_error_message(response_data):
-                    return None, error
+                    return GenerationResult(error=error)
 
                 images = await self._extract_images(response_data, request.task_id)
                 if images:
-                    return images, None
+                    return GenerationResult(images=images)
 
                 self._log_missing_image_response(response_data, request.task_id)
-                return None, self._no_image_error(response_data)
+                return GenerationResult(error=self._no_image_error(response_data))
         except Exception as exc:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(
@@ -110,7 +112,7 @@ class CodexResponsesAdapter(BaseImageAdapter):
                 exc,
                 label=f"Codex Responses 请求异常 (配置超时 {self.timeout}s)",
             )
-            return None, safe_log_error_body(exc)
+            return GenerationResult(error=safe_log_error_body(exc))
 
     def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
         """Build a text-only or multimodal Responses request payload."""

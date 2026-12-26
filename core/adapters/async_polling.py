@@ -85,9 +85,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
             result.stop_failover = True
         return result
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Submit and resolve one provider-side asynchronous generation task.
 
         Args:
@@ -100,11 +98,11 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
         submit_result = await self._submit_task(request, attempt)
         if not isinstance(submit_result, AsyncSubmitResult):
             _, error = submit_result
-            return None, error or "异步任务提交失败"
+            return GenerationResult(error=error or "异步任务提交失败")
 
         remote_task_id = submit_result.remote_task_id.strip()
         if not remote_task_id:
-            return None, ASYNC_AMBIGUOUS_SUBMIT_ERROR
+            return GenerationResult(error=ASYNC_AMBIGUOUS_SUBMIT_ERROR)
 
         logger.debug(
             f"{self._get_log_prefix(request.task_id)} 异步任务已提交: "
@@ -115,7 +113,9 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return None, self._format_async_timeout_error(remote_task_id)
+                return GenerationResult(
+                    error=self._format_async_timeout_error(remote_task_id)
+                )
 
             try:
                 poll_result = await asyncio.wait_for(
@@ -123,13 +123,17 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                     timeout=remaining,
                 )
             except TimeoutError:
-                return None, self._format_async_timeout_error(remote_task_id)
+                return GenerationResult(
+                    error=self._format_async_timeout_error(remote_task_id)
+                )
 
             if not isinstance(poll_result, AsyncPollResult):
                 _, error = poll_result
                 error = error or "轮询请求失败"
                 if not super()._is_retryable_error(error):
-                    return None, self._post_submit_error(ASYNC_POLL_ERROR, error)
+                    return GenerationResult(
+                        error=self._post_submit_error(ASYNC_POLL_ERROR, error)
+                    )
                 logger.debug(
                     f"{self._get_log_prefix(request.task_id)} 异步轮询暂时失败: "
                     + format_cn_log_fields(
@@ -138,7 +142,9 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                     )
                 )
                 if not await self._wait_for_next_poll(deadline):
-                    return None, self._format_async_timeout_error(remote_task_id)
+                    return GenerationResult(
+                        error=self._format_async_timeout_error(remote_task_id)
+                    )
                 continue
 
             logger.debug(
@@ -153,40 +159,52 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                 AsyncRemoteStatus.RUNNING,
             }:
                 if not await self._wait_for_next_poll(deadline):
-                    return None, self._format_async_timeout_error(remote_task_id)
+                    return GenerationResult(
+                        error=self._format_async_timeout_error(remote_task_id)
+                    )
                 continue
 
             if poll_result.status == AsyncRemoteStatus.FAILED:
-                return None, self._format_remote_failed_error(poll_result.error_message)
+                return GenerationResult(
+                    error=self._format_remote_failed_error(poll_result.error_message)
+                )
 
             if poll_result.status == AsyncRemoteStatus.UNKNOWN:
-                return None, self._post_submit_error(
-                    ASYNC_PROTOCOL_ERROR,
-                    poll_result.error_message or "响应中未识别任务状态",
+                return GenerationResult(
+                    error=self._post_submit_error(
+                        ASYNC_PROTOCOL_ERROR,
+                        poll_result.error_message or "响应中未识别任务状态",
+                    )
                 )
 
             if poll_result.status != AsyncRemoteStatus.SUCCEEDED:
-                return None, self._post_submit_error(
-                    ASYNC_PROTOCOL_ERROR,
-                    "响应中未识别任务状态",
+                return GenerationResult(
+                    error=self._post_submit_error(
+                        ASYNC_PROTOCOL_ERROR, "响应中未识别任务状态"
+                    )
                 )
 
             if not poll_result.image_urls:
-                return None, self._post_submit_error(
-                    ASYNC_PROTOCOL_ERROR,
-                    "成功响应中未找到图片地址",
+                return GenerationResult(
+                    error=self._post_submit_error(
+                        ASYNC_PROTOCOL_ERROR, "成功响应中未找到图片地址"
+                    )
                 )
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return None, self._format_async_timeout_error(remote_task_id)
+                return GenerationResult(
+                    error=self._format_async_timeout_error(remote_task_id)
+                )
             try:
                 images, error = await asyncio.wait_for(
                     self._fetch_result_images(request, attempt, poll_result, deadline),
                     timeout=remaining,
                 )
             except TimeoutError:
-                return None, self._format_async_timeout_error(remote_task_id)
+                return GenerationResult(
+                    error=self._format_async_timeout_error(remote_task_id)
+                )
             if images is not None:
                 logger.debug(
                     f"{self._get_log_prefix(request.task_id)} 异步任务完成: "
@@ -195,10 +213,11 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
                         图片=f"{len(images)}张",
                     )
                 )
-                return images, None
-            return None, self._post_submit_error(
-                ASYNC_DOWNLOAD_ERROR,
-                error or "未能下载生成图片",
+                return GenerationResult(images=images)
+            return GenerationResult(
+                error=self._post_submit_error(
+                    ASYNC_DOWNLOAD_ERROR, error or "未能下载生成图片"
+                )
             )
 
     @abc.abstractmethod

@@ -12,7 +12,7 @@ from astrbot.api import logger
 from ...adapters.base import BaseImageAdapter
 from ...shared.constants import OPENAI_DEFAULT_BASE_URL
 from ...shared.logging import safe_log_error_body, safe_log_url
-from ...shared.types import GenerationRequest, ImageCapability
+from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
 
 
 class OpenAIChatAdapter(BaseImageAdapter):
@@ -26,31 +26,31 @@ class OpenAIChatAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(
-        self, request: GenerationRequest
-    ) -> tuple[list[bytes] | None, str | None]:
+    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Execute one image generation request."""
         payload = self._build_payload(request)
         session = self._get_session()
         response = await self._make_request(session, payload, request)
         if response is None:
-            return None, "API 请求失败"
+            return GenerationResult(error="API 请求失败")
         if response_error := response.get("error"):
             if isinstance(response_error, dict):
                 message = response_error.get("message") or response_error.get("code")
-                return None, str(message or response_error)
-            return None, str(response_error)
+                return GenerationResult(error=str(message or response_error))
+            return GenerationResult(error=str(response_error))
 
         images = await self._extract_images(response, request.task_id)
         if images:
-            return images, None
+            return GenerationResult(images=images)
 
         # Try to extract a text error from chat completion responses.
         if response.get("choices"):
             content = response["choices"][0].get("message", {}).get("content")
             if isinstance(content, str) and content.strip():
-                return None, f"未生成图片，API 返回文本: {content[:100]}"
-        return None, "响应中未找到图片 data"
+                return GenerationResult(
+                    error=f"未生成图片，API 返回文本: {content[:100]}"
+                )
+        return GenerationResult(error="响应中未找到图片 data")
 
     def _build_payload(self, request: GenerationRequest) -> dict:
         """Build the request payload."""
