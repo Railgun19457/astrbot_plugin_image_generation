@@ -177,22 +177,24 @@ class ImageGeneratorPool:
         self._generators[key] = generator
         return generator
 
-    def detach_all(self) -> None:
-        """Detach active cached generators after a configuration reload.
+    def invalidate_changed(self, manager):
+        """Retain matching adapters. Existing jobs hold their original generator."""
+        for key, generator in list(self._generators.items()):
+            cfg = manager.resolve_adapter_config(key, fallback_to_default=False)
+            if cfg != generator.adapter_config:
+                self._retired.append(self._generators.pop(key))
 
-        Detached generators stay open for in-flight tasks and are closed on
-        plugin shutdown via ``close_all()``.
-        """
-        if not self._generators:
-            return
-        self._retired.extend(self._generators.values())
-        self._generators.clear()
+    @property
+    def has_retired(self):
+        return bool(self._retired)
 
     async def close_all(self) -> None:
-        """Close every active and retired generator owned by the pool."""
-        generators = [*self._generators.values(), *self._retired]
+        self._retired.extend(self._generators.values())
         self._generators.clear()
-        self._retired.clear()
+        await self.close_retired()
+
+    async def close_retired(self):
+        generators, self._retired = self._retired, []
         for generator in generators:
             try:
                 await generator.close()

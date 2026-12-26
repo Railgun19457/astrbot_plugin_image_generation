@@ -4,9 +4,50 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+
+
+class RequestLimit:
+    """FIFO permits. Old holders still count when limits change."""
+
+    def __init__(self, limit):
+        self.active = 0
+        self.waiting = deque()
+        self.resize(limit)
+
+    def resize(self, limit):
+        self.limit = max(1, int(limit))
+        self._grant()
+
+    def _grant(self):
+        while self.active < self.limit and self.waiting:
+            waiter = self.waiting.popleft()
+            if not waiter.done():
+                self.active += 1
+                waiter.set_result(True)
+
+    async def acquire(self):
+        waiter = asyncio.get_running_loop().create_future()
+        self.waiting.append(waiter)
+        self._grant()
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            if not waiter.cancelled():
+                self.release()
+            else:
+                if waiter in self.waiting:
+                    self.waiting.remove(waiter)
+            raise
+
+    def release(self):
+        if self.active <= 0:
+            raise RuntimeError("请求许可重复释放")
+        self.active -= 1
+        self._grant()
 
 
 def retry_after(value):
@@ -147,7 +188,7 @@ class Lease:
 class Dispatch:
     group: Group
     config: dict
-    global_limit: asyncio.Semaphore | None = None
+    global_limit: RequestLimit | asyncio.Semaphore | None = None
 
     def slot(self, *, submit=False):
         return self.group.slot(self.config, self.global_limit, submit=submit)

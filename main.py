@@ -138,6 +138,7 @@ class ImageGenerationPlugin(
         # Register WebUI Plugin Page APIs.
         self.page_api = ImageGenerationPageAPI(self)
         self.page_api.register()
+        self._applied_settings = self.config_manager.export_full_config()
 
     # Lifecycle.
 
@@ -365,44 +366,62 @@ class ImageGenerationPlugin(
         """Create a background task and register it with the task manager."""
         return self.task_manager.create_task(coro, name=name)
 
-    def reload_runtime_settings(self) -> None:
-        """Refresh runtime helpers after config values are reloaded."""
-        self.usage_manager.update_settings(self.config_manager.usage_settings)
-        self.image_processor.update_settings(
-            self.config_manager.usage_settings.max_image_size_mb
-        )
-        self.image_processor.configure_generated_output(
-            enabled=self.config_manager.persist_generated_images,
-            persist_dir=self.persisted_image_dir,
-            limit=self.config_manager.persisted_image_limit,
-        )
-        self.generation_executor.update_generator(self.generator)
-        self.generation_executor.refresh_request_semaphore()
-        self.task_manager.configure_generation_queue(
-            max_queued_generation_tasks=self.config_manager.max_queued_generation_tasks
-        )
-        self.task_manager.configure_generation_history(
-            generation_history_limit=self.config_manager.generation_task_history_limit,
-            generation_history_retention_days=self.config_manager.generation_task_history_retention_days,
-            enable_generation_task_history=self.config_manager.enable_generation_task_history,
-            resume_tasks_on_reload=self.config_manager.resume_tasks_on_reload,
-        )
-        self.task_manager.update_generation_worker_count(
-            self.config_manager.max_running_generation_tasks
-        )
-
     async def apply_config_update(self) -> None:
-        """Hot-apply updated configuration without reloading the plugin."""
-        self.config_manager.reload()
-        self.generator_pool.detach_all()
-        if self.config_manager.adapter_config:
-            self.generator = self.generator_pool.get_or_create(
-                self.config_manager.adapter_config
+        """Reconfigure only affected subsystems, preserving active jobs and permits."""
+        cfg = self.config_manager
+        cfg.reload()
+        current = cfg.export_full_config()
+        changed = {k for k, v in current.items() if v != self._applied_settings.get(k)}
+        if "user_limits" in changed:
+            self.usage_manager.update_settings(cfg.usage_settings)
+            self.image_processor.update_settings(cfg.usage_settings.max_image_size_mb)
+        if "generation_task_history" in changed:
+            self.image_processor.configure_generated_output(
+                enabled=cfg.persist_generated_images,
+                persist_dir=self.persisted_image_dir,
+                limit=cfg.persisted_image_limit,
             )
-        else:
-            self.generator = None
-        self.reload_runtime_settings()
-        self._sync_llm_tools()
+            self.task_manager.configure_generation_history(
+                generation_history_limit=cfg.generation_task_history_limit,
+                generation_history_retention_days=cfg.generation_task_history_retention_days,
+                enable_generation_task_history=cfg.enable_generation_task_history,
+                resume_tasks_on_reload=cfg.resume_tasks_on_reload,
+            )
+        if "generation_runtime" in changed:
+            self.generation_executor.refresh_request_semaphore()
+            self.task_manager.configure_generation_queue(
+                max_queued_generation_tasks=cfg.max_queued_generation_tasks
+            )
+            self.task_manager.update_generation_worker_count(
+                cfg.max_running_generation_tasks
+            )
+        providers = changed & {
+            "api_providers",
+            "generation_runtime",
+            "generation",
+            "model_routing",
+        }
+        if providers:
+            self.generator_pool.invalidate_changed(cfg)
+            self.generator = (
+                self.generator_pool.get_or_create(cfg.adapter_config)
+                if cfg.adapter_config
+                else None
+            )
+            self.generation_executor.update_generator(self.generator)
+        if providers or changed & {"enable_llm_tool", "prompt_templates"}:
+            self._sync_llm_tools()
+        self._applied_settings = current
+        if self.retired_generators_idle():
+            await self.generator_pool.close_retired()
+
+    def retired_generators_idle(self):
+        return (
+            self.generator_pool.has_retired
+            and not self.task_manager.list_generation_tasks(
+                include_finished=False, limit=1
+            )
+        )
 
     async def switch_generation_model(self, model: str) -> None:
         """Persist and activate the global default generation model.

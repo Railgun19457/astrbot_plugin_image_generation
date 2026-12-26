@@ -465,6 +465,11 @@ class GenerationSubmissionMixin:
         """
         self._cleanup_task_reference_files(record.task_id)
         self.generation_executor.settle_generation_task_quota_once(record.task_id)
+        if self.retired_generators_idle():
+            self.task_manager.create_task(
+                self.generator_pool.close_retired(),
+                name="image_generation_release_retired",
+            )
         # The queue awaits failure notification before waking tool waiters.
         if record.status == GenerationTaskStatus.FAILED:
             return self.generation_executor.notify_failure(record)

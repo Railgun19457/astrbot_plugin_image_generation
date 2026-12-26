@@ -7,7 +7,7 @@ from astrbot.api import logger
 from astrbot.api.star import Context
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
-from ..adapters.scheduling import Dispatch, Group
+from ..adapters.scheduling import Dispatch, Group, RequestLimit
 from ..audit.safety import SafetyAuditor
 from ..config.manager import ConfigManager
 from ..delivery.sender import DeliveryMixin
@@ -69,7 +69,7 @@ class GenerationExecutor(DeliveryMixin):
         self.generator_pool = generator_pool
         self.generator: ImageGenerator | None = None
         self.groups: dict[str, Group] = {}
-        self.request_semaphore: asyncio.Semaphore | None = None
+        self.request_semaphore = RequestLimit(self.config_manager.max_concurrent_tasks)
 
     def update_generator(self, generator: ImageGenerator | None) -> None:
         """Update the active image generator.
@@ -81,9 +81,7 @@ class GenerationExecutor(DeliveryMixin):
 
     def refresh_request_semaphore(self) -> None:
         """Refresh request-level concurrency limit from current configuration."""
-        self.request_semaphore = asyncio.Semaphore(
-            self.config_manager.max_concurrent_tasks
-        )
+        self.request_semaphore.resize(self.config_manager.max_concurrent_tasks)
 
     async def generate_and_send_image_async(
         self,
