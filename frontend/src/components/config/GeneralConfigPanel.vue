@@ -45,6 +45,7 @@
         <h2 class="section-title mb-4">生图指令</h2>
         <v-combobox v-model="config.model_routing.command_aliases" label="通用别名" multiple chips closable-chips variant="outlined" density="comfortable" hint="输入后按回车，不带 /。模型指令在模型管理中设置，模板指令在预设和人设页设置。" persistent-hint />
       </section>
+    <CommandOverview :config="config" />
     </template>
     <template v-else-if="section === 'generation'">
       <section class="stat-card panel-card">
@@ -901,6 +902,7 @@
 </template>
 
 <script setup>
+import CommandOverview from "./CommandOverview.vue";
 import { computed } from "vue";
 import { ASPECT_RATIOS as ASPECT_RATIO_OPTIONS, RESOLUTIONS as RESOLUTION_OPTIONS } from "../../utils";
 import ConfigField from "./ConfigField.vue";

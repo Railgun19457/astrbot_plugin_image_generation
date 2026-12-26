@@ -1036,7 +1036,7 @@ const props = defineProps({
   schema: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits(["update:modelValue", "rename"]);
 const notify = inject("notify", () => {});
 
 const pickerOpen = ref(false);
@@ -1616,6 +1616,8 @@ function saveEditor() {
   } catch(e) {notify(e.message,"error");return}
   const next = [...providers.value];
   if (editor.index >= 0) {
+    const old = next[editor.index].name;
+    if (old && old !== cleaned.name) emit("rename", old, cleaned.name);
     next[editor.index] = cleaned;
   } else {
     next.push(cleaned);

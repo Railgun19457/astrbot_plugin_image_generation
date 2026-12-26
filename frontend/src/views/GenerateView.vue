@@ -358,6 +358,7 @@ import { previewKey, usePreview } from "../usePreview";
 import ImageLightbox from "../components/ImageLightbox.vue";
 
 const props = defineProps({
+  initialTemplate: Object,
   pluginState: { type: Object, default: null },
   refreshKey: { type: Number, default: 0 },
 });
@@ -374,8 +375,8 @@ const form = reactive({
   resolution: "",
 });
 
-const selectedPresets = ref([]);
-const selectedPersonas = ref([]);
+const selectedPresets = ref(props.initialTemplate?.kind === "preset" ? [props.initialTemplate.name] : []);
+const selectedPersonas = ref(props.initialTemplate?.kind === "persona" ? [props.initialTemplate.name] : []);
 const pendingFiles = ref([]);
 const uploads = ref([]);
 const uploading = ref(false);

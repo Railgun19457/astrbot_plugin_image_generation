@@ -269,13 +269,14 @@ class PageConfigMixin:
             return error_response("配置对象格式无效", status_code=400)
 
         try:
-            from ..config.changes import merge_changes
+            from ..config.changes import save_changes
 
-            patch = merge_changes(
-                payload.get("base"), incoming, self._raw_plugin_config()
-            )
-            self.plugin.config_manager.save_full_config(
-                patch, sessions=self.plugin.session_model_store.all()
+            save_changes(
+                self.plugin.config_manager,
+                self.plugin.session_model_store,
+                payload.get("base"),
+                incoming,
+                payload.get("provider_renames"),
             )
             await self.plugin.apply_config_update()
         except ValueError as exc:

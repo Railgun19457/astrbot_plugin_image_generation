@@ -1,12 +1,13 @@
 <template>
   <div class="cfg-stack">
+    <v-progress-linear v-if="busy" indeterminate color="primary" />
     <v-expansion-panels flat variant="accordion">
       <v-expansion-panel class="stat-card" title="模板库设置 · 快捷指令与正文匹配">
         <v-expansion-panel-text>
     <section class="mb-4">
       <v-switch :model-value="shortcutsEnabled" color="primary" hide-details
         label="启用预设与人设快捷指令"
-        @update:model-value="value => emit('update:modelValue', { ...props.modelValue, shortcuts_enabled: value })" />
+        @update:model-value="value => persist({ ...props.modelValue, shortcuts_enabled: value })" />
       <p class="section-subtitle">
         {{ legacyMixed ? "当前仅部分模板沿用旧设置。切换后统一控制所有模板。" : "开启后可直接发送 /模板名 或自定义指令。关闭保留别名，不影响模型快捷指令。" }}
       </p>
@@ -277,7 +278,7 @@
                 variant="text"
                 color="error"
                 title="删除"
-                @click="removeItem(activeKind, entry.index)"
+                @click="removeItem(entry.index)"
               />
             </div>
           </div>
@@ -306,10 +307,15 @@
                   {{ entry.imageCount ? entry.imageCount + " 张参考图" : "有参考图" }}
                 </span>
               </div>
+              <div v-if="entry.model" class="text-body-2 text-truncate" :title="entry.model">
+                <span v-if="!models.includes(entry.model)" class="text-warning">模型不可用 · </span>{{ entry.model }}
+              </div>
               <div v-if="entry.commands" class="text-primary text-body-2" style="overflow-wrap:anywhere">{{entry.commands}}</div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
                 {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
               </div>
+              <v-btn class="mt-2" variant="tonal" color="primary" size="small" :disabled="!entry.name || (!!entry.model && !models.includes(entry.model))"
+                @click="emit('generate', { kind: activeKind, name: entry.name })">带入生成</v-btn>
             </div>
           </div>
         </div>
@@ -349,8 +355,8 @@
     </section>
 
     <!-- Template Editor Dialog -->
-    <v-dialog v-model="editor.open" max-width="680" scrollable>
-      <v-card class="ig-dialog-card">
+    <v-dialog :persistent="busy" v-model="editor.open" max-width="680" scrollable>
+      <v-card :inert="busy" :loading="busy" class="ig-dialog-card">
         <div class="ig-dialog-head">
           <div>
             <h3 class="ig-dialog-title">
@@ -492,17 +498,17 @@
             :disabled="!canSaveEditor"
             @click="saveEditor"
           >
-            确定
+            保存并生效
           </v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
 
     <!-- Batch Delete Confirm Dialog -->
-    <v-dialog v-model="confirmBatchDelete" max-width="440">
-      <v-card class="ig-dialog-card">
+    <v-dialog :persistent="busy" v-model="confirmBatchDelete" max-width="440">
+      <v-card :inert="busy" :loading="busy" class="ig-dialog-card">
         <div class="ig-dialog-head">
-          <h3 class="ig-dialog-title">确认批量删除</h3>
+          <h3 class="ig-dialog-title">确认删除</h3>
           <v-btn
             icon="$close"
             variant="text"
@@ -513,7 +519,7 @@
         <v-card-text class="ig-dialog-body">
           确定删除选中的 <strong>{{ selectedIndices.length }}</strong> 个{{
             activeKind === "preset" ? "预设模板" : "人设模板"
-          }}吗？删除后点击顶部“保存并热生效”正式保存。
+          }}吗？删除后立即生效。
         </v-card-text>
         <v-card-actions class="ig-dialog-actions">
           <v-spacer />
@@ -551,12 +557,15 @@ const PAGE_SIZE_OPTIONS = [
 ];
 
 const props = defineProps({
+  persist: { type: Function, required: true },
+  busy: Boolean,
   kind: { type: String, required: true },
   models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits(["generate"]);
+defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) });
 const notify = inject("notify", () => {});
 
 const activeKind = ref(props.kind);
@@ -566,6 +575,7 @@ const imageFilter = ref("all");
 const pageSize = ref(12);
 const currentPage = ref(1);
 const selectedIndices = ref([]);
+watch(() => props.modelValue, () => { selectedIndices.value = []; });
 const confirmBatchDelete = ref(false);
 const batchAspectRatio = ref("__keep__");
 const batchResolution = ref("__keep__");
@@ -641,6 +651,7 @@ const normalizedItems = computed(() =>
     if (activeKind.value === "preset") {
       return {
         index,
+        model: item.model,
         name: item.preset_name || item.name || "",
         commands: commandsFor(item,item.preset_name || item.name),
         prompt: item.preset_prompt || item.prompt || "",
@@ -651,6 +662,7 @@ const normalizedItems = computed(() =>
     }
     return {
       index,
+      model: item.model,
       name: item.persona_name || item.name || "",
         commands: commandsFor(item,item.persona_name || item.name),
       prompt: item.persona_prompt || item.prompt || "",
@@ -756,7 +768,7 @@ function toggleBodyMatch(opt) {
   } else {
     current.push(opt);
   }
-  emit("update:modelValue", {
+  props.persist({
     ...props.modelValue,
     prompt_body_template_match: current,
   });
@@ -790,7 +802,7 @@ function selectAllFiltered() {
   selectedIndices.value = filteredItems.value.map((entry) => entry.index);
 }
 
-function applyBatchPresetSize() {
+async function applyBatchPresetSize() {
   if (activeKind.value !== "preset" || !selectedIndices.value.length) {
     return;
   }
@@ -811,25 +823,25 @@ function applyBatchPresetSize() {
           : batchResolution.value,
     };
   });
-  emit("update:modelValue", { ...props.modelValue, preset_templates: next });
-  notify(`已批量更新 ${selectedIndices.value.length} 个预设的尺寸设置`);
+  if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
+  notify(`已批量更新 ${targets.size} 个预设的尺寸设置`);
   batchAspectRatio.value = "__keep__";
   batchResolution.value = "__keep__";
 }
 
-function executeBatchDelete() {
+async function executeBatchDelete() {
   const toDelete = selectedIndexSet.value;
   if (activeKind.value === "preset") {
     const next = presetList.value.filter((_, idx) => !toDelete.has(idx));
-    emit("update:modelValue", { ...props.modelValue, preset_templates: next });
+    if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
   } else {
     const next = personaList.value.filter((_, idx) => !toDelete.has(idx));
-    emit("update:modelValue", { ...props.modelValue, personas: next });
+    if (!await props.persist({ ...props.modelValue, personas: next })) return;
   }
   const removedCount = toDelete.size;
   selectedIndices.value = [];
   confirmBatchDelete.value = false;
-  notify(`已删除 ${removedCount} 项，请点击上方“保存并热生效”`);
+  notify(`已删除 ${removedCount} 项`);
 }
 
 const canSaveEditor = computed(
@@ -931,7 +943,12 @@ async function handleFileUpload(event) {
   }
 }
 
-function saveEditor() {
+async function saveEditor() {
+  const field = editor.kind === "preset" ? "preset_name" : "persona_name";
+  if (currentList.value.some((row,i) => i !== editor.index && (row[field] || row.name) === editor.name.trim())) {
+    notify("同类模板名称重复，请更换名称", "error");
+    return;
+  }
   const images = imageList(editor.images);
   if (editor.kind === "preset") {
     const entry = {
@@ -951,7 +968,7 @@ function saveEditor() {
     } else {
       next.push(entry);
     }
-    emit("update:modelValue", { ...props.modelValue, preset_templates: next });
+    if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
   } else {
     const entry = {
       __template_key: "persona",
@@ -968,49 +985,31 @@ function saveEditor() {
     } else {
       next.push(entry);
     }
-    emit("update:modelValue", { ...props.modelValue, personas: next });
+    if (!await props.persist({ ...props.modelValue, personas: next })) return;
   }
   editor.open = false;
+  notify("模板已保存");
 }
 
-function duplicateItem(kind, index) {
-  if (kind === "preset") {
-    const item = presetList.value[index];
-    if (!item) {
-      return;
-    }
-    const copy = JSON.parse(JSON.stringify(item));
-    copy.shortcut_enabled = false;
-    copy.shortcut_commands = [];
-    copy.preset_name = `${copy.preset_name || copy.name || "预设"}_copy`;
-    const next = [...presetList.value];
-    next.splice(index + 1, 0, copy);
-    emit("update:modelValue", { ...props.modelValue, preset_templates: next });
-  } else {
-    const item = personaList.value[index];
-    if (!item) {
-      return;
-    }
-    const copy = JSON.parse(JSON.stringify(item));
-    copy.shortcut_enabled = false;
-    copy.shortcut_commands = [];
-    copy.persona_name = `${copy.persona_name || copy.name || "人设"}_copy`;
-    const next = [...personaList.value];
-    next.splice(index + 1, 0, copy);
-    emit("update:modelValue", { ...props.modelValue, personas: next });
-  }
-  selectedIndices.value = [];
+async function duplicateItem(kind, index) {
+  const next = [...currentList.value];
+  const copy = JSON.parse(JSON.stringify(next[index]));
+  const field = kind === "preset" ? "preset_name" : "persona_name";
+  const names = new Set(next.map(row => row[field] || row.name));
+  const base = (copy[field] || copy.name || "模板") + "_copy";
+  delete copy.name;
+  copy[field] = base;
+  for (let n = 2; names.has(copy[field]); n++) copy[field] = base + "_" + n;
+  copy.shortcut_enabled = false;
+  copy.shortcut_commands = [];
+  next.splice(index + 1, 0, copy);
+  const key = kind === "preset" ? "preset_templates" : "personas";
+  if (await props.persist({ ...props.modelValue, [key]: next })) selectedIndices.value = [];
 }
 
-function removeItem(kind, index) {
-  if (kind === "preset") {
-    const next = presetList.value.filter((_, idx) => idx !== index);
-    emit("update:modelValue", { ...props.modelValue, preset_templates: next });
-  } else {
-    const next = personaList.value.filter((_, idx) => idx !== index);
-    emit("update:modelValue", { ...props.modelValue, personas: next });
-  }
-  selectedIndices.value = [];
+function removeItem(index) {
+  selectedIndices.value = [index];
+  confirmBatchDelete.value = true;
 }
 </script>
 

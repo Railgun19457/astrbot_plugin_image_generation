@@ -38,18 +38,16 @@
       <div class="config-main" :inert="saving">
         <!-- Sticky Save Bar (Sessions tab applies instantly without needing Save) -->
         <div
-          v-if="library || activeSection !== 'sessions'"
+          v-if="!library && activeSection !== 'sessions'"
           class="stat-card save-bar"
         >
           <div class="save-bar__info">
             <span v-if="isDirty" class="status-pill status-pill--warning">
-              {{ library ? "模板库有未保存的修改" : "配置有未保存的修改" }}
+              {{ "配置有未保存的修改" }}
             </span>
             <span v-else class="status-pill status-pill--primary">
               <v-icon icon="$check" size="16" />
-              {{
-                library ? "模板库已同步" : "配置已同步（热生效，无需重载插件）"
-              }}
+              {{ "配置已同步（热生效，无需重载插件）" }}
             </span>
           </div>
           <div class="save-bar__actions">
@@ -71,20 +69,37 @@
               :disabled="!isDirty"
               @click="saveConfig"
             >
-              {{ library ? "保存模板库" : "保存并热生效" }}
+              {{ "保存并热生效" }}
             </v-btn>
           </div>
         </div>
 
+        <v-alert v-if="!library && renames.size" type="info" variant="tonal">
+          <div v-for="[oldName, newName] in renames" :key="oldName">
+            {{ oldName }} → {{ newName }} ·
+            {{
+              knownSessions.filter((s) =>
+                s.session_model?.startsWith(oldName + "/"),
+              ).length
+            }}
+            个会话绑定
+          </div>
+          保存时将同步迁移同名模型的全局默认、模板、路由和会话绑定。仍被引用的模型无法删除。
+        </v-alert>
         <TemplatesPanel
           v-show="library"
           :kind="library || 'preset'"
-          v-model="draft.prompt_templates"
-          :models="draftAvailableModels"
+          ref="templates"
+          :model-value="draft.prompt_templates"
+          :models="availableModels"
+          :busy="saving"
+          :persist="saveTemplates"
+          @generate="emit('generate', $event)"
         />
         <div v-show="!library">
           <ProvidersPanel
             ref="providerPanel"
+            @rename="rememberRename"
             v-if="activeSection === 'providers'"
             v-model="draft.api_providers"
             :schema="schema"
@@ -121,7 +136,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref, watch } from "vue";
+import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { apiGet, apiPost } from "../api";
 import { t } from "../i18n";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
@@ -135,7 +150,7 @@ const props = defineProps({
   refreshKey: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(["config-saved"]);
+const emit = defineEmits(["config-saved", "generate"]);
 const notify = inject("notify", () => {});
 
 const library = computed(() =>
@@ -227,6 +242,7 @@ function createEmptyConfig() {
       auto_route: false,
       prefer_session: true,
       enable_cross_channel_retry: false,
+      same_model_sources: [],
       enable_fallback_models: false,
       fallback_models: [],
       model_order: [],
@@ -274,6 +290,7 @@ function mergeConfig(raw) {
   };
 }
 
+const templates = ref(null);
 const providerPanel = ref(null);
 const changes = computed(() => {
   if (!loaded.value) return [];
@@ -288,7 +305,12 @@ const isDirty = computed(
     (!library.value && providerPanel.value?.dirty) || changes.value.some(here),
 );
 const hasDraft = computed(() =>
-  Boolean(providerPanel.value?.dirty || changes.value.length),
+  Boolean(
+    templates.value?.editing ||
+      saving.value ||
+      providerPanel.value?.dirty ||
+      changes.value.length,
+  ),
 );
 
 const draftAvailableModels = computed(() => {
@@ -394,7 +416,22 @@ const sections = computed(() => [
   },
 ]);
 
+const renames = ref(new Map());
+function rememberRename(from, to) {
+  const original =
+    [...renames.value].find(([, name]) => name === from)?.[0] ?? from;
+  if (
+    !JSON.parse(savedSnapshot.value).api_providers.some(
+      (p) => p.name === original,
+    )
+  )
+    return;
+  if (original === to) renames.value.delete(original);
+  else renames.value.set(original, to);
+}
+
 function applyPayload(data) {
+  renames.value.clear();
   schema.value = data.schema || {};
   const merged = mergeConfig(data.config);
   draft.value = merged;
@@ -430,11 +467,43 @@ function discardChanges() {
   if (!savedSnapshot.value) {
     return;
   }
-  if (!library.value) providerPanel.value?.closeEditor();
+  renames.value.clear();
+  providerPanel.value?.closeEditor();
   const snapshot = JSON.parse(savedSnapshot.value);
   for (const key of changes.value.filter(here))
     draft.value[key] = snapshot[key];
   notify(t("config.discarded", "已还原未保存的修改"), "info");
+}
+
+function guardUnload(event) {
+  if (!hasDraft.value) return;
+  event.preventDefault();
+  event.returnValue = "";
+}
+onMounted(() => window.addEventListener("beforeunload", guardUnload));
+onBeforeUnmount(() => window.removeEventListener("beforeunload", guardUnload));
+
+async function saveTemplates(value) {
+  if (saving.value) return false;
+  saving.value = true;
+  try {
+    const snapshot = JSON.parse(savedSnapshot.value);
+    const data = await apiPost("page/config/save", {
+      base: { prompt_templates: snapshot.prompt_templates },
+      config: { prompt_templates: value },
+    });
+    snapshot.prompt_templates = mergeConfig(data.config).prompt_templates;
+    draft.value.prompt_templates = snapshot.prompt_templates;
+    savedSnapshot.value = JSON.stringify(snapshot);
+    availableModels.value = data.available_models || [];
+    emit("config-saved");
+    return true;
+  } catch (error) {
+    notify(error.message || "保存模板失败", "error");
+    return false;
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function saveConfig() {
@@ -466,7 +535,13 @@ async function saveConfig() {
     const data = await apiPost("page/config/save", {
       config: pick(draft.value),
       base: pick(snapshot),
+      provider_renames: Object.fromEntries(
+        [...renames.value].filter(([, name]) =>
+          draft.value.api_providers.some((p) => p.name === name),
+        ),
+      ),
     });
+    renames.value.clear();
     const next = mergeConfig(data.config);
     const saved = JSON.parse(JSON.stringify(next));
     // Preserve both the draft and its original conflict baseline across workspaces.

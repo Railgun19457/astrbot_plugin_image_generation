@@ -107,6 +107,11 @@
         </div>
       </div>
 
+      <p class="section-subtitle">默认锁定指定渠道。勾选后，失败时可切换到其他供应商的同名兼容模型。</p>
+      <div class="d-flex flex-wrap ga-4">
+        <v-checkbox v-model="routing.same_model_sources" value="explicit" color="primary" label="手动指定模型" hide-details />
+        <v-checkbox v-model="routing.same_model_sources" value="template" color="primary" label="模板绑定模型" hide-details />
+      </div>
       <div v-if="!multiChannelGroups.length" class="hint-banner">
         <v-icon icon="$swap" size="20" />
         <span>
@@ -873,6 +878,7 @@ const filteredModels = computed(() => {
 
 const perModelFallbackMap = computed(() => {
   const map = {};
+  if (routing.value.model_fallbacks && !Array.isArray(routing.value.model_fallbacks)) return { ...routing.value.model_fallbacks };
   for (const raw of routing.value.model_fallbacks || []) {
     if (typeof raw !== "string" || !raw.includes("=>")) {
       continue;

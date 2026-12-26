@@ -15,6 +15,12 @@
         <p v-if="remote" class="mb-3">
           远端快照：{{ remote.name }} · {{ remote.description }}
         </p>
+        <div class="d-flex flex-wrap ga-2 mb-4">
+          <v-chip v-for="(label,k) in sources" :key="k" size="small"
+            :color="row?.[k] != null ? 'primary' : undefined">
+            {{ label }} · {{ row?.[k] != null ? '本地覆盖' : remote?.capabilities?.[k] != null ? '远端发现' : '供应商默认' }}
+          </v-chip>
+        </div>
         <v-btn v-if="!row" variant="tonal" @click="create">自定义此模型</v-btn>
         <div v-else class="cfg-grid">
           <v-text-field v-model="row.display_name" label="显示名称" />
@@ -141,6 +147,7 @@ function setFlag(k, v) {
   if (v === "default") delete row.value[k];
   else row.value[k] = v;
 }
+const sources = {text_to_image:"文生图", references:"参考图", edit:"编辑", gif:"GIF", sizes:"原生尺寸"};
 const choices = [
   { title: "默认", value: "default" },
   { title: "是", value: true },

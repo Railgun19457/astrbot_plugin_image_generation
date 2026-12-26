@@ -62,6 +62,8 @@
         <tr>
           <th>模型</th>
           <th>试算结果</th>
+          <th>匹配词</th>
+          <th>优先级</th>
           <th>原生尺寸</th>
         </tr>
       </thead>
@@ -69,6 +71,8 @@
         <tr v-for="row in rows" :key="row.model">
           <td>{{ row.model }}</td>
           <td>{{ row.reason || "候选 " + row.rank }}</td>
+          <td>{{ row.matches?.join("、") || "—" }}</td>
+          <td>{{ row.priority }}</td>
           <td>{{ row.size || "—" }}</td>
         </tr>
       </tbody>

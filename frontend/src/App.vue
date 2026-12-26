@@ -80,6 +80,7 @@
 
         <OverviewView v-if="tab === 'overview'" :refresh-key="refreshKey" />
         <GenerateView
+          :initial-template="initialTemplate"
           v-else-if="tab === 'generate'"
           :plugin-state="pluginState"
           :refresh-key="refreshKey"
@@ -101,6 +102,7 @@
           v-show="['config','preset','persona'].includes(tab)"
           :workspace="tab"
           :refresh-key="refreshKey"
+          @generate="initialTemplate = $event; tab = 'generate'"
           @config-saved="handleConfigSaved"
         />
       </div>
@@ -125,6 +127,8 @@ import GalleryView from "./views/GalleryView.vue";
 import ConfigView from "./views/ConfigView.vue";
 
 const tab = ref("overview");
+const initialTemplate = ref(null);
+watch(tab, value => { if (value !== "generate") initialTemplate.value = null; });
 const settingsOpened = ref(false);
 watch(tab, value => {
   if (["config", "preset", "persona"].includes(value)) settingsOpened.value = true;
