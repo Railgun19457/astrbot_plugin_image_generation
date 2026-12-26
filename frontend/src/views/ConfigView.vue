@@ -181,6 +181,7 @@ function createEmptyConfig() {
     enable_llm_tool: ["生图工具", "预设查询工具", "生图任务工具"],
     api_providers: [],
     generation: {
+      agent_delivery: true,
       model: "",
       default_image_count: 1,
       max_image_count: 10,

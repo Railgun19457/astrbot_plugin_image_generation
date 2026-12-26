@@ -975,7 +975,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     @property
     def agent_delivery(self) -> bool:
-        return self._page_settings["generation"].get("agent_delivery") is True
+        return self._page_settings["generation"].get("agent_delivery", True) is True
 
     def is_llm_tool_enabled(self, tool_name: str) -> bool:
         """Return whether an LLM tool is enabled."""
