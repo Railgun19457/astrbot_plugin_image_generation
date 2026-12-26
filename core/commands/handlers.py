@@ -21,7 +21,6 @@ from ..formatting.result import format_image_command_help as render_image_comman
 from ..formatting.result import format_start_task_message as render_start_task_message
 from ..formatting.result import format_task_detail as render_task_detail
 from ..formatting.result import format_task_list as render_task_list
-from ..generation.options import split_trailing_count_token
 from ..shared.logging import log_prefix
 from ..tasks.models import GenerationTaskRecord
 
@@ -55,18 +54,6 @@ class CommandHandlerMixin:
             count = self.config_manager.default_image_count
         return max(1, min(count, self.config_manager.max_image_count))
 
-    def _parse_command_image_count(self, prompt: str) -> tuple[int, str]:
-        """Parse optional image count from command prompt suffix."""
-        raw_prompt = prompt.strip()
-        default_count = self.config_manager.default_image_count
-        if not raw_prompt:
-            return default_count, ""
-
-        remainder, count_token = split_trailing_count_token(raw_prompt)
-        if count_token is None:
-            return default_count, raw_prompt
-        return self.normalize_image_count(count_token), remainder
-
     def _parse_command_prompt_templates(
         self,
         prompt: str,
@@ -74,6 +61,8 @@ class CommandHandlerMixin:
         resolution: str,
         *,
         target: tuple[str, str] | None = None,
+        explicit=(),
+        literal=False,
     ) -> tuple[str, str, str, list[str], list[str], list[tuple[str, str]]]:
         """Apply command prompt templates by leading tokens or optional body match.
 
@@ -87,38 +76,39 @@ class CommandHandlerMixin:
             matched persona names, and template reference images.
         """
         raw_prompt = prompt.strip()
-        if not raw_prompt and not target:
-            return "", aspect_ratio, resolution, [], [], []
-
-        if target:
-            kind, name = target
-            entries = (
-                self.config_manager.presets
-                if kind == "preset"
-                else self.config_manager.personas
-            )
-            prompts, aspect_ratio, resolution, names, images, error = (
-                resolve_named_templates(
-                    [name],
-                    entries,
-                    kind=kind,
-                    aspect_ratio=aspect_ratio,
-                    resolution=resolution,
+        if target or explicit or literal:
+            names = {"preset": [], "persona": []}
+            images = []
+            parts = []
+            for kind, name in ([target] if target else []) + list(explicit):
+                entries = (
+                    self.config_manager.presets
+                    if kind == "preset"
+                    else self.config_manager.personas
                 )
-            )
-            if error:
-                return "", aspect_ratio, resolution, [], [], []
+                prompts, aspect_ratio, resolution, matched, refs, error = (
+                    resolve_named_templates(
+                        [name],
+                        entries,
+                        kind=kind,
+                        aspect_ratio=aspect_ratio,
+                        resolution=resolution,
+                    )
+                )
+                if error:
+                    raise ValueError(error)
+                names[kind].extend(matched)
+                images.extend(refs)
+                parts.extend(prompts)
             content = build_generation_prompt(
-                preset_prompts=prompts if kind == "preset" else [],
-                persona_prompts=prompts if kind == "persona" else [],
-                extra_prompt=raw_prompt,
+                preset_prompts=parts, persona_prompts=[], extra_prompt=raw_prompt
             )
             return (
                 content,
                 aspect_ratio,
                 resolution,
-                names if kind == "preset" else [],
-                names if kind == "persona" else [],
+                names["preset"],
+                names["persona"],
                 images,
             )
 

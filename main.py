@@ -19,6 +19,7 @@ from .core.adapters.generator import ImageGenerator, ImageGeneratorPool, create_
 from .core.api.service import ImageGenerationServiceImpl
 from .core.audit.safety import SafetyAuditor
 from .core.commands import CommandHandlerMixin
+from .core.commands.parser import parse_command
 from .core.config.manager import (
     LLM_TOOL_IMAGE_GENERATION,
     LLM_TOOL_PRESET_EDIT,
@@ -41,8 +42,6 @@ from .core.generation.image_processor import (
 )
 from .core.generation.options import (
     is_explicit_size,
-    parse_generation_options,
-    split_gif_prompt_option,
 )
 from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from .core.generation.submission import GenerationSubmissionMixin
@@ -54,7 +53,7 @@ from .core.llm.tools import (
     PresetQueryTool,
     adjust_tool_parameters,
 )
-from .core.model_command import image_command, split_choice, split_pixels
+from .core.model_command import image_command
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
 from .core.references.collector import (
@@ -693,9 +692,10 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         )
 
         try:
-            choice, raw_prompt = split_choice(
+            parsed = parse_command(
                 user_input, event.get_extra("image_generation_shortcut") or ""
             )
+            choice = parsed.choice
             auto = choice.casefold() in AUTO
             if auto and not self.config_manager.auto_route:
                 raise ValueError("自动选择模型未启用")
@@ -710,12 +710,17 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         except (ValueError, GenerationTaskCreationError) as exc:
             yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
             return
-        edit = raw_prompt.split(maxsplit=1)[:1] == ["--edit"]
-        if edit:
-            raw_prompt = raw_prompt[len("--edit") :].strip()
+        edit = parsed.edit
+        options = parsed.options
+        raw_prompt = options.prompt
         # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
         target = event.get_extra("image_generation_template")
-        if not target and not raw_prompt and not has_quoted_text_source(event):
+        if (
+            not target
+            and not parsed.templates
+            and not raw_prompt
+            and not has_quoted_text_source(event)
+        ):
             yield event.plain_result(
                 self.format_image_command_help(current_model=session_model_key)
             )
@@ -726,27 +731,28 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
             yield event.plain_result("❌ 生图生成器未初始化")
             return
 
-        prompt, gif_requested = split_gif_prompt_option(raw_prompt)
-        image_count, prompt = self._parse_command_image_count(prompt)
-        prompt, pixels = split_pixels(prompt)
-        options = parse_generation_options(prompt)
-        if options.error:
-            yield event.plain_result(f"❌ {options.error}")
+        gif_requested = options.gif_requested
+        pixels = parsed.pixels
+        image_count = self.normalize_image_count(parsed.count)
+        try:
+            (
+                prompt,
+                aspect_ratio,
+                resolution,
+                matched_presets,
+                matched_personas,
+                template_images,
+            ) = self._parse_command_prompt_templates(
+                raw_prompt,
+                self.config_manager.default_aspect_ratio,
+                self.config_manager.default_resolution,
+                target=target,
+                explicit=parsed.templates,
+                literal=parsed.literal,
+            )
+        except ValueError as exc:
+            yield event.plain_result(f"❌ {exc}")
             return
-        prompt = options.prompt
-
-        aspect_ratio = self.config_manager.default_aspect_ratio
-        resolution = self.config_manager.default_resolution
-        (
-            prompt,
-            aspect_ratio,
-            resolution,
-            matched_presets,
-            matched_personas,
-            template_images,
-        ) = self._parse_command_prompt_templates(
-            prompt, aspect_ratio, resolution, target=target
-        )
         if is_explicit_size(options.aspect_ratio):
             aspect_ratio = str(options.aspect_ratio)
         if is_explicit_size(options.resolution):
