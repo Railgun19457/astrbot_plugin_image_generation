@@ -9,6 +9,7 @@ from ..commands.parser import parse_command
 from ..generation.options import (
     is_explicit_size,
 )
+from ..generation.preparation import check_admission
 from ..generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from ..references.collector import (
     collect_command_reference_images,
@@ -21,9 +22,8 @@ from ..shared.logging import (
     log_prefix,
     mask_sensitive,
     safe_log_error_body,
-    safe_log_text,
 )
-from ..shared.types import ImageCapability, ImageData
+from ..shared.types import ImageCapability
 from ..tasks.ids import new_task_id
 from ..tasks.models import (
     GenerationTaskCreationError,
@@ -146,37 +146,16 @@ async def generate_image_command(self, event: AstrMessageEvent):
             yield event.plain_result("❌ 请提供图片生成的提示词或预设名称！")
         return
 
-    check_result = self.usage_manager.check_rate_limit(
-        user_id,
-        is_admin=is_usage_limit_admin,
-        requested_count=image_count,
-        sender_id=event.get_sender_id(),
-        message_type=event.get_message_type(),
-        group_id=event.get_group_id(),
-    )
-    if isinstance(check_result, str):
-        if check_result:
-            yield event.plain_result(check_result)
-        return
-
-    prompt_allowed, prompt_reason = await self.safety_auditor.audit_prompt(
-        prompt, event.unified_msg_origin
-    )
-    if not prompt_allowed:
-        logger.warning(
-            f"{LOG} 提示词审核未通过: 用户={masked_uid}, 原因={safe_log_text(prompt_reason, 160)}"
-        )
-        yield event.plain_result(f"❌ 提示词审核未通过: {prompt_reason}")
-        return
-
-    if rejection := self.task_manager.get_generation_queue_rejection():
-        _code, message = rejection
-        yield event.plain_result(f"❌ 生图任务提交失败: {message}")
-        return
-
     task_id = new_task_id()
     try:
-        images_data: list[ImageData] | None = None
+        await check_admission(
+            self,
+            user_id,
+            prompt,
+            image_count,
+            event=event,
+            is_admin=is_usage_limit_admin,
+        )
         images_data = await collect_command_reference_images(
             self.image_processor,
             event,
@@ -252,6 +231,10 @@ async def generate_image_command(self, event: AstrMessageEvent):
             pixels=pixels,
         )
     except GenerationTaskCreationError as exc:
+        if exc.code == "rate_limited":
+            if exc.message:
+                yield event.plain_result(exc.message)
+            return
         yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")
         return
     except Exception as exc:

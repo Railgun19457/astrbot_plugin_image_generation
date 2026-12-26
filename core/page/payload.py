@@ -151,9 +151,10 @@ class PagePayloadMixin:
             index = int(str(image_index).strip())
         except (TypeError, ValueError):
             return None
-        if index < 1 or index > len(record.result_paths):
+        paths = record.snapshot().paths
+        if index < 1 or index > len(paths):
             return None
-        path = Path(record.result_paths[index - 1]).resolve()
+        path = Path(paths[index - 1]).resolve()
         allowed_roots = [
             self.plugin.image_temp_dir.resolve(),
             self.plugin.persisted_image_dir.resolve(),
@@ -208,8 +209,9 @@ class PagePayloadMixin:
         include_detail: bool = False,
     ) -> dict[str, Any]:
         """Build a safe JSON payload for one generation task record."""
-        request_stats = record.request_stats
-        result_count = record.result_count or len(record.result_paths)
+        snapshot = record.snapshot()
+        request_stats = dict(snapshot.stats)
+        result_count = snapshot.result_count
         finished = request_stats.get("finished", 0)
         total = request_stats.get("total", record.requested_count)
         progress_percent = int((finished / total) * 100) if total else 0
@@ -251,14 +253,15 @@ class PagePayloadMixin:
             "progress_percent": max(0, min(progress_percent, 100)),
             "result_images": [
                 self._page_image_payload(record, index, path)
-                for index, path in enumerate(record.result_paths, 1)
+                for index, path in enumerate(snapshot.paths, 1)
             ],
         }
         if include_detail:
             payload["prompt"] = record.prompt or record.prompt_summary or ""
             payload["used_models"] = record.used_models
             payload["artifacts"] = [
-                {"id": a.artifact_id, "delivery": a.delivery} for a in record.artifacts
+                {"id": a.artifact_id, "delivery": a.delivery}
+                for a in snapshot.artifacts
             ]
             payload["items"] = [
                 {
@@ -287,7 +290,7 @@ class PagePayloadMixin:
             or self._page_datetime(record.created_at)
         )
         items: list[dict[str, Any]] = []
-        for index, path_value in enumerate(record.result_paths, 1):
+        for index, path_value in enumerate(record.snapshot().paths, 1):
             image = self._page_image_payload(record, index, path_value)
             items.append(
                 {

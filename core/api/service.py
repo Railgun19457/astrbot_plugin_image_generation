@@ -163,13 +163,14 @@ class ImageGenerationServiceImpl(ImageGenerationService):
                 error="等待任务完成超时",
             )
 
-        if record.status.value == "succeeded" and record.result_paths:
+        snapshot = record.snapshot()
+        if snapshot.artifacts:
             return ImageGenerationResult(
                 ok=True,
                 code=PublicAPIResultCode.SUCCEEDED.value,
                 message=record.message or "任务已完成",
                 task_id=normalized_task_id,
-                paths=list(record.result_paths),
+                paths=list(snapshot.paths),
             )
         if record.status.value == "succeeded":
             return ImageGenerationResult(
@@ -185,7 +186,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             code=PublicAPIResultCode.from_task_status(record.status.value).value,
             message=record.error or record.message or record.status_label,
             task_id=normalized_task_id,
-            paths=list(record.result_paths),
+            paths=list(snapshot.paths),
             error=record.error,
         )
 
@@ -262,7 +263,8 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self,
         record: GenerationTaskRecord,
     ) -> ImageGenerationTaskSnapshot:
-        request_stats = record.request_stats
+        snapshot = record.snapshot()
+        request_stats = dict(snapshot.stats)
         return ImageGenerationTaskSnapshot(
             task_id=record.task_id,
             status=record.status.value,
@@ -272,11 +274,11 @@ class ImageGenerationServiceImpl(ImageGenerationService):
             remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,
-            result_count=record.result_count,
+            result_count=snapshot.result_count,
             reference_image_count=record.reference_image_count,
             aspect_ratio=record.aspect_ratio,
             resolution=record.resolution,
-            result_paths=list(record.result_paths),
+            result_paths=list(snapshot.paths),
             error=record.error,
             message=record.message,
             created_at=record.created_at.isoformat(),

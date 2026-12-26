@@ -13,6 +13,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from ..generation.options import is_explicit_size, split_gif_prompt_option
+from ..generation.preparation import check_admission, prepare_prompt
 from ..references.collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
@@ -21,18 +22,13 @@ from ..references.collector import (
 )
 from ..shared.logging import (
     log_prefix,
-    mask_sensitive,
     safe_log_error_body,
 )
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
 from ..tasks.models import GenerationTaskCreationError, GenerationTaskStatus
 from ..templates.prompts import (
-    build_generation_prompt,
-    extract_templates_from_prompt,
     format_template_summary,
-    normalize_name_items,
-    resolve_named_templates,
 )
 from .context import extract_event
 from .management import ImageTaskTool as ImageTaskTool
@@ -91,33 +87,16 @@ async def _start_generation_task(
     image_count = plugin.normalize_image_count(image_count)
     is_usage_limit_admin = plugin.is_usage_limit_admin(event)
 
-    check_result = plugin.usage_manager.check_rate_limit(
-        event.unified_msg_origin,
-        is_admin=is_usage_limit_admin,
-        requested_count=image_count,
-        sender_id=event.get_sender_id(),
-        message_type=event.get_message_type(),
-        group_id=event.get_group_id(),
-    )
-    if isinstance(check_result, str):
-        if check_result:
-            masked_uid = mask_sensitive(event.unified_msg_origin)
-            logger.info(f"{LOG} 工具调用触发限制: {check_result} (用户: {masked_uid})")
-        return check_result
-
-    prompt_allowed, prompt_reason = await plugin.safety_auditor.audit_prompt(
-        prompt,
-        event.unified_msg_origin,
-    )
-    if not prompt_allowed:
-        return f"❌ 提示词审核未通过: {prompt_reason}"
-
-    if rejection := plugin.task_manager.get_generation_queue_rejection():
-        code, message = rejection
-        return f"❌ 生图任务提交失败: {message} ({code})"
-
     task_id = new_task_id()
     try:
+        await check_admission(
+            plugin,
+            event.unified_msg_origin,
+            prompt,
+            image_count,
+            is_admin=is_usage_limit_admin,
+            event=event,
+        )
         try:
             images_data = await collect_tool_reference_images(
                 plugin.image_processor,
@@ -164,6 +143,8 @@ async def _start_generation_task(
             requested_model=model,
         )
     except GenerationTaskCreationError as exc:
+        if exc.code == "rate_limited":
+            return exc.message
         return f"❌ 生图任务提交失败: {exc.message} ({exc.code})"
     except ContextReferenceImageNotFoundError:
         return "❌ 未找到可用的聊天图片，已取消改图任务；请重新发送或引用图片后再试"
@@ -279,65 +260,29 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         resolution = raw_resolution or plugin.config_manager.default_resolution
 
         (
-            preset_prompts,
+            prompt,
             aspect_ratio,
             resolution,
             matched_presets,
-            preset_images,
+            matched_personas,
+            template_images,
             error,
-        ) = resolve_named_templates(
-            normalize_name_items(kwargs.get("preset")),
-            plugin.config_manager.presets,
-            kind="preset",
+        ) = prepare_prompt(
+            plugin.config_manager,
+            prompt=prompt,
+            presets=kwargs.get("preset"),
+            personas=kwargs.get("persona"),
             aspect_ratio=str(aspect_ratio),
             resolution=str(resolution),
+            fixed_aspect_ratio=str(raw_aspect_ratio)
+            if is_explicit_size(raw_aspect_ratio)
+            else None,
+            fixed_resolution=str(raw_resolution)
+            if is_explicit_size(raw_resolution)
+            else None,
         )
         if error:
             return f"❌ {error}"
-        persona_prompts, _, _, matched_personas, persona_images, error = (
-            resolve_named_templates(
-                normalize_name_items(kwargs.get("persona")),
-                plugin.config_manager.personas,
-                kind="persona",
-                aspect_ratio=str(aspect_ratio),
-                resolution=str(resolution),
-            )
-        )
-        if error:
-            return f"❌ {error}"
-        template_images = [*preset_images, *persona_images]
-        if plugin.config_manager.match_templates_in_prompt_body:
-            (
-                prompt,
-                aspect_ratio,
-                resolution,
-                extra_preset_prompts,
-                extra_persona_prompts,
-                extra_presets,
-                extra_personas,
-                extra_template_images,
-            ) = extract_templates_from_prompt(
-                prompt,
-                plugin.config_manager.prompt_body_presets(),
-                plugin.config_manager.prompt_body_personas(),
-                aspect_ratio=str(aspect_ratio),
-                resolution=str(resolution),
-                skip_names=[*matched_presets, *matched_personas],
-            )
-            preset_prompts.extend(extra_preset_prompts)
-            persona_prompts.extend(extra_persona_prompts)
-            matched_presets.extend(extra_presets)
-            matched_personas.extend(extra_personas)
-            template_images.extend(extra_template_images)
-        if is_explicit_size(raw_aspect_ratio):
-            aspect_ratio = raw_aspect_ratio
-        if is_explicit_size(raw_resolution):
-            resolution = raw_resolution
-        prompt = build_generation_prompt(
-            preset_prompts=preset_prompts,
-            persona_prompts=persona_prompts,
-            extra_prompt=prompt,
-        )
         if not prompt:
             return "❌ 请提供图片生成的提示词、预设或人设"
 

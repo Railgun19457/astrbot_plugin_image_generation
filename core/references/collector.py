@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 from collections import deque
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
 
-from ..shared.logging import log_prefix, safe_log_text, safe_log_url
+from ..shared.logging import log_prefix, safe_log_text
 from ..shared.types import ImageCapability, ImageData
 
 if TYPE_CHECKING:
@@ -181,6 +182,27 @@ def deduplicate_reference_images(
     return unique_images
 
 
+@dataclass(frozen=True)
+class ReferenceSource:
+    label: str
+    target: str
+    required: bool = True
+
+
+async def resolve_sources(processor, sources, workspace_dir, task_log):
+    images = []
+    for item in sources:
+        image = await processor.download_image(item.target, workspace_dir=workspace_dir)
+        if image:
+            images.append(image)
+        elif item.required:
+            logger.warning(f"{task_log} {safe_log_text(item.label)}参考图获取失败")
+            raise GenerationTaskCreationError(
+                "invalid_reference_image", f"{item.label}参考图获取失败，请重新发送"
+            )
+    return images
+
+
 async def collect_reference_images_from_templates(
     image_processor: ImageProcessor,
     template_images: list[tuple[str, str]],
@@ -201,22 +223,12 @@ async def collect_reference_images_from_templates(
     Returns:
         Downloaded reference images; required entries must be available.
     """
-    images_data: list[ImageData] = []
-    task_log = log_prefix(log_context, task_id) if task_id else LOG
-    for template_label, template_image in template_images:
-        if image_data := await image_processor.download_image(
-            template_image,
-            workspace_dir=workspace_dir,
-        ):
-            images_data.append(image_data)
-        else:
-            logger.warning(
-                f"{task_log} 参考图获取失败: {safe_log_text(template_label)}"
-            )
-            raise GenerationTaskCreationError(
-                "invalid_reference_image", f"{template_label} 的参考图获取失败"
-            )
-    return images_data
+    return await resolve_sources(
+        image_processor,
+        [ReferenceSource(label, url) for label, url in template_images],
+        workspace_dir,
+        log_prefix(log_context, task_id) if task_id else LOG,
+    )
 
 
 async def download_reference_images(
@@ -229,23 +241,15 @@ async def download_reference_images(
     workspace_dir: str | None = None,
 ) -> list[ImageData]:
     """Download explicit reference images from URLs or local file paths."""
-    images_data: list[ImageData] = []
-    task_log = log_prefix(log_context, task_id) if task_id else LOG
-    for reference in normalize_string_items(references):
-        if image_data := await image_processor.download_image(
-            reference,
-            workspace_dir=workspace_dir,
-        ):
-            images_data.append(image_data)
-        else:
-            logger.warning(
-                f"{task_log} {reference_label}参考图获取失败: {safe_log_url(reference)}"
-            )
-            raise GenerationTaskCreationError(
-                "invalid_reference_image",
-                f"{reference_label}参考图获取失败，请重新发送",
-            )
-    return images_data
+    return await resolve_sources(
+        image_processor,
+        [
+            ReferenceSource(reference_label, url)
+            for url in normalize_string_items(references)
+        ],
+        workspace_dir,
+        log_prefix(log_context, task_id) if task_id else LOG,
+    )
 
 
 async def collect_command_reference_images(

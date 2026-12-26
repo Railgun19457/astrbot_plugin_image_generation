@@ -177,7 +177,7 @@ def format_generation_failure_message(error: object) -> str:
 
 def format_task_detail(record: GenerationTaskRecord) -> str:
     """Format one task record for command output."""
-    stats = record.request_stats
+    stats = dict(record.snapshot().stats)
     status_icons = {
         GenerationTaskStatus.QUEUED: "⏳",
         GenerationTaskStatus.RUNNING: "🔄",

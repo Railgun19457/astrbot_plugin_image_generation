@@ -31,6 +31,7 @@ from .models import (
     ACTIVE_GENERATION_ITEM_STATUSES,
     ACTIVE_GENERATION_STATUSES,
     TERMINAL_GENERATION_STATUSES,
+    DeliveryReceipt,
     GenerationQueueItem,
     GenerationTaskCreationError,
     GenerationTaskItem,
@@ -819,7 +820,7 @@ class TaskManager(
             )
             record.runtime.in_flight.update(claimed)
             record.delivery_receipts.append(
-                dict(
+                DeliveryReceipt(
                     paths=claimed,
                     state="sending",
                     resend=resend,
@@ -840,10 +841,9 @@ class TaskManager(
         for path in paths:
             record.sending_paths.remove(path)
         for receipt in reversed(record.delivery_receipts):
-            if receipt.get("paths") == paths and receipt.get("state") == "sending":
-                receipt.update(
-                    state="sent" if sent else "failed", at=datetime.now().isoformat()
-                )
+            if receipt.paths == paths and receipt.state == "sending":
+                receipt.state = "sent" if sent else "failed"
+                receipt.at = datetime.now().isoformat()
                 break
         if sent:
             self.mark_generation_task_delivered(record.task_id, paths=paths)

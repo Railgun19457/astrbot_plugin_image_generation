@@ -19,17 +19,12 @@ from ..shared.logging import (
     log_prefix,
     mask_sensitive,
     safe_log_error_body,
-    safe_log_text,
 )
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
 from ..tasks.models import GenerationTaskCreationError
 from ..templates.prompts import (
-    build_generation_prompt,
-    extract_templates_from_prompt,
     format_template_summary,
-    normalize_name_items,
-    resolve_named_templates,
 )
 from .models import ImageGenerationSubmitResult, PublicAPIResultCode
 
@@ -37,10 +32,13 @@ if TYPE_CHECKING:
     from ...main import ImageGenerationPlugin
     from ...service_protocol import ReferenceImageData, ReferenceImageSource
     from ..adapters.generator import ImageGenerator
-    from ..config.manager import ConfigManager
+
+from ..generation.preparation import check_admission
+from ..generation.preparation import prepare_prompt as _build_prompt
 
 LOG = log_prefix("PublicAPI")
 _TASK_CREATION_ERROR_CODES = {
+    "prompt_blocked": PublicAPIResultCode.PROMPT_BLOCKED,
     "rate_limited": PublicAPIResultCode.RATE_LIMITED,
     PublicAPIResultCode.QUEUE_FULL.value: PublicAPIResultCode.QUEUE_FULL,
     PublicAPIResultCode.TASK_MANAGER_CLOSED.value: PublicAPIResultCode.TASK_MANAGER_CLOSED,
@@ -132,59 +130,16 @@ async def submit_image_generation(
             error=exc.code,
         )
 
-    if use_usage_scope:
-        check_result = plugin.usage_manager.check_rate_limit(
-            scope,
-            is_admin=safe_is_admin,
-            requested_count=requested_count,
-            sender_id=str(sender_id or "").strip(),
-            group_id=str(group_id or "").strip(),
-        )
-        if isinstance(check_result, str):
-            logger.info(
-                f"{LOG} "
-                + format_log_event(
-                    "公共接口使用限制",
-                    调用方=request_source,
-                    用户=mask_sensitive(scope),
-                    原因=safe_log_text(check_result),
-                )
-            )
-            return _submit_error(
-                PublicAPIResultCode.RATE_LIMITED,
-                check_result,
-            )
-
-    prompt_allowed, prompt_reason = await plugin.safety_auditor.audit_prompt(
-        final_prompt,
-        scope,
-    )
-    if not prompt_allowed:
-        return _submit_error(
-            PublicAPIResultCode.PROMPT_BLOCKED,
-            f"提示词审核未通过: {prompt_reason}",
-            error=prompt_reason,
-        )
-
-    if rejection := plugin.task_manager.get_generation_queue_rejection():
-        code, message = rejection
-        return _submit_error(
-            _TASK_CREATION_ERROR_CODES.get(code, PublicAPIResultCode.REJECTED),
-            message,
-            error=code,
-        )
-
     try:
-        if (
-            (reference_image_data or reference_image_sources)
-            and requested_model
-            and not (
-                generator.adapter.get_capabilities() & ImageCapability.IMAGE_TO_IMAGE
-            )
-        ):
-            raise GenerationTaskCreationError(
-                "invalid_reference_image", "指定模型不支持参考图"
-            )
+        await check_admission(
+            plugin,
+            scope,
+            final_prompt,
+            requested_count,
+            is_admin=safe_is_admin,
+            sender_id=sender_id,
+            group_id=group_id,
+        )
         references = await _collect_reference_images(
             plugin,
             reference_image_sources=reference_image_sources,
@@ -271,104 +226,6 @@ def _submit_error(
         code=code.value,
         message=message,
         error=error or message,
-    )
-
-
-def _build_prompt(
-    config_manager: ConfigManager,
-    *,
-    prompt: str,
-    presets: str | list[str] | None,
-    personas: str | list[str] | None,
-    aspect_ratio: str,
-    resolution: str,
-    fixed_aspect_ratio: str | None = None,
-    fixed_resolution: str | None = None,
-) -> tuple[
-    str,
-    str,
-    str,
-    list[str],
-    list[str],
-    list[tuple[str, str]],
-    str | None,
-]:
-    (
-        preset_prompts,
-        aspect_ratio,
-        resolution,
-        matched_presets,
-        template_images,
-        error,
-    ) = resolve_named_templates(
-        normalize_name_items(presets),
-        config_manager.presets,
-        kind="preset",
-        aspect_ratio=aspect_ratio,
-        resolution=resolution,
-    )
-    if error:
-        return "", aspect_ratio, resolution, [], [], [], error
-    (
-        persona_prompts,
-        aspect_ratio,
-        resolution,
-        matched_personas,
-        persona_images,
-        error,
-    ) = resolve_named_templates(
-        normalize_name_items(personas),
-        config_manager.personas,
-        kind="persona",
-        aspect_ratio=aspect_ratio,
-        resolution=resolution,
-    )
-    if error:
-        return "", aspect_ratio, resolution, [], [], [], error
-    template_images.extend(persona_images)
-    extra_prompt = str(prompt or "").strip()
-    if config_manager.match_templates_in_prompt_body:
-        (
-            extra_prompt,
-            aspect_ratio,
-            resolution,
-            extra_preset_prompts,
-            extra_persona_prompts,
-            extra_presets,
-            extra_personas,
-            extra_template_images,
-        ) = extract_templates_from_prompt(
-            extra_prompt,
-            config_manager.prompt_body_presets(),
-            config_manager.prompt_body_personas(),
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            skip_names=[*matched_presets, *matched_personas],
-        )
-        preset_prompts.extend(extra_preset_prompts)
-        persona_prompts.extend(extra_persona_prompts)
-        matched_presets.extend(extra_presets)
-        matched_personas.extend(extra_personas)
-        template_images.extend(extra_template_images)
-
-    if fixed_aspect_ratio:
-        aspect_ratio = fixed_aspect_ratio
-    if fixed_resolution:
-        resolution = fixed_resolution
-
-    final_prompt = build_generation_prompt(
-        preset_prompts=preset_prompts,
-        persona_prompts=persona_prompts,
-        extra_prompt=extra_prompt,
-    )
-    return (
-        final_prompt,
-        aspect_ratio,
-        resolution,
-        matched_presets,
-        matched_personas,
-        template_images,
-        None,
     )
 
 

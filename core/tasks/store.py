@@ -11,6 +11,7 @@ from astrbot.api import logger
 from ..shared.constants import TASK_ERROR_MAX_CHARS, TASK_ITEM_ERROR_MAX_CHARS
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from .models import (
+    DeliveryReceipt,
     GenerationAttempt,
     GenerationTaskItem,
     GenerationTaskRecord,
@@ -146,7 +147,9 @@ class GenerationTaskStore:
             "finished_at": self._datetime_to_str(record.finished_at),
             "schema_version": 2,
             "pending_paths": list(record.pending_paths) if record.is_active else [],
-            "delivery_receipts": record.delivery_receipts,
+            "delivery_receipts": [
+                vars(receipt).copy() for receipt in record.delivery_receipts
+            ],
             "sending_paths": list(record.sending_paths),
             "used_models": list(record.used_models),
             "result_paths": [a.path for a in record.artifacts],
@@ -265,7 +268,12 @@ class GenerationTaskStore:
             if status in {GenerationTaskStatus.RUNNING, GenerationTaskStatus.QUEUED}
             else [],
             delivery_receipts=[
-                r
+                DeliveryReceipt(
+                    self._safe_str_list(r.get("paths")),
+                    str(r.get("state", "unknown")),
+                    bool(r.get("resend")),
+                    str(r.get("at", "")),
+                )
                 for r in raw_record.get("delivery_receipts") or []
                 if isinstance(r, dict)
             ],

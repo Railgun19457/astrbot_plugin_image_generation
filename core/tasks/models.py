@@ -117,6 +117,31 @@ class GeneratedArtifact:
 
 
 @dataclass
+class DeliveryReceipt:
+    paths: list[str]
+    state: str
+    resend: bool
+    at: str
+
+
+@dataclass(frozen=True)
+class TaskSnapshot:
+    """Immutable result fields for tools, pages and service projections."""
+
+    task_id: str
+    status: GenerationTaskStatus
+    model: str
+    requested_count: int
+    result_count: int
+    artifacts: tuple[GeneratedArtifact, ...]
+    stats: tuple[tuple[str, int], ...]
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return tuple(a.path for a in self.artifacts)
+
+
+@dataclass
 class GenerationTaskRecord:
     """In-memory metadata for one image generation task."""
 
@@ -171,7 +196,7 @@ class GenerationTaskRecord:
     wakeup_meta: dict[str, Any] = field(default_factory=dict)
     runtime: TaskRuntime = field(default_factory=TaskRuntime, repr=False, compare=False)
     pending_paths: list[str] = field(default_factory=list, repr=False)
-    delivery_receipts: list[dict[str, Any]] = field(default_factory=list)
+    delivery_receipts: list[DeliveryReceipt] = field(default_factory=list)
     sending_paths: list[str] = field(default_factory=list)
     used_models: list[str] = field(default_factory=list)
 
@@ -192,6 +217,18 @@ class GenerationTaskRecord:
                 else "pending",
             )
             for i, path in enumerate(self.result_paths, 1)
+        )
+
+    def snapshot(self) -> TaskSnapshot:
+        stats = self.request_stats
+        return TaskSnapshot(
+            self.task_id,
+            self.status,
+            self.model,
+            self.requested_count,
+            stats["result_count"],
+            self.artifacts,
+            tuple(stats.items()),
         )
 
     def remote_status(self):
