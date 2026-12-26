@@ -38,7 +38,7 @@
           </button>
         </div>
         <v-switch v-model="config.generation.agent_delivery" class="mt-4" color="primary" hide-details label="由 AI 决定何时发送结果" />
-        <p class="section-subtitle">默认开启。生图和任务工具同时启用时，后台任务完成后唤醒 AI 决定是否发图。关闭此选项或停用任务工具后，由插件直接发图。若未收到图片，可发送 /生图重发 任务ID。</p>
+        <p class="section-subtitle">默认开启。生图和任务工具同时启用时，后台任务完成后唤醒 AI 决定是否发图。关闭此选项或停用任务工具后，由插件直接发图。</p>
       </section>
       <section class="stat-card panel-card">
         <div class="eyebrow-label">Commands</div>

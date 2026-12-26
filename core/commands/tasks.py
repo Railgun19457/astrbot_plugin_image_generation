@@ -14,24 +14,6 @@ from ..shared.logging import (
 LOG = log_prefix("Command")
 
 
-async def resend_command(self, event: AstrMessageEvent, task_id: str = ""):
-    """Resend on explicit user request only."""
-    from ..delivery.access import owns_task
-
-    event.stop_event()
-    record = self.task_manager.get_generation_task(task_id.strip())
-    if (
-        not record
-        or not owns_task(record, event, check_conversation=False)
-        or not record.artifacts
-    ):
-        yield event.plain_result("请提供本会话中你本人已完成的任务 ID")
-        return
-    sent, errors = await self.generation_executor.send_artifacts(record, resend=True)
-    if errors or not sent:
-        yield event.plain_result("未能完整重发，请检查任务状态")
-
-
 async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
     """Show image generation tasks or one task detail."""
     # Command replies must not fall through to the default LLM request.

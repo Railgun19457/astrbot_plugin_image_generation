@@ -29,7 +29,6 @@ def command_aliases(routing, shortcuts):
             in {
                 "生图",
                 "生图任务",
-                "生图重发",
                 "生图取消",
                 "生图模型",
                 "预设",

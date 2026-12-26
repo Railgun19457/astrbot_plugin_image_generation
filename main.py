@@ -443,12 +443,6 @@ class ImageGenerationPlugin(
 
     # Command handlers.
 
-    @filter.command("生图重发")
-    async def resend_command(self, event: AstrMessageEvent, task_id: str = ""):
-        """Resend on explicit user request only."""
-        async for result in tasks.resend_command(self, event, task_id):
-            yield result
-
     @filter.command("生图任务")
     async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
         """Show image generation tasks or one task detail."""

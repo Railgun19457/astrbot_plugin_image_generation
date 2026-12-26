@@ -9,7 +9,7 @@ from .models import (
 
 
 class DeliveryReceiptMixin:
-    def claim_delivery(self, record, paths, *, resend=False):
+    def claim_delivery(self, record, paths):
         """Single event loop, no await between testing and claiming."""
         if self.get_generation_task(record.task_id) is not record:
             return []
@@ -19,8 +19,8 @@ class DeliveryReceiptMixin:
             for p in dict.fromkeys(paths)
             if p in allowed
             and p not in record.runtime.in_flight
-            and (resend or p not in record.sending_paths)
-            and (resend or p not in record.delivered_paths)
+            and p not in record.sending_paths
+            and p not in record.delivered_paths
         ]
         if claimed:
             previous = list(record.sending_paths)
@@ -32,7 +32,6 @@ class DeliveryReceiptMixin:
                 DeliveryReceipt(
                     paths=claimed,
                     state="sending",
-                    resend=resend,
                     at=datetime.now().isoformat(),
                 )
             )

@@ -1,4 +1,4 @@
-"""One sender for commands, automatic completion, agent delivery and manual resend."""
+"""One sender for commands, automatic completion and agent delivery."""
 
 from astrbot.api import logger
 from astrbot.api.event import MessageChain
@@ -40,18 +40,15 @@ class DeliveryMixin:
         else:
             logger.warning(f"{log_prefix('Task', record.task_id)} 平台未确认失败通知")
 
-    async def send_artifacts(
-        self, record: GenerationTaskRecord, *, resend: bool = False
-    ):
-        paths = [a.path for a in record.artifacts if resend or a.delivery == "pending"]
-        return await self._send_generated_images(record, paths, resend=resend)
+    async def send_artifacts(self, record: GenerationTaskRecord):
+        paths = [a.path for a in record.artifacts if a.delivery == "pending"]
+        return await self._send_generated_images(record, paths)
 
     async def _send_generated_images(
         self,
         record: GenerationTaskRecord,
         image_paths: list[str],
         *,
-        resend: bool = False,
         info_message: str = "",
     ) -> tuple[int, list[str]]:
         """Send generated images in configured batches."""
@@ -61,7 +58,7 @@ class DeliveryMixin:
         errors: list[str] = []
         for start in range(0, total, max_per_message):
             batch_paths = self.task_manager.claim_delivery(
-                record, image_paths[start : start + max_per_message], resend=resend
+                record, image_paths[start : start + max_per_message]
             )
             if not batch_paths:
                 continue

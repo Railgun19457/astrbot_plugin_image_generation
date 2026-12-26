@@ -349,7 +349,6 @@ class GenerationTaskStore:
                 DeliveryReceipt(
                     self._safe_str_list(r.get("paths")),
                     str(r.get("state", "unknown")),
-                    bool(r.get("resend")),
                     str(r.get("at", "")),
                 )
                 for r in raw_record.get("delivery_receipts") or []

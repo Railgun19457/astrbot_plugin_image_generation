@@ -91,7 +91,7 @@ def profiles(providers):
     used = {
         "aliases": set(AUTO),
         "shortcut_commands": set(AUTO)
-        | {"生图", "生图任务", "生图重发", "生图模型", "生图取消", "预设"},
+        | {"生图", "生图任务", "生图模型", "生图取消", "预设"},
     }
     for provider in providers:
         rows = provider.extra.get("model_profiles", {})

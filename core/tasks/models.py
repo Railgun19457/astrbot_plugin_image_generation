@@ -120,7 +120,6 @@ class GeneratedArtifact:
 class DeliveryReceipt:
     paths: list[str]
     state: str
-    resend: bool
     at: str
 
 
