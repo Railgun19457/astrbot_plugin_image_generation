@@ -271,11 +271,10 @@ class PageConfigMixin:
         try:
             self.plugin.config_manager.save_full_config(incoming)
             await self.plugin.apply_config_update()
+        except ValueError as exc:
+            return error_response(f"请检查配置: {exc}", status_code=400)
         except Exception as exc:
-            logger.error(
-                f"{LOG} Page 保存配置失败: {safe_log_text(exc, 200)}",
-                exc_info=True,
-            )
+            logger.exception(f"{LOG} Page 保存配置失败")
             return error_response(f"保存配置失败: {exc}", status_code=500)
 
         result = await self._build_config_payload()
@@ -297,7 +296,7 @@ class PageConfigMixin:
             )
         except ValueError as exc:
             return error_response(str(exc), status_code=400)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning(
                 f"{LOG} 拉取远程模型失败: {safe_log_text(exc, 200)}",
                 exc_info=True,

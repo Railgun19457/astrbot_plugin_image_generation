@@ -761,7 +761,27 @@ class GenerationExecutor:
         )
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
+        from ..config.profiles import incompatible, select_size
+
+        strict_edit = bool(record and record.strict_edit)
         for cand_key, reason, cand_cfg in candidates:
+            profile = self.config_manager.catalog.get(cand_key)
+            if strict_edit and not profile:
+                continue
+            native_size = ""
+            if profile:
+                if incompatible(
+                    profile,
+                    len(request.images),
+                    request.gif_requested,
+                    request.aspect_ratio,
+                    request.resolution,
+                    edit=strict_edit,
+                ):
+                    continue
+                native_size = select_size(
+                    profile, request.aspect_ratio, request.resolution
+                )
             cand_gen = self.generator_pool.get_or_create(cand_cfg)
             if not cand_gen.adapter:
                 continue
@@ -799,6 +819,7 @@ class GenerationExecutor:
             cand_request = GenerationRequest(
                 prompt=request.prompt,
                 images=request.images,
+                native_size=native_size,
                 aspect_ratio=(
                     request.aspect_ratio
                     if (cand_caps & ImageCapability.ASPECT_RATIO)

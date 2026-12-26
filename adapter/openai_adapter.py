@@ -215,7 +215,16 @@ class OpenAIAdapter(BaseImageAdapter):
                     request.task_id,
                     gif_requested=payload["output_format"] == "gif",
                 )
-        except Exception as e:
+        except (
+            aiohttp.ClientError,
+            OSError,
+            ValueError,
+            TypeError,
+            LookupError,
+            RuntimeError,
+            AttributeError,
+            OverflowError,
+        ) as e:
             duration = time.time() - start_time
             self._log_request_exception(request, duration, e)
             error_detail = safe_log_error_body(e) or type(e).__name__
@@ -349,6 +358,8 @@ class OpenAIAdapter(BaseImageAdapter):
                         "GIF gif_size 必须为 auto 或宽x高，宽高均须为正整数且为 16 的倍数"
                     )
             payload["size"] = size
+        elif request.native_size:
+            payload["size"] = request.native_size
         elif size := self._map_size(request.aspect_ratio, request.resolution):
             payload["size"] = size
 
@@ -440,7 +451,12 @@ class OpenAIAdapter(BaseImageAdapter):
                                 download_error = "图片响应为空"
                             else:
                                 download_error = f"HTTP {resp.status}"
-                    except Exception as exc:
+                    except (
+                        aiohttp.ClientError,
+                        OSError,
+                        ValueError,
+                        RuntimeError,
+                    ) as exc:
                         duration = time.time() - download_start
                         detail = safe_log_error_body(exc) or type(exc).__name__
                         download_error = detail
