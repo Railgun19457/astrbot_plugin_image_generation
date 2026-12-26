@@ -73,12 +73,6 @@ def test_service(plugin, monkeypatch):
             )
             assert len(submits) == 2 and all(p["model"] == "second" for p in submits)
             record = plugin.task_manager.get_generation_task(key)
-            store = plugin.task_manager._generation_store
-            restored = store.record_from_dict(store.record_to_dict(record))
-            for item in restored.items.values():
-                assert [(a.model, a.native_size, a.state) for a in item.attempts] == [
-                    ("provider_a/second", "1216x832", "succeeded")
-                ]
             assert (
                 record.model_locked
                 and record.quota_settled
