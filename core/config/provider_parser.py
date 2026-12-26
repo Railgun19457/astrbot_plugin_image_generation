@@ -249,8 +249,21 @@ class ConfigProviderParserMixin:
                 and target_model not in cfg.available_models
             ):
                 continue
+            from .profiles import model_row
+
+            row = model_row(cfg, target_model)
+            capabilities = dict(cfg.capability_options)
+            if row.get("aspect_ratios"):
+                capabilities["aspect_ratio"] = True
+            if row.get("resolutions"):
+                capabilities["resolution"] = True
+            if "references" in row:
+                capabilities["image_to_image"] = row["references"] != "none"
+            if "text_to_image" in row:
+                capabilities["text_to_image"] = row["text_to_image"]
             return replace(
                 cfg,
+                capability_options=capabilities,
                 model=target_model,
                 available_models=self._build_model_choices(
                     provider_configs,
