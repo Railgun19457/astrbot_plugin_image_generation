@@ -7,7 +7,7 @@ from typing import Any
 
 from astrbot.api import logger
 
-from ..generation.reference_collector import normalize_string_items
+from ..references.collector import normalize_string_items
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix
 from .models import PersonaTemplate, PresetTemplate

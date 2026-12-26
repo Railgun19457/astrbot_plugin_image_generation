@@ -16,7 +16,7 @@ from ..config.templates import (
     resolve_named_templates,
 )
 from ..generation.options import is_explicit_size, split_gif_prompt_option
-from ..generation.reference_collector import (
+from ..references.collector import (
     collect_reference_images_from_templates,
     deduplicate_reference_images,
     download_reference_images,
@@ -389,13 +389,8 @@ async def _collect_reference_images(
     )
     if not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
         if has_references:
-            logger.debug(
-                f"{log_prefix('PublicAPI', task_id)} "
-                + format_log_event(
-                    "公共接口参考图忽略",
-                    调用方=request_source,
-                    原因="当前适配器不支持参考图",
-                )
+            raise GenerationTaskCreationError(
+                "invalid_reference_image", "当前模型不支持参考图"
             )
         return []
 

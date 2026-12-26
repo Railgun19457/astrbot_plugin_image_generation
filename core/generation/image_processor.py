@@ -36,6 +36,8 @@ if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
 
 
+from ..tasks.models import GenerationTaskCreationError
+
 LOG = log_prefix("ImageProcessor")
 ALLOWED_IMAGE_MIME_TYPES = frozenset(
     {
@@ -610,10 +612,13 @@ class ImageProcessor:
                         if uid in avatar_user_ids:
                             continue
                         avatar_user_ids.add(uid)
-                        if avatar_data := await self.get_avatar(uid):
-                            images_data.append(
-                                ImageData(data=avatar_data, mime_type="image/jpeg")
-                            )
+                        from ..references.avatar import AvatarReference
+
+                        images_data.append(
+                            await AvatarReference.resolve(event, uid).fetch(self)
+                        )
+            except GenerationTaskCreationError:
+                raise
             except Exception as e:
                 logger.error(
                     f"{LOG} 提取消息组件图片失败: {safe_log_error_body(e)}",

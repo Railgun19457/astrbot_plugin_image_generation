@@ -15,6 +15,7 @@ from ..formatting.result import (
     build_result_info_message,
     format_generation_failure_message,
 )
+from ..references.collector import ensure_image_data
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
@@ -28,7 +29,6 @@ from ..tasks.manager import TaskManager
 from ..tasks.usage import UsageManager
 from .image_processor import ImageProcessor
 from .image_utils import validate_aspect_ratio, validate_resolution
-from .reference_collector import ensure_image_data
 
 LOG = log_prefix("GenerationExecutor")
 

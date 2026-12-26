@@ -37,7 +37,7 @@ from ..config.templates import (
     resolve_named_templates,
 )
 from ..generation.options import is_explicit_size, split_gif_prompt_option
-from ..generation.reference_collector import (
+from ..references.collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
     extract_latest_user_context_images,
@@ -161,13 +161,12 @@ async def _start_generation_task(
                 template_images=template_images,
                 task_id=task_id,
             )
-        except ContextReferenceImageNotFoundError:
+        except (ContextReferenceImageNotFoundError, GenerationTaskCreationError):
             raise
         except Exception as exc:
-            logger.exception(f"{log_prefix('LLMTool', task_id)} 处理参考图失败")
-            if use_context_images:
-                raise ContextReferenceImageNotFoundError from exc
-            images_data = []
+            raise GenerationTaskCreationError(
+                "invalid_reference_image", "参考图获取失败，请重新发送"
+            ) from exc
 
         if (use_context_images or reference_images) and not images_data:
             raise ContextReferenceImageNotFoundError
@@ -397,7 +396,10 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 and getattr(history_messages[-1], "role", None) == "user"
             ):
                 history_messages = history_messages[:-1]
-            context_references = extract_latest_user_context_images(history_messages)
+            if not event.get_group_id():
+                context_references = extract_latest_user_context_images(
+                    history_messages
+                )
             if context_references:
                 logger.debug(
                     f"{LOG} 已从聊天上下文选取最近一条用户消息中的 "

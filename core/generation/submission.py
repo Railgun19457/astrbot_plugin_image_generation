@@ -21,7 +21,7 @@ from ..generation.image_processor import (
     GENERATED_IMAGE_EXTENSIONS,
     ensure_image_dir,
 )
-from ..generation.reference_collector import (
+from ..references.collector import (
     ensure_image_data,
 )
 from ..shared.logging import (

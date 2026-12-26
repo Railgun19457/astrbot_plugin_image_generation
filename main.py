@@ -45,9 +45,6 @@ from .core.generation.options import (
     split_gif_prompt_option,
 )
 from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
-from .core.generation.reference_collector import (
-    collect_command_reference_images,
-)
 from .core.generation.submission import GenerationSubmissionMixin
 from .core.llm.result_handler import LLMResultHandler
 from .core.llm.tools import (
@@ -61,6 +58,9 @@ from .core.llm.tools import (
 from .core.model_command import image_command, split_choice, split_pixels
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
+from .core.references.collector import (
+    collect_command_reference_images,
+)
 from .core.shared.logging import (
     log_prefix,
     mask_sensitive,
@@ -234,9 +234,11 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         sender_id = ""
         if hasattr(event, "get_sender_id"):
             sender_id = str(event.get_sender_id() or "").strip()
-        if sender_id:
-            return f"{event.unified_msg_origin}\n{sender_id}"
-        return event.unified_msg_origin
+        req = event.get_extra("provider_request")
+        cid = getattr(
+            getattr(event, "agent_session", None), "session_id", None
+        ) or getattr(getattr(req, "conversation", None), "cid", "")
+        return f"{event.unified_msg_origin}\n{sender_id}\n{cid}"
 
     def get_recent_context_images(self, event: AstrMessageEvent) -> list[ImageData]:
         """Return recent validated images cached for one sender."""
@@ -824,22 +826,23 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         task_id = new_task_id()
         try:
             images_data: list[ImageData] | None = None
+            images_data = await collect_command_reference_images(
+                self.image_processor,
+                event,
+                template_images,
+                task_id=task_id,
+            )
             if (
-                auto
-                or session_generator.adapter.get_capabilities()
-                & ImageCapability.IMAGE_TO_IMAGE
+                images_data
+                and not auto
+                and not (
+                    session_generator.adapter.get_capabilities()
+                    & ImageCapability.IMAGE_TO_IMAGE
+                )
             ):
-                try:
-                    images_data = await collect_command_reference_images(
-                        self.image_processor,
-                        event,
-                        template_images,
-                        task_id=task_id,
-                    )
-                except Exception:
-                    logger.exception(f"{log_prefix('Task', task_id)} 参考图准备失败")
-                    images_data = []
-
+                raise GenerationTaskCreationError(
+                    "invalid_reference_image", "当前模型不支持参考图"
+                )
             reference_image_count = len(images_data or [])
             if auto:
                 for candidate in rank_models(
