@@ -249,7 +249,7 @@ class ConfigProviderParserMixin:
                 and target_model not in cfg.available_models
             ):
                 continue
-            from .profiles import model_row
+            from ..routing.catalog import model_row
 
             row = model_row(cfg, target_model)
             capabilities = dict(cfg.capability_options)

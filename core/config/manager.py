@@ -10,6 +10,7 @@ from astrbot.api import logger
 from astrbot.core.config.astrbot_config import AstrBotConfig
 
 from ..oauth import CodexOAuthStore
+from ..routing.catalog import profiles
 from ..shared.constants import (
     ALL_LLM_TOOLS,
     ALL_PROMPT_BODY_TEMPLATE_MATCH_ITEMS,
@@ -64,7 +65,6 @@ from .models import (
     SafetyAuditSettings,
     UsageSettings,
 )
-from .profiles import profiles
 from .provider_parser import ConfigProviderParserMixin
 from .store import (
     PAGE_CONFIG_KEYS,
@@ -702,7 +702,10 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for key in PAGE_CONFIG_KEYS
         }
 
-    def save_full_config(self, incoming: dict[str, Any]) -> None:
+    def draft_catalog(self, providers):
+        return profiles(self._load_provider_configs(providers, {}))
+
+    def save_full_config(self, incoming: dict[str, Any], *, sessions=None) -> None:
         """Save configuration edits from the Dashboard Page."""
         next_page = self.export_full_config()
         for key in PAGE_CONFIG_KEYS:
@@ -726,9 +729,16 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             if isinstance(item, dict):
                 validate_http(item)
         self._validate_page_settings(next_page)
-        catalog = profiles(
-            self._load_provider_configs(next_page.get("api_providers", []), {})
-        )
+        catalog = self.draft_catalog(next_page["api_providers"])
+        if sessions is not None:
+            from ..routing.preview import check_removed
+
+            check_removed(
+                self.catalog.keys() - catalog.keys(),
+                next_page,
+                self._parse_model_routing_settings(next_page["model_routing"]),
+                sessions,
+            )
         from ..model_command import (
             command_aliases,
             occupied_commands,
@@ -776,8 +786,13 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self._oauth_store.prepare_providers(next_page.get("api_providers"))
 
         if self._page_store is not None:
+            previous = self._page_store.data
             self._page_store.data = next_page
-            self._page_store.save()
+            try:
+                self._page_store.save()
+            except Exception:
+                self._page_store.data = previous
+                raise
             self._page_settings = next_page
         else:
             self._config.update(next_page)

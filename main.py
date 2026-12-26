@@ -27,11 +27,6 @@ from .core.config.manager import (
     LLM_TOOL_TASK_MANAGEMENT,
     ConfigManager,
 )
-from .core.config.profiles import (
-    AUTO,
-    rank_models,
-    resolve_choice,
-)
 from .core.config.session_models import SessionModelStore
 from .core.config.templates import format_template_summary
 from .core.generation.context_image_cache import RecentContextImageCache
@@ -58,6 +53,11 @@ from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
 from .core.references.collector import (
     collect_command_reference_images,
+)
+from .core.routing.catalog import (
+    AUTO,
+    rank_models,
+    resolve_choice,
 )
 from .core.shared.logging import (
     log_prefix,

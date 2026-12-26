@@ -269,7 +269,14 @@ class PageConfigMixin:
             return error_response("配置对象格式无效", status_code=400)
 
         try:
-            self.plugin.config_manager.save_full_config(incoming)
+            from ..config.changes import merge_changes
+
+            patch = merge_changes(
+                payload.get("base"), incoming, self._raw_plugin_config()
+            )
+            self.plugin.config_manager.save_full_config(
+                patch, sessions=self.plugin.session_model_store.all()
+            )
             await self.plugin.apply_config_update()
         except ValueError as exc:
             return error_response(f"请检查配置: {exc}", status_code=400)
@@ -280,6 +287,18 @@ class PageConfigMixin:
         result = await self._build_config_payload()
         result["ok"] = True
         return json_response(result)
+
+    async def page_preview_route(self):
+        from ..routing.preview import preview
+
+        body = await request.json(default={})
+        try:
+            catalog = self.plugin.config_manager.draft_catalog(body["providers"])
+            return json_response(
+                {"rows": preview(catalog, body["query"], body["routing"])}
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            return error_response(f"试算参数无效: {exc}", status_code=400)
 
     async def page_fetch_provider_models(self):
         """Fetch remote selectable models for a draft or saved provider config."""

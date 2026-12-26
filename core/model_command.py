@@ -10,7 +10,7 @@ from astrbot.core.star.register.star_handler import (
     star_handlers_registry,
 )
 
-from .config.profiles import ModelConfigError
+from .routing.catalog import ModelConfigError
 
 
 def command_aliases(routing, shortcuts):

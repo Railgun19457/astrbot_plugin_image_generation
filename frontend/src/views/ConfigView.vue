@@ -420,7 +420,10 @@ async function saveConfig() {
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   saving.value = true;
   try {
-    const data = await apiPost("page/config/save", { config: draft.value });
+    const snapshot = JSON.parse(savedSnapshot.value);
+    const keys = Object.keys(draft.value).filter(key => JSON.stringify(snapshot[key]) !== JSON.stringify(draft.value[key]));
+    const pick = obj => Object.fromEntries(keys.map(key => [key, obj[key]]));
+    const data = await apiPost("page/config/save", { config: pick(draft.value), base: pick(snapshot) });
     applyPayload(data);
     notify(t("config.saved", "配置已保存并热生效"));
     emit("config-saved");

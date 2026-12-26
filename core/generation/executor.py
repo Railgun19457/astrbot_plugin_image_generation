@@ -769,7 +769,7 @@ class GenerationExecutor:
         )
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
-        from ..config.profiles import incompatible, select_size
+        from ..routing.catalog import incompatible, select_size
 
         strict_edit = bool(record and record.strict_edit)
         for cand_key, reason, cand_cfg in candidates:

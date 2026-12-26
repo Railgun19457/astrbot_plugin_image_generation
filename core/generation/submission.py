@@ -11,10 +11,6 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 from ..adapters.generator import ImageGenerator
-from ..config.profiles import (
-    incompatible,
-    select_size,
-)
 from ..config.templates import format_template_summary
 from ..generation.executor import GenerationExecutor
 from ..generation.image_processor import (
@@ -23,6 +19,10 @@ from ..generation.image_processor import (
 )
 from ..references.collector import (
     ensure_image_data,
+)
+from ..routing.catalog import (
+    incompatible,
+    select_size,
 )
 from ..shared.logging import (
     log_prefix,

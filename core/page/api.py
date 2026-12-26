@@ -109,6 +109,12 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Save and hot-apply plugin configuration from Dashboard Page",
             ),
             (
+                "/page/routing/preview",
+                self.page_preview_route,
+                ["POST"],
+                "Preview draft model routing",
+            ),
+            (
                 "/page/providers/fetch-models",
                 self.page_fetch_provider_models,
                 ["POST"],
