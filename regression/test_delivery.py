@@ -117,12 +117,14 @@ async def test_tool_pipeline(plugin, monkeypatch, tmp_path, agent, allowed):
         assert r.task_id in reply and path not in reply
         assert r.result_paths == ([path] if allowed else [])
         assert not r.pending_paths
-        if agent:
+        if agent and not allowed:
+            assert "已发送失败通知" in reply
+        if agent and allowed:
             plugin.context.send_message.assert_not_awaited()
             tool = next(t for t in tools if t.name == "manage_image_tasks")
             for _ in range(2):
                 await tool.call({"event": event}, action="deliver", task=r.task_id)
-        assert plugin.context.send_message.await_count == int(allowed or not agent)
+        assert plugin.context.send_message.await_count == 1
         assert r.delivered_paths == r.result_paths
     finally:
         await plugin.terminate()

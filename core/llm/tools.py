@@ -26,7 +26,7 @@ from ..shared.logging import (
 )
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
-from ..tasks.models import GenerationTaskCreationError
+from ..tasks.models import GenerationTaskCreationError, GenerationTaskStatus
 from ..templates.prompts import (
     build_generation_prompt,
     extract_templates_from_prompt,
@@ -183,8 +183,13 @@ async def _start_generation_task(
                 task_id, unified_msg_origin=event.unified_msg_origin
             )
         raise
+    if final and final.status == GenerationTaskStatus.FAILED:
+        notice = (
+            "已发送失败通知" if final.delivered else "已尝试发送失败通知，送达状态未知"
+        )
+        return f"任务 {task_id} 失败，插件{notice}。请勿重复通知或重新生成。"
     if not final or not final.artifacts:
-        return f"任务 {task_id} 未生成可发送的图片。"
+        return f"任务 {task_id} 已停止，请勿发送消息或重新生成。"
     return f"任务 {task_id} 已完成。请调用 manage_image_tasks(action='deliver',task='{task_id}') 发送本次结果。"
 
 

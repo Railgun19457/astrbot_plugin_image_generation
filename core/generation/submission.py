@@ -31,6 +31,7 @@ from ..shared.types import ImageCapability, ImageData
 from ..tasks.models import (
     GenerationTaskCreationError,
     GenerationTaskRecord,
+    GenerationTaskStatus,
 )
 from ..templates.prompts import format_template_summary
 
@@ -169,6 +170,10 @@ class GenerationSubmissionMixin:
         global_model, _ = self.resolve_session_model()
         resumed_count = 0
         for record in resumable_records:
+            # Recovery can fail before the task is re-enqueued.
+            self.task_manager.add_generation_task_terminal_callback(
+                record.task_id, self._handle_generation_task_terminal
+            )
             model = record.model.strip()
             try:
                 if model and model == global_model:
@@ -204,7 +209,6 @@ class GenerationSubmissionMixin:
                     record.task_id,
                     f"插件重载后无法恢复任务: {exc.message}",
                 )
-                self._handle_generation_task_terminal(record)
                 continue
             record.model = resolved_model
             staged_images = self._load_staged_reference_images(
@@ -218,7 +222,6 @@ class GenerationSubmissionMixin:
                 self.task_manager.mark_generation_task_failed(
                     record.task_id, "重载时参考图不完整或已开始投递，已停止自动恢复"
                 )
-                self._handle_generation_task_terminal(record)
                 continue
             if record.wakeup_meta.get("agent_delivery"):
                 # A reloaded plugin has no surviving framework tool waiter.
@@ -229,7 +232,6 @@ class GenerationSubmissionMixin:
             if self.task_manager.enqueue_resumed_generation_task(
                 record.task_id,
                 lambda plan=plan: plan.execute(self.generation_executor),
-                terminal_callback=self._handle_generation_task_terminal,
             ):
                 resumed_count += 1
         if resumed_count:
@@ -428,7 +430,7 @@ class GenerationSubmissionMixin:
         )
         return record
 
-    def _handle_generation_task_terminal(self, record: GenerationTaskRecord) -> None:
+    def _handle_generation_task_terminal(self, record: GenerationTaskRecord):
         """Handle quota and staged file cleanup when a task reaches terminal state.
 
         Args:
@@ -436,3 +438,7 @@ class GenerationSubmissionMixin:
         """
         self._cleanup_task_reference_files(record.task_id)
         self.generation_executor.settle_generation_task_quota_once(record.task_id)
+        # The queue awaits failure notification before waking tool waiters.
+        if record.status == GenerationTaskStatus.FAILED:
+            return self.generation_executor.notify_failure(record)
+        return None

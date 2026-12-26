@@ -4,7 +4,6 @@ import asyncio
 import time
 
 from astrbot.api import logger
-from astrbot.api.event import MessageChain
 from astrbot.api.star import Context
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
@@ -14,7 +13,6 @@ from ..config.manager import ConfigManager
 from ..delivery.sender import DeliveryMixin
 from ..formatting.result import (
     build_result_info_message,
-    format_generation_failure_message,
 )
 from ..references.collector import ensure_image_data
 from ..shared.constants import UNSPECIFIED_OPTION
@@ -307,14 +305,6 @@ class GenerationExecutor(DeliveryMixin):
         if not generated_file_paths:
             error = "; ".join(errors) or "模型未返回图片"
             self.task_manager.mark_generation_task_failed(task_id, error)
-            if skip_direct_delivery:
-                return
-            sent = await self.context.send_message(
-                unified_msg_origin,
-                MessageChain().message(format_generation_failure_message(error)),
-            )
-            if sent:
-                self.task_manager.mark_generation_task_delivered(task_id)
             return
 
         logger.debug(
@@ -336,14 +326,6 @@ class GenerationExecutor(DeliveryMixin):
                 task_id,
                 f"图片内容审核未通过: {image_reason}",
             )
-            if skip_direct_delivery:
-                return
-            sent = await self.context.send_message(
-                unified_msg_origin,
-                MessageChain().message(f"❌ 图片内容审核未通过: {image_reason}"),
-            )
-            if sent:
-                self.task_manager.mark_generation_task_delivered(task_id)
             return
 
         result_message = "图片已生成"
