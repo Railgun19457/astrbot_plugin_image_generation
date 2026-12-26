@@ -9,6 +9,7 @@ from astrbot.api import logger
 
 from ...service_protocol import DEFAULT_SOURCE
 from ..generation.options import is_explicit_size, split_gif_prompt_option
+from ..generation.submission import GenerationIntent
 from ..references.collector import (
     collect_reference_images_from_templates,
     deduplicate_reference_images,
@@ -174,33 +175,35 @@ async def submit_image_generation(
             matched_presets,
             matched_personas,
         )
-        record = plugin.create_generation_task(
-            task_id=task_id,
-            source=request_source,
-            prompt=final_prompt,
-            images_data=references,
-            gif_requested=gif_requested,
-            unified_msg_origin=scope,
-            aspect_ratio=str(final_aspect_ratio),
-            resolution=str(final_resolution),
-            image_count=requested_count,
-            is_usage_limit_admin=safe_is_admin,
-            sender_id=sender_id,
-            group_id=group_id,
-            caller_type=caller_type,
-            preset=preset_summary,
-            preset_label=preset_label,
-            presets=matched_presets,
-            personas=matched_personas,
-            auto_send=False,
-            selection_source="auto"
-            if auto
-            else selection_source
-            if requested_model
-            else "default",
-            auto_candidates=candidates,
-            model=resolved_model,
-            requested_model=requested_model,
+        record = plugin.submit_intent(
+            GenerationIntent(
+                task_id=task_id,
+                source=request_source,
+                prompt=final_prompt,
+                images_data=references,
+                gif_requested=gif_requested,
+                unified_msg_origin=scope,
+                aspect_ratio=str(final_aspect_ratio),
+                resolution=str(final_resolution),
+                image_count=requested_count,
+                is_usage_limit_admin=safe_is_admin,
+                sender_id=sender_id,
+                group_id=group_id,
+                caller_type=caller_type,
+                preset=preset_summary,
+                preset_label=preset_label,
+                presets=matched_presets,
+                personas=matched_personas,
+                auto_send=False,
+                selection_source="auto"
+                if auto
+                else selection_source
+                if requested_model
+                else "default",
+                auto_candidates=candidates,
+                model=resolved_model,
+                requested_model=requested_model,
+            )
         )
         logger.debug(
             f"{log_prefix('PublicAPI', task_id)} "
@@ -213,7 +216,7 @@ async def submit_image_generation(
             )
         )
     except GenerationTaskCreationError as exc:
-        # create_generation_task() rolls back its own quota reservation.
+        # submit_intent() rolls back its own quota reservation.
         return _submit_error(
             _TASK_CREATION_ERROR_CODES.get(exc.code, PublicAPIResultCode.REJECTED),
             exc.message,

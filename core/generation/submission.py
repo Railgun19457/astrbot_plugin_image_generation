@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from astrbot.api.event import AstrMessageEvent
 
-from ..adapters.generator import ImageGenerator
-from ..generation.executor import GenerationExecutor
 from ..references.collector import (
     ensure_image_data,
 )
@@ -17,9 +16,11 @@ from ..routing.catalog import (
     select_size,
 )
 from ..routing.policy import scope_for
+from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.models import (
     GenerationTaskCreationError,
+    GenerationTaskItem,
     GenerationTaskRecord,
 )
 from ..templates.prompts import format_template_summary
@@ -57,70 +58,27 @@ class GenerationIntent:
     auto_candidates: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True)
-class GenerationPlan:
-    """Validated execution inputs. Same factory for fresh and resumed work."""
-
-    record: GenerationTaskRecord
-    generator: ImageGenerator
-    images: tuple[ImageData, ...]
-
-    def execute(self, executor: GenerationExecutor):
-        rec = self.record
-        return executor.generate_and_send_image_async(
-            prompt=rec.prompt,
-            images_data=list(self.images) or None,
-            unified_msg_origin=rec.unified_msg_origin,
-            aspect_ratio=rec.aspect_ratio,
-            resolution=rec.resolution,
-            image_count=rec.requested_count,
-            task_id=rec.task_id,
-            is_usage_limit_admin=rec.is_usage_limit_admin,
-            auto_send=rec.auto_send,
-            gif_requested=rec.gif_requested,
-            generator=self.generator,
-            existing_result_paths=list(rec.pending_paths),
-            existing_result_count=rec.result_count,
-        )
-
-
 class GenerationSubmissionMixin:
-    def create_generation_task(self, **kwargs) -> GenerationTaskRecord:
-        return self.submit_intent(GenerationIntent(**kwargs))
-
     def submit_intent(self, intent: GenerationIntent) -> GenerationTaskRecord:
         task_id = intent.task_id
-        source = intent.source
-        prompt = intent.prompt
-        images_data = intent.images_data
         unified_msg_origin = intent.unified_msg_origin
-        aspect_ratio = intent.aspect_ratio
-        resolution = intent.resolution
         image_count = intent.image_count
-        is_usage_limit_admin = intent.is_usage_limit_admin
         preset = intent.preset
         preset_label = intent.preset_label
-        presets = intent.presets
-        personas = intent.personas
         source_event = intent.source_event
         sender_id = intent.sender_id
         group_id = intent.group_id
         caller_type = intent.caller_type
-        auto_send = intent.auto_send
-        gif_requested = intent.gif_requested
-        model = intent.model
-        pixels = intent.pixels
-        strict_edit = intent.strict_edit
-        requested_model = intent.requested_model
         route_scope = scope_for(
             self.config_manager,
-            intent.selection_source or ("explicit" if requested_model else "default"),
-            pixels,
+            intent.selection_source
+            or ("explicit" if intent.requested_model else "default"),
+            intent.pixels,
         )
         if preset is None:
             preset, preset_label = format_template_summary(
-                presets or [],
-                personas or [],
+                intent.presets or [],
+                intent.personas or [],
             )
         image_count = self.normalize_image_count(image_count)
         message_type = None
@@ -169,19 +127,19 @@ class GenerationSubmissionMixin:
             )
         if sender_id:
             caller_type = "user"
-        if str(requested_model or "").strip():
+        if str(intent.requested_model or "").strip():
             resolved_generator, current_model = self.prepare_generation_model(
-                unified_msg_origin or None, requested_model=requested_model
+                unified_msg_origin or None, requested_model=intent.requested_model
             )
         else:
             resolved_generator, current_model = self.get_generator_for_session(
-                unified_msg_origin or None, explicit_model=model
+                unified_msg_origin or None, explicit_model=intent.model
             )
-        if model and current_model != model:
+        if intent.model and current_model != intent.model:
             raise GenerationTaskCreationError(
                 "model_not_found", "模型配置已变化，请重试"
             )
-        if images_data and not (
+        if intent.images_data and not (
             resolved_generator.adapter.get_capabilities()
             & ImageCapability.IMAGE_TO_IMAGE
         ):
@@ -192,18 +150,18 @@ class GenerationSubmissionMixin:
         native_size = ""
         if profile:
             if not profile["enabled"] or (
-                requested_model
+                intent.requested_model
                 and not profile["selectable"]
-                and not is_usage_limit_admin
+                and not intent.is_usage_limit_admin
             ):
                 raise GenerationTaskCreationError(
                     "rejected", "模型已停用或不允许主动选择"
                 )
             cfg = resolved_generator.adapter_config
             if (
-                requested_model
-                or pixels
-                or strict_edit
+                intent.requested_model
+                or intent.pixels
+                or intent.strict_edit
                 or any(
                     m.get("id") == cfg.model and m.get("capabilities")
                     for m in cfg.extra.get("model_cache", [])
@@ -212,17 +170,19 @@ class GenerationSubmissionMixin:
             ):
                 reason = incompatible(
                     profile,
-                    len(images_data or []),
-                    gif_requested,
-                    aspect_ratio,
-                    resolution,
-                    edit=strict_edit,
-                    pixels=pixels,
+                    len(intent.images_data or []),
+                    intent.gif_requested,
+                    intent.aspect_ratio,
+                    intent.resolution,
+                    edit=intent.strict_edit,
+                    pixels=intent.pixels,
                 )
                 if reason:
                     raise GenerationTaskCreationError("rejected", reason)
-                native_size = select_size(profile, aspect_ratio, resolution, pixels)
-        images = tuple(ensure_image_data(item) for item in images_data or [])
+                native_size = select_size(
+                    profile, intent.aspect_ratio, intent.resolution, intent.pixels
+                )
+        images = [ensure_image_data(item) for item in intent.images_data or []]
         quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
             task_id,
             unified_msg_origin,
@@ -230,34 +190,32 @@ class GenerationSubmissionMixin:
             sender_id=sender_id,
             message_type=message_type,
             group_id=str(group_id or "").strip(),
-            is_admin=is_usage_limit_admin,
+            is_admin=intent.is_usage_limit_admin,
         )
 
-        def _generation_coro_factory():
-            return GenerationPlan(record, resolved_generator, images).execute(
-                self.generation_executor
-            )
-
         try:
-            staged_ref_paths = self._stage_task_reference_images(task_id, images_data)
-            record = self.task_manager.create_generation_task(
-                _generation_coro_factory,
+            staged_ref_paths = self._stage_task_reference_images(task_id, images)
+            record = GenerationTaskRecord(
+                prompt_summary=safe_log_text(intent.prompt, 80),
+                items={
+                    i: GenerationTaskItem(index=i) for i in range(1, image_count + 1)
+                },
                 task_id=task_id,
-                source=source,
+                source=intent.source,
                 unified_msg_origin=unified_msg_origin,
                 conversation_id=conversation_id,
-                prompt=prompt,
-                reference_image_count=len(images_data or []),
+                prompt=intent.prompt,
+                reference_image_count=len(intent.images_data or []),
                 requested_count=image_count,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
+                aspect_ratio=intent.aspect_ratio,
+                resolution=intent.resolution,
                 model=current_model,
                 native_size=native_size,
                 model_locked=route_scope == "pinned",
                 route_scope=route_scope,
                 auto_candidates=intent.auto_candidates,
-                requested_pixels=pixels,
-                strict_edit=strict_edit,
+                requested_pixels=intent.pixels,
+                strict_edit=intent.strict_edit,
                 preset=preset,
                 preset_label=preset_label,
                 usage_scope=unified_msg_origin,
@@ -268,11 +226,17 @@ class GenerationSubmissionMixin:
                 quota_exempt=quota_exempt,
                 reserved_count=image_count if quota_scopes and not quota_exempt else 0,
                 quota_date=quota_date,
-                is_usage_limit_admin=is_usage_limit_admin,
-                auto_send=auto_send,
-                gif_requested=gif_requested,
+                is_usage_limit_admin=intent.is_usage_limit_admin,
+                auto_send=intent.auto_send,
+                gif_requested=intent.gif_requested,
                 reference_image_paths=staged_ref_paths,
                 wakeup_meta=wakeup_meta,
+            )
+            self.task_manager.enqueue(
+                record,
+                partial(
+                    self.generation_executor.execute, record, resolved_generator, images
+                ),
                 terminal_callback=self._handle_generation_task_terminal,
             )
         except BaseException:
@@ -282,6 +246,6 @@ class GenerationSubmissionMixin:
         # Start the cooldown window only after the task is actually accepted.
         self.usage_manager.record_request_timestamp(
             unified_msg_origin,
-            is_admin=is_usage_limit_admin,
+            is_admin=intent.is_usage_limit_admin,
         )
         return record

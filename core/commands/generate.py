@@ -11,6 +11,7 @@ from ..generation.options import (
 )
 from ..generation.preparation import check_admission
 from ..generation.quoted_text import collect_quoted_text, has_quoted_text_source
+from ..generation.submission import GenerationIntent
 from ..references.collector import (
     collect_command_reference_images,
 )
@@ -197,34 +198,36 @@ async def generate_image_command(self, event: AstrMessageEvent):
             raise GenerationTaskCreationError(
                 "rejected", "编辑需要参考图和支持编辑的模型"
             )
-        self.create_generation_task(
-            task_id=task_id,
-            source="指令",
-            prompt=prompt,
-            images_data=images_data,
-            unified_msg_origin=event.unified_msg_origin,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            image_count=image_count,
-            is_usage_limit_admin=is_usage_limit_admin,
-            preset=preset_or_persona,
-            preset_label=preset_label,
-            presets=matched_presets,
-            personas=matched_personas,
-            source_event=event,
-            gif_requested=gif_requested or options.gif_requested,
-            model=session_model_key,
-            requested_model=session_model_key if choice else None,
-            selection_source="auto"
-            if auto
-            else "explicit"
-            if parsed.choice
-            else "template"
-            if choice
-            else "default",
-            auto_candidates=candidates,
-            strict_edit=edit,
-            pixels=pixels,
+        self.submit_intent(
+            GenerationIntent(
+                task_id=task_id,
+                source="指令",
+                prompt=prompt,
+                images_data=images_data,
+                unified_msg_origin=event.unified_msg_origin,
+                aspect_ratio=aspect_ratio,
+                resolution=resolution,
+                image_count=image_count,
+                is_usage_limit_admin=is_usage_limit_admin,
+                preset=preset_or_persona,
+                preset_label=preset_label,
+                presets=matched_presets,
+                personas=matched_personas,
+                source_event=event,
+                gif_requested=gif_requested or options.gif_requested,
+                model=session_model_key,
+                requested_model=session_model_key if choice else None,
+                selection_source="auto"
+                if auto
+                else "explicit"
+                if parsed.choice
+                else "template"
+                if choice
+                else "default",
+                auto_candidates=candidates,
+                strict_edit=edit,
+                pixels=pixels,
+            )
         )
     except GenerationTaskCreationError as exc:
         if exc.code == "rate_limited":

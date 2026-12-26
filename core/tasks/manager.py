@@ -23,7 +23,6 @@ from .history import TaskHistoryMixin
 from .models import (
     GenerationQueueItem,
     GenerationTaskCreationError,
-    GenerationTaskItem,
     GenerationTaskRecord,
     GenerationTaskStatus,
 )
@@ -140,44 +139,14 @@ class TaskManager(
         """Return whether a new generation task can currently be accepted."""
         return self.get_generation_queue_rejection() is None
 
-    def create_generation_task(
+    def enqueue(
         self,
+        record: GenerationTaskRecord,
         coro_factory: GenerationCoroutineFactory,
         *,
-        task_id: str,
-        source: str,
-        unified_msg_origin: str,
-        prompt: str,
-        reference_image_count: int,
-        requested_count: int,
-        aspect_ratio: str,
-        resolution: str,
-        conversation_id: str = "",
-        model: str = "",
-        native_size: str = "",
-        model_locked: bool = False,
-        route_scope: str = "configured",
-        auto_candidates: tuple[str, ...] = (),
-        requested_pixels: str = "",
-        strict_edit: bool = False,
-        preset: str | None = None,
-        preset_label: str = "预设",
-        usage_scope: str = "",
-        quota_version: int = 1,
-        sender_id: str = "",
-        quota_caller_type: str = "legacy",
-        quota_scopes: dict[str, str] | None = None,
-        quota_exempt: bool = False,
-        reserved_count: int = 0,
-        quota_date: str = "",
-        is_usage_limit_admin: bool = False,
-        auto_send: bool = True,
-        gif_requested: bool = False,
-        reference_image_paths: list[str] | None = None,
-        wakeup_meta: dict[str, Any] | None = None,
         terminal_callback: GenerationTaskCallback | None = None,
-    ) -> GenerationTaskRecord:
-        """Create and enqueue an image generation task."""
+    ) -> None:
+        task_id = record.task_id
         if rejection := self.get_generation_queue_rejection():
             code, message = rejection
             raise GenerationTaskCreationError(code, message)
@@ -191,46 +160,6 @@ class TaskManager(
                 f"生图任务 ID 冲突: {task_id}",
             )
 
-        safe_requested_count = max(1, requested_count)
-        full_prompt = str(prompt or "")
-        record = GenerationTaskRecord(
-            task_id=task_id,
-            source=source,
-            unified_msg_origin=unified_msg_origin,
-            conversation_id=str(conversation_id or "").strip(),
-            prompt_summary=safe_log_text(full_prompt, 80),
-            prompt=full_prompt,
-            reference_image_count=reference_image_count,
-            requested_count=safe_requested_count,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            native_size=native_size,
-            model_locked=model_locked,
-            route_scope=route_scope,
-            auto_candidates=auto_candidates,
-            requested_pixels=requested_pixels,
-            strict_edit=strict_edit,
-            model=str(model or "").strip(),
-            preset=preset,
-            preset_label=preset_label,
-            items={
-                index: GenerationTaskItem(index=index)
-                for index in range(1, safe_requested_count + 1)
-            },
-            usage_scope=usage_scope,
-            quota_version=quota_version,
-            sender_id=sender_id,
-            quota_caller_type=quota_caller_type,
-            quota_scopes=dict(quota_scopes or {}),
-            quota_exempt=quota_exempt,
-            quota_date=str(quota_date or "").strip(),
-            reserved_count=max(0, reserved_count),
-            is_usage_limit_admin=bool(is_usage_limit_admin),
-            auto_send=bool(auto_send),
-            gif_requested=bool(gif_requested),
-            reference_image_paths=list(reference_image_paths or []),
-            wakeup_meta=dict(wakeup_meta or {}),
-        )
         self._generation_tasks[task_id] = record
         self._generation_terminal_notified.discard(task_id)
         if terminal_callback:
@@ -258,9 +187,8 @@ class TaskManager(
         )
         logger.debug(
             f"{log_prefix('Task', task_id)} 生图任务提示词摘要: "
-            f"提示词={safe_log_text(prompt, 80)}"
+            f"提示词={record.prompt_summary}"
         )
-        return record
 
     def is_preserving_active_tasks_for_reload(self) -> bool:
         """Return whether shutdown is preserving active tasks for plugin reload."""

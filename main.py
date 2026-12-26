@@ -157,7 +157,6 @@ class ImageGenerationPlugin(
             self.generator = self.generator_pool.get_or_create(
                 self.config_manager.adapter_config
             )
-            self.generation_executor.update_generator(self.generator)
             self.generation_executor.refresh_request_semaphore()
             logger.info(
                 f"{LOG} 初始化生图生成器: "
@@ -417,7 +416,6 @@ class ImageGenerationPlugin(
                 if cfg.adapter_config
                 else None
             )
-            self.generation_executor.update_generator(self.generator)
         if providers or changed & {"enable_llm_tool", "prompt_templates"}:
             self._sync_llm_tools()
         self._applied_settings = current

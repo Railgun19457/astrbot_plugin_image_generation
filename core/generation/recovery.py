@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from astrbot.api import logger
 
 from ..routing.catalog import (
@@ -14,7 +16,6 @@ from ..tasks.models import (
     GenerationTaskCreationError,
     GenerationTaskRecord,
 )
-from .submission import GenerationPlan
 
 LOG = log_prefix("Submission")
 
@@ -103,11 +104,12 @@ class GenerationRecoveryMixin:
                 # A reloaded plugin has no surviving framework tool waiter.
                 record.auto_send = True
                 record.wakeup_meta.pop("agent_delivery")
-            plan = GenerationPlan(record, generator, tuple(staged_images))
 
             if self.task_manager.enqueue_resumed_generation_task(
                 record.task_id,
-                lambda plan=plan: plan.execute(self.generation_executor),
+                partial(
+                    self.generation_executor.execute, record, generator, staged_images
+                ),
             ):
                 resumed_count += 1
         if resumed_count:

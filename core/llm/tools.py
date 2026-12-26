@@ -14,6 +14,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from ..generation.options import is_explicit_size, split_gif_prompt_option
 from ..generation.preparation import check_admission, prepare_prompt
+from ..generation.submission import GenerationIntent
 from ..references.collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
@@ -141,33 +142,35 @@ async def _start_generation_task(
                 edit=bool(use_context_images or reference_images),
             )
             model = model_key
-        record = plugin.create_generation_task(
-            selection_source="auto"
-            if auto
-            else selection_source
-            if model
-            else "default",
-            auto_candidates=candidates,
-            task_id=task_id,
-            source="LLM工具",
-            agent_delivery=agent_delivery,
-            strict_edit=bool(use_context_images or reference_images),
-            auto_send=allow_send and not agent_delivery,
-            prompt=prompt,
-            images_data=images_data,
-            unified_msg_origin=event.unified_msg_origin,
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            image_count=image_count,
-            is_usage_limit_admin=is_usage_limit_admin,
-            preset=preset_or_persona,
-            preset_label=preset_label,
-            presets=presets,
-            personas=personas,
-            source_event=event,
-            gif_requested=gif_requested,
-            model=model_key,
-            requested_model=model,
+        record = plugin.submit_intent(
+            GenerationIntent(
+                selection_source="auto"
+                if auto
+                else selection_source
+                if model
+                else "default",
+                auto_candidates=candidates,
+                task_id=task_id,
+                source="LLM工具",
+                agent_delivery=agent_delivery,
+                strict_edit=bool(use_context_images or reference_images),
+                auto_send=allow_send and not agent_delivery,
+                prompt=prompt,
+                images_data=images_data,
+                unified_msg_origin=event.unified_msg_origin,
+                aspect_ratio=aspect_ratio,
+                resolution=resolution,
+                image_count=image_count,
+                is_usage_limit_admin=is_usage_limit_admin,
+                preset=preset_or_persona,
+                preset_label=preset_label,
+                presets=presets,
+                personas=personas,
+                source_event=event,
+                gif_requested=gif_requested,
+                model=model_key,
+                requested_model=model,
+            )
         )
     except GenerationTaskCreationError as exc:
         if exc.code == "rate_limited":
