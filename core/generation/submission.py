@@ -2,20 +2,13 @@
 
 from __future__ import annotations
 
-import shutil
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 from ..adapters.generator import ImageGenerator
 from ..generation.executor import GenerationExecutor
-from ..generation.image_processor import (
-    GENERATED_IMAGE_EXTENSIONS,
-    ensure_image_dir,
-)
 from ..references.collector import (
     ensure_image_data,
 )
@@ -24,19 +17,12 @@ from ..routing.catalog import (
     select_size,
 )
 from ..routing.policy import scope_for
-from ..shared.logging import (
-    log_prefix,
-    safe_log_text,
-)
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.models import (
     GenerationTaskCreationError,
     GenerationTaskRecord,
-    GenerationTaskStatus,
 )
 from ..templates.prompts import format_template_summary
-
-LOG = log_prefix("Submission")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -99,163 +85,6 @@ class GenerationPlan:
 
 
 class GenerationSubmissionMixin:
-    def _stage_task_reference_images(
-        self,
-        task_id: str,
-        images_data: list[ImageData | tuple[bytes, str]] | None,
-    ) -> list[str]:
-        """Persist task reference images so a reload can resume image-to-image tasks."""
-        if not images_data or not self.config_manager.resume_tasks_on_reload:
-            return []
-        target_dir = ensure_image_dir(self.pending_task_refs_dir / task_id)
-        staged_paths: list[str] = []
-        for idx, raw_image in enumerate(images_data):
-            image = ensure_image_data(raw_image)
-            suffix = GENERATED_IMAGE_EXTENSIONS.get(image.mime_type, ".png")
-            file_path = target_dir / f"ref_{idx}{suffix}"
-            try:
-                file_path.write_bytes(image.data)
-                staged_paths.append(str(file_path))
-            except OSError as exc:
-                logger.warning(
-                    f"{log_prefix('Task', task_id)} 暂存参考图失败: {safe_log_text(exc, 160)}"
-                )
-                raise
-        return staged_paths
-
-    def _load_staged_reference_images(self, paths: list[str]) -> list[ImageData]:
-        """Load staged reference images back from disk for a resumed task."""
-        images: list[ImageData] = []
-        for raw_path in paths:
-            file_path = Path(raw_path)
-            if not file_path.is_file():
-                continue
-            try:
-                data = file_path.read_bytes()
-            except OSError:
-                continue
-            validated = self.image_processor.validate_image_data(
-                data,
-                log_source=file_path.name,
-            )
-            if validated:
-                images.append(validated)
-        return images
-
-    def _cleanup_task_reference_files(self, task_id: str) -> None:
-        """Remove staged reference images once a task reaches terminal state."""
-        target_dir = self.pending_task_refs_dir / task_id
-        if target_dir.exists():
-            shutil.rmtree(target_dir, ignore_errors=True)
-
-    def _cleanup_orphan_reference_dirs(self) -> None:
-        """Remove stale reference directories belonging to inactive tasks."""
-        if not self.pending_task_refs_dir.is_dir():
-            return
-        active_ids = {
-            record.task_id
-            for record in self.task_manager.list_generation_tasks(
-                include_finished=False,
-                limit=500,
-            )
-        }
-        for child in self.pending_task_refs_dir.iterdir():
-            if child.is_dir() and child.name not in active_ids:
-                shutil.rmtree(child, ignore_errors=True)
-
-    def _resume_persisted_tasks(
-        self,
-        resumable_records: list[GenerationTaskRecord],
-    ) -> None:
-        """Re-enqueue persisted unfinished tasks after plugin reload."""
-        if not resumable_records:
-            return
-        global_model, _ = self.resolve_session_model()
-        resumed_count = 0
-        for record in resumable_records:
-            # Recovery can fail before the task is re-enqueued.
-            self.task_manager.add_generation_task_terminal_callback(
-                record.task_id, self._handle_generation_task_terminal
-            )
-            model = record.model.strip()
-            try:
-                if model and model == global_model:
-                    generator, resolved_model = self.prepare_generation_model()
-                else:
-                    generator, resolved_model = self.prepare_generation_model(
-                        record.unified_msg_origin or None, requested_model=model
-                    )
-                if record.remote_status():
-                    from ..adapters.providers.custom_http_adapter import (
-                        CustomHTTPAdapter,
-                    )
-
-                    job = record.remote_jobs.get("1", {})
-                    if (
-                        record.requested_count != 1
-                        or record.pending_paths
-                        or record.delivered
-                        or not job.get("id")
-                        or not isinstance(generator.adapter, CustomHTTPAdapter)
-                        or job.get("signature") != generator.adapter.signature()
-                        or job.get("stage") not in {"submitted", "pending", "running"}
-                    ):
-                        raise GenerationTaskCreationError(
-                            "rejected", "远端提交或交付状态待人工核对，未重新生成"
-                        )
-                if model and resolved_model != model:
-                    raise GenerationTaskCreationError(
-                        "model_not_found", f"原生图模型不可用: {model}"
-                    )
-            except GenerationTaskCreationError as exc:
-                self.task_manager.mark_generation_task_failed(
-                    record.task_id,
-                    f"插件重载后无法恢复任务: {exc.message}",
-                )
-                continue
-            record.model = resolved_model
-            staged_images = self._load_staged_reference_images(
-                record.reference_image_paths
-            )
-            if (
-                len(staged_images) != record.reference_image_count
-                or record.sending_paths
-                or record.delivered_paths
-            ):
-                self.task_manager.mark_generation_task_failed(
-                    record.task_id, "重载时参考图不完整或已开始投递，已停止自动恢复"
-                )
-                continue
-            profile = self.config_manager.catalog.get(resolved_model)
-            if profile:
-                mismatch = incompatible(
-                    profile,
-                    len(staged_images),
-                    record.gif_requested,
-                    record.aspect_ratio,
-                    record.resolution,
-                    edit=record.strict_edit,
-                    pixels=record.requested_pixels,
-                )
-                if mismatch and not record.remote_status():
-                    self.task_manager.mark_generation_task_failed(
-                        record.task_id, "重载后模型不再兼容: " + mismatch
-                    )
-                    continue
-            if record.wakeup_meta.get("agent_delivery"):
-                # A reloaded plugin has no surviving framework tool waiter.
-                record.auto_send = True
-                record.wakeup_meta.pop("agent_delivery")
-            plan = GenerationPlan(record, generator, tuple(staged_images))
-
-            if self.task_manager.enqueue_resumed_generation_task(
-                record.task_id,
-                lambda plan=plan: plan.execute(self.generation_executor),
-            ):
-                resumed_count += 1
-        if resumed_count:
-            logger.info(f"{LOG} 已恢复插件重载前未完成的生图任务: {resumed_count} 个")
-
     def create_generation_task(self, **kwargs) -> GenerationTaskRecord:
         return self.submit_intent(GenerationIntent(**kwargs))
 
@@ -456,21 +285,3 @@ class GenerationSubmissionMixin:
             is_admin=is_usage_limit_admin,
         )
         return record
-
-    def _handle_generation_task_terminal(self, record: GenerationTaskRecord):
-        """Handle quota and staged file cleanup when a task reaches terminal state.
-
-        Args:
-            record: Terminal generation task record.
-        """
-        self._cleanup_task_reference_files(record.task_id)
-        self.generation_executor.settle_generation_task_quota_once(record.task_id)
-        if self.retired_generators_idle():
-            self.task_manager.create_task(
-                self.generator_pool.close_retired(),
-                name="image_generation_release_retired",
-            )
-        # The queue awaits failure notification before waking tool waiters.
-        if record.status == GenerationTaskStatus.FAILED:
-            return self.generation_executor.notify_failure(record)
-        return None

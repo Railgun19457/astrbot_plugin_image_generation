@@ -177,7 +177,8 @@ def format_generation_failure_message(error: object) -> str:
 
 def format_task_detail(record: GenerationTaskRecord) -> str:
     """Format one task record for command output."""
-    stats = dict(record.snapshot().stats)
+    snapshot = record.snapshot()
+    stats = dict(snapshot.stats)
     status_icons = {
         GenerationTaskStatus.QUEUED: "⏳",
         GenerationTaskStatus.RUNNING: "🔄",
@@ -187,12 +188,14 @@ def format_task_detail(record: GenerationTaskRecord) -> str:
         GenerationTaskStatus.CANCELLED: "🚫",
     }
     aspect_ratio = (
-        record.aspect_ratio if record.aspect_ratio != UNSPECIFIED_OPTION else "模型默认"
+        snapshot.aspect_ratio
+        if snapshot.aspect_ratio != UNSPECIFIED_OPTION
+        else "模型默认"
     )
     resolution = (
-        record.resolution if record.resolution != UNSPECIFIED_OPTION else "模型默认"
+        snapshot.resolution if snapshot.resolution != UNSPECIFIED_OPTION else "模型默认"
     )
-    prompt_text = record.prompt_summary or "无"
+    prompt_text = snapshot.prompt_summary or "无"
     if len(prompt_text) > 64:
         prompt_text = f"{prompt_text[:64]}..."
 
@@ -214,15 +217,15 @@ def format_task_detail(record: GenerationTaskRecord) -> str:
         distribution_parts.append(f"⏳ 等待 {stats['pending']}")
 
     lines = [
-        f"🧾 生图任务 {record.task_id}",
-        f"状态：{status_icons.get(record.status, '📌')} {record.status_label} ｜ 来源：{record.source}",
+        f"🧾 生图任务 {snapshot.task_id}",
+        f"状态：{status_icons.get(snapshot.status, '📌')} {snapshot.status_label} ｜ 来源：{snapshot.source}",
         "",
         "📌 请求",
-        f"- 模式：{'图生图' if record.reference_image_count else '文生图'} ｜ 参考图：{record.reference_image_count}张",
+        f"- 模式：{'图生图' if snapshot.reference_image_count else '文生图'} ｜ 参考图：{snapshot.reference_image_count}张",
         f"- 尺寸：宽高比 {aspect_ratio} ｜ 分辨率 {resolution}",
     ]
-    if record.preset:
-        lines.append(f"- 模板：{record.preset_label}「{record.preset}」")
+    if snapshot.preset:
+        lines.append(f"- 模板：{snapshot.preset_label}「{snapshot.preset}」")
     lines.append(f"- 提示词摘要：{prompt_text}")
 
     lines.extend(
@@ -235,33 +238,31 @@ def format_task_detail(record: GenerationTaskRecord) -> str:
         ]
     )
 
-    time_parts = [f"排队 {record.queued_seconds:.2f}s"]
-    if record.started_at:
-        duration = record.duration_seconds
+    time_parts = [f"排队 {snapshot.queued_seconds:.2f}s"]
+    if snapshot.started_at:
+        duration = snapshot.duration_seconds
         if duration is not None:
             time_parts.append(f"执行 {duration:.2f}s")
     lines.append("- 时间：" + " ｜ ".join(time_parts))
 
-    if not record.is_active:
-        delivery_label = "已通知用户" if record.delivered else "尚未通知用户"
-        if record.delivered and record.delivered_paths:
-            delivery_label += f"（{len(record.delivered_paths)}张）"
+    if not snapshot.is_active:
+        delivery_label = "已通知用户" if snapshot.delivered else "尚未通知用户"
+        if snapshot.delivered and snapshot.delivered_count:
+            delivery_label += f"（{snapshot.delivered_count}张）"
         lines.append(f"- 送达：{delivery_label}")
 
-    if record.message and record.message not in {"任务已提交", "任务运行中"}:
-        lines.append(f"- 当前：{safe_log_text(record.message, 80)}")
-    if record.error:
-        for error_line in format_generation_failure_message(record.error).splitlines()[
-            1:
-        ]:
+    if snapshot.message and snapshot.message not in {"任务已提交", "任务运行中"}:
+        lines.append(f"- 当前：{safe_log_text(snapshot.message, 80)}")
+    if snapshot.error:
+        for error_line in format_generation_failure_message(
+            snapshot.error
+        ).splitlines()[1:]:
             lines.append(
                 error_line if error_line.startswith("- ") else f"- {error_line}"
             )
-    if record.items:
+    if snapshot.items:
         lines.extend(["", "🧩 明细"])
-        for item in sorted(
-            record.items.values(), key=lambda task_item: task_item.index
-        ):
+        for item in sorted(snapshot.items, key=lambda task_item: task_item.index):
             if item.status == GenerationTaskItemStatus.SUCCEEDED:
                 item_line = f"- #{item.index} ✅ 成功，结果 {item.result_count} 张"
             elif item.status == GenerationTaskItemStatus.FAILED:
@@ -278,8 +279,8 @@ def format_task_detail(record: GenerationTaskRecord) -> str:
                 item_line += f"，重试 {item.retry_attempts}/{item.max_retry_attempts}"
             lines.append(item_line)
     lines.append("")
-    if record.is_active:
-        lines.append(f"💡 可取消：/生图取消 {record.task_id}")
+    if snapshot.is_active:
+        lines.append(f"💡 可取消：/生图取消 {snapshot.task_id}")
     else:
         lines.append("💡 已结束任务只保留最近历史记录，之后可能被自动清理")
     return "\n".join(lines)
@@ -292,14 +293,15 @@ def format_task_list(records: list[GenerationTaskRecord]) -> str:
 
     lines = ["📋 正在进行的生图任务:"]
     for index, record in enumerate(records, 1):
-        stats = record.request_stats
+        snapshot = record.snapshot()
+        stats = dict(snapshot.stats)
         parts = [
-            f"{record.task_id}",
-            record.status_label,
-            record.source,
+            f"{snapshot.task_id}",
+            snapshot.status_label,
+            snapshot.source,
             f"子请求{stats['finished']}/{stats['total']}",
             f"结果{stats['result_count']}张",
-            f"参考图{record.reference_image_count}张",
+            f"参考图{snapshot.reference_image_count}张",
         ]
         lines.append(f"{index}. " + " | ".join(parts))
     lines.append(

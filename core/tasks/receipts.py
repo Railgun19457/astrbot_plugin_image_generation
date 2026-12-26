@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from .models import (
+    DeliveryReceipt,
+    GenerationTaskRecord,
+)
+
+
+class DeliveryReceiptMixin:
+    def claim_delivery(self, record, paths, *, resend=False):
+        """Single event loop, no await between testing and claiming."""
+        if self.get_generation_task(record.task_id) is not record:
+            return []
+        allowed = record.runtime.approved if record.is_active else record.result_paths
+        claimed = [
+            p
+            for p in dict.fromkeys(paths)
+            if p in allowed
+            and p not in record.runtime.in_flight
+            and (resend or p not in record.sending_paths)
+            and (resend or p not in record.delivered_paths)
+        ]
+        if claimed:
+            previous = list(record.sending_paths)
+            record.sending_paths.extend(
+                p for p in claimed if p not in record.sending_paths
+            )
+            record.runtime.in_flight.update(claimed)
+            record.delivery_receipts.append(
+                DeliveryReceipt(
+                    paths=claimed,
+                    state="sending",
+                    resend=resend,
+                    at=datetime.now().isoformat(),
+                )
+            )
+            try:
+                self._save_generation_tasks(record)
+            except Exception:
+                record.sending_paths = previous
+                record.runtime.in_flight.difference_update(claimed)
+                record.delivery_receipts.pop()
+                raise
+        return claimed
+
+    def confirm_delivery(self, record, paths, *, sent):
+        record.runtime.in_flight.difference_update(paths)
+        for path in paths:
+            record.sending_paths.remove(path)
+        for receipt in reversed(record.delivery_receipts):
+            if receipt.paths == paths and receipt.state == "sending":
+                receipt.state = "sent" if sent else "failed"
+                receipt.at = datetime.now().isoformat()
+                break
+        if sent:
+            self.mark_generation_task_delivered(record.task_id, paths=paths)
+        else:
+            self._save_generation_tasks(record)
+
+    def mark_generation_task_delivered(
+        self,
+        task_id: str,
+        *,
+        paths: list[str] | None = None,
+    ) -> GenerationTaskRecord | None:
+        """Record that a finished task result has reached the user.
+
+        Args:
+            task_id: Generation task ID whose result was delivered.
+            paths: Image paths delivered to the user. Defaults to the task result
+                paths so successful tasks keep a delivery trail.
+
+        Returns:
+            The updated record, or ``None`` when the task is unknown.
+
+        """
+        record = self._generation_tasks.get(task_id)
+        if not record:
+            return None
+        record.delivered = True
+        record.delivered_at = record.delivered_at or datetime.now()
+        delivered_paths = record.result_paths if paths is None else paths
+        for path in delivered_paths:
+            if path not in record.delivered_paths:
+                record.delivered_paths.append(path)
+        self._save_generation_tasks(record)
+        return record

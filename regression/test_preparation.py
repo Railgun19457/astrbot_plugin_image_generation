@@ -38,3 +38,31 @@ def test_snapshot_and_receipt():
     r.result_paths.clear()
     assert snap.paths == ("a",)
     assert not r.snapshot().paths
+
+
+def test_attempt_runtime_and_readonly_detail():
+    from dataclasses import fields
+
+    from astrbot_plugin_image_generation.core.formatting.result import (
+        format_task_detail,
+        format_task_list,
+    )
+    from astrbot_plugin_image_generation.core.shared.types import GenerationRequest
+    from astrbot_plugin_image_generation.core.tasks.models import GenerationTaskItem
+
+    assert not {f.name for f in fields(GenerationRequest)} & {
+        "dispatch",
+        "remote",
+        "checkpoint",
+        "preserving",
+        "retry_status_callback",
+    }
+    record = GenerationTaskStore().record_from_dict(
+        {"task_id": "abc", "status": "running"}
+    )
+    record.items[1] = GenerationTaskItem(index=1)
+    frozen = record.snapshot()
+    record.items[1].result_count = 3
+    assert frozen.items[0].result_count == 0
+    assert "abc" in format_task_detail(record)
+    assert "abc" in format_task_list([record])

@@ -13,6 +13,7 @@ from astrbot_plugin_image_generation.core.adapters.http_transport import (
     endpoint_url,
     public_ip,
 )
+from astrbot_plugin_image_generation.core.adapters.runtime import AttemptRuntime
 from astrbot_plugin_image_generation.core.shared.types import (
     AdapterConfig,
     GenerationRequest,
@@ -137,19 +138,20 @@ def run(mode):
                 )
             )
             request = GenerationRequest("cat", task_id="local")
+            runtime = AttemptRuntime()
             if mode == "resume":
-                request.remote.update(
+                runtime.remote.update(
                     stage="running", id="42", signature=adapter.signature()
                 )
             if mode == "multipart":
                 request.images = [ImageData(png(), "image/png")]
-            task = asyncio.create_task(adapter.generate(request))
+            task = asyncio.create_task(adapter.generate(request, runtime=runtime))
             if mode in ("cancel", "local"):
                 await asyncio.wait_for(started.wait(), 2)
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
                     await task
-                assert request.remote["stage"] == (
+                assert runtime.remote["stage"] == (
                     "cancelled" if mode == "cancel" else "local_stopped_remote_unknown"
                 )
             else:

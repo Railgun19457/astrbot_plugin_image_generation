@@ -31,6 +31,7 @@ from ...shared.types import (
     ImageCapability,
     ImageData,
 )
+from ..runtime import AttemptRuntime
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 EXACT_PLACEHOLDER_PATTERN = re.compile(r"^\{([a-zA-Z0-9_]+)\}$")
@@ -53,11 +54,14 @@ class CustomHTTPAdapter(BaseImageAdapter):
     async def _generate_once(self, request):
         return await self.generate(request)
 
-    async def generate(self, request):
+    async def generate(self, request, *, runtime: AttemptRuntime | None = None):
         # Request-local stage options never mutate a pooled adapter.
         worker = copy.copy(self)
         worker.config = replace(self.config, extra=dict(self.config.extra))
-        worker.dispatch = request.dispatch or Dispatch(Group(), self.config.extra)
+        worker.runtime = runtime or AttemptRuntime()
+        worker.dispatch = worker.runtime.dispatch or Dispatch(
+            Group(), self.config.extra
+        )
         worker.request = request
         worker.base_signature = self.signature()
         worker.download_count = 0
@@ -92,14 +96,14 @@ class CustomHTTPAdapter(BaseImageAdapter):
             )
 
     def _note(self, stage, **fields):
-        job = self.request.remote
+        job = self.runtime.remote
         for field in ("position", "progress", "eta"):
             job.pop(field, None)
         job.update(
             stage=stage, updated=time.time(), signature=self.base_signature, **fields
         )
-        if self.request.checkpoint:
-            self.request.checkpoint()
+        if self.runtime.checkpoint:
+            self.runtime.checkpoint()
 
     def _first(self, data, path):
         values = self._extract_path_values(data, path)
@@ -190,8 +194,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
     async def _exchange(self, name, stage, lease=None):
         submit = name == "submit"
         for attempt in range(self.max_retry_attempts):
-            if self.request.retry_status_callback and (submit or attempt):
-                self.request.retry_status_callback(attempt + 1, self.max_retry_attempts)
+            if self.runtime.retry_status_callback and (submit or attempt):
+                self.runtime.retry_status_callback(attempt + 1, self.max_retry_attempts)
             method, url, kwargs = self._build(stage)
             delay = (
                 self.config.extra.get("retry_backoff_ms", 1000)
@@ -288,7 +292,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         if cfg.get("request_mode", "sync") not in ("sync", "async"):
             raise ProtocolError("请求模式无效")
         if cfg.get("request_mode", "sync") == "sync":
-            if self.request.remote:
+            if self.runtime.remote:
                 raise ProtocolError("存在远端记录，已阻止重复提交")
             images = await self._images(await self._exchange("submit", submit))
             self._note("success")
@@ -309,7 +313,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         except ValueError as exc:
             raise ProtocolError(str(exc)) from None
         interval = max(0.1, float(poll.get("interval_seconds", 5)))
-        job = self.request.remote
+        job = self.runtime.remote
         if job and (not job.get("id") or job.get("signature") != self.base_signature):
             raise ProtocolError("远端任务待人工核对")
         self.result_base = self._build(submit)[1]
@@ -369,7 +373,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                     raise
                 except asyncio.CancelledError:
                     if lease.pending and not (
-                        self.request.preserving and self.request.preserving()
+                        self.runtime.preserving and self.runtime.preserving()
                     ):
                         if (
                             not job.get("id")

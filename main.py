@@ -28,12 +28,15 @@ from .core.config.manager import (
     ConfigManager,
 )
 from .core.config.session_models import SessionModelStore
+from .core.generation.completion import GenerationCompletionMixin
 from .core.generation.context_image_cache import RecentContextImageCache
 from .core.generation.executor import GenerationExecutor
 from .core.generation.image_processor import (
     ImageProcessor,
     ensure_image_dir,
 )
+from .core.generation.recovery import GenerationRecoveryMixin
+from .core.generation.staging import ReferenceStagingMixin
 from .core.generation.submission import GenerationSubmissionMixin
 from .core.llm.tools import (
     ImageGenerationTool,
@@ -61,7 +64,13 @@ LOG = log_prefix("Plugin")
 
 
 class ImageGenerationPlugin(
-    SessionRoutingMixin, GenerationSubmissionMixin, CommandHandlerMixin, Star
+    SessionRoutingMixin,
+    ReferenceStagingMixin,
+    GenerationRecoveryMixin,
+    GenerationCompletionMixin,
+    GenerationSubmissionMixin,
+    CommandHandlerMixin,
+    Star,
 ):
     """Main image generation plugin class."""
 

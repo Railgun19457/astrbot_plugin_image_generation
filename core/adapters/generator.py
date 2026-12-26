@@ -13,6 +13,7 @@ from ..shared.types import (
     GenerationResult,
     ImageData,
 )
+from .runtime import AttemptRuntime
 
 
 def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
@@ -107,6 +108,7 @@ class ImageGenerator:
         request: GenerationRequest,
         *,
         images: list[ImageData],
+        runtime: AttemptRuntime | None = None,
     ) -> GenerationResult:
         """Generate an image request with preconverted reference images."""
         if not self.adapter:
@@ -126,7 +128,7 @@ class ImageGenerator:
         )
 
         try:
-            return await self.adapter.generate(patched_request)
+            return await self.adapter.generate(patched_request, runtime=runtime)
         except Exception as exc:
             logger.exception(f"{log_prefix('Generator', request.task_id)} 生成失败")
             return GenerationResult(images=None, error=str(exc))

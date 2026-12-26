@@ -7,6 +7,7 @@ from astrbot.api import logger
 from astrbot.api.star import Context
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
+from ..adapters.runtime import AttemptRuntime
 from ..adapters.scheduling import Dispatch, Group, RequestLimit
 from ..audit.safety import SafetyAuditor
 from ..config.manager import ConfigManager
@@ -451,14 +452,6 @@ class GenerationExecutor(DeliveryMixin):
                         batch_index=current_index,
                         batch_count=image_count,
                         gif_requested=gif_requested,
-                        retry_status_callback=lambda retry_attempt, max_retry_attempts, current_index=current_index: (
-                            self.task_manager.update_generation_task_retry_status(
-                                task_id,
-                                current_index=current_index,
-                                retry_attempt=retry_attempt,
-                                max_retry_attempts=max_retry_attempts,
-                            )
-                        ),
                     ),
                     generator=generator,
                 ),
@@ -630,6 +623,16 @@ class GenerationExecutor(DeliveryMixin):
     ) -> GenerationResult:
         """Provider waits precede the global HTTP permit."""
         cfg = active_generator.adapter_config
+        runtime = AttemptRuntime()
+        if request.task_id:
+            runtime.retry_status_callback = lambda retry, maximum: (
+                self.task_manager.update_generation_task_retry_status(
+                    request.task_id,
+                    current_index=request.batch_index,
+                    retry_attempt=retry,
+                    max_retry_attempts=maximum,
+                )
+            )
         record = None
         if cfg:
             name = (
@@ -643,14 +646,14 @@ class GenerationExecutor(DeliveryMixin):
                 if record and record.model == ImageGeneratorPool.model_key(cfg):
                     request.native_size = record.native_size
             if cfg.type.value == "custom_http" and request.task_id and record:
-                request.remote = record.remote_jobs.setdefault(
+                runtime.remote = record.remote_jobs.setdefault(
                     str(request.batch_index), {}
                 )
-                request.checkpoint = lambda: self.task_manager.checkpoint_remote(record)
-                request.preserving = (
+                runtime.checkpoint = lambda: self.task_manager.checkpoint_remote(record)
+                runtime.preserving = (
                     self.task_manager.is_preserving_active_tasks_for_reload
                 )
-            request.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
+            runtime.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
         attempt = None
         if cfg and request.task_id and record and request.batch_index in record.items:
             attempt = GenerationAttempt(
@@ -659,7 +662,7 @@ class GenerationExecutor(DeliveryMixin):
             record.items[request.batch_index].attempts.append(attempt)
         try:
             result = await active_generator.generate_preconverted(
-                request, images=request.images
+                request, images=request.images, runtime=runtime
             )
         except asyncio.CancelledError:
             if attempt:
@@ -797,7 +800,6 @@ class GenerationExecutor(DeliveryMixin):
                 task_id=request.task_id,
                 batch_index=request.batch_index,
                 batch_count=request.batch_count,
-                retry_status_callback=request.retry_status_callback,
                 gif_requested=request.gif_requested,
             )
             cand_result = await self._run_generator_request(cand_gen, cand_request)

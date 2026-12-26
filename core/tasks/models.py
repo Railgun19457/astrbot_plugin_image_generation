@@ -125,6 +125,16 @@ class DeliveryReceipt:
 
 
 @dataclass(frozen=True)
+class TaskItemSnapshot:
+    index: int
+    status: GenerationTaskItemStatus
+    result_count: int
+    error: str
+    retry_attempts: int
+    max_retry_attempts: int
+
+
+@dataclass(frozen=True)
 class TaskSnapshot:
     """Immutable result fields for tools, pages and service projections."""
 
@@ -135,6 +145,23 @@ class TaskSnapshot:
     result_count: int
     artifacts: tuple[GeneratedArtifact, ...]
     stats: tuple[tuple[str, int], ...]
+    source: str
+    status_label: str
+    is_active: bool
+    aspect_ratio: str
+    resolution: str
+    reference_image_count: int
+    preset: str | None
+    preset_label: str
+    prompt_summary: str
+    started_at: datetime | None
+    duration_seconds: float | None
+    queued_seconds: float
+    delivered: bool
+    message: str
+    error: str
+    delivered_count: int
+    items: tuple[TaskItemSnapshot, ...]
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -233,6 +260,33 @@ class GenerationTaskRecord:
             stats["result_count"],
             self.artifacts,
             tuple(stats.items()),
+            source=self.source,
+            status_label=self.status_label,
+            is_active=self.is_active,
+            aspect_ratio=self.aspect_ratio,
+            resolution=self.resolution,
+            reference_image_count=self.reference_image_count,
+            preset=self.preset,
+            preset_label=self.preset_label,
+            prompt_summary=self.prompt_summary,
+            started_at=self.started_at,
+            duration_seconds=self.duration_seconds,
+            queued_seconds=self.queued_seconds,
+            delivered=self.delivered,
+            message=self.message,
+            error=self.error,
+            delivered_count=len(self.delivered_paths),
+            items=tuple(
+                TaskItemSnapshot(
+                    i.index,
+                    i.status,
+                    i.result_count,
+                    i.error,
+                    i.retry_attempts,
+                    i.max_retry_attempts,
+                )
+                for i in self.items.values()
+            ),
         )
 
     def remote_status(self):

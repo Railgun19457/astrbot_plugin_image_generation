@@ -32,6 +32,7 @@ from ..shared.types import (
     GenerationResult,
     ImageCapability,
 )
+from .runtime import AttemptRuntime
 
 API_STATUS_ERROR_PATTERN = re.compile(r"API 错误\s*\((\d{3})\)")
 DEBUG_JSON_STRING_LIMIT = 1000
@@ -359,7 +360,9 @@ class BaseImageAdapter(abc.ABC):
                 f"{self._get_log_prefix()} 轮换 API Key -> 索引 {self.current_key_index}"
             )
 
-    async def generate(self, request: GenerationRequest) -> GenerationResult:
+    async def generate(
+        self, request: GenerationRequest, *, runtime: AttemptRuntime | None = None
+    ) -> GenerationResult:
         """Run the image generation template method with retry logic.
 
         Subclasses implement provider-specific logic in `_generate_once()`.
@@ -380,6 +383,7 @@ class BaseImageAdapter(abc.ABC):
         )
 
         # Run provider-specific prechecks when implemented by subclasses.
+        runtime = runtime or AttemptRuntime()
         pre_result = self._pre_generate(request)
         if pre_result is not None:
             logger.warning(
@@ -389,8 +393,8 @@ class BaseImageAdapter(abc.ABC):
 
         last_error = "未配置 API Key"
         for attempt in range(self.max_retry_attempts):
-            if request.retry_status_callback:
-                request.retry_status_callback(attempt + 1, self.max_retry_attempts)
+            if runtime.retry_status_callback:
+                runtime.retry_status_callback(attempt + 1, self.max_retry_attempts)
             if attempt:
                 logger.debug(
                     f"{prefix} 重试生图请求: "
@@ -404,8 +408,8 @@ class BaseImageAdapter(abc.ABC):
                 )
 
             async with (
-                request.dispatch.slot(submit=True)
-                if request.dispatch
+                runtime.dispatch.slot(submit=True)
+                if runtime.dispatch
                 else nullcontext()
             ):
                 attempt_result = await self._generate_once(request)
