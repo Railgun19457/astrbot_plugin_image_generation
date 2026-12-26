@@ -40,8 +40,6 @@ class ConfigTemplateStoreMixin:
                         aspect_ratio=normalize_preset_size(aspect_ratio),
                         resolution=normalize_preset_size(resolution),
                         model=str(item.get("model") or "").strip(),
-                        shortcut_enabled=item.get("shortcut_enabled") is True,
-                        shortcut_commands=item.get("shortcut_commands", []),
                         image=image,
                     )
         return presets
@@ -67,26 +65,14 @@ class ConfigTemplateStoreMixin:
 
     def _save_presets_config(self, presets, prompt_templates_cfg) -> None:
         """Validate a draft, then publish it only after persistence succeeds."""
-        from ..model_command import occupied_commands, template_commands
-
-        commands = template_commands(
-            presets,
-            self.personas,
-            set(self.shortcuts) | self.command_aliases,
-            prompt_templates_cfg.get("shortcuts_enabled"),
+        index, commands = self._compile_commands(
+            self._page_settings, self.catalog, presets, self.personas
         )
-        conflicts = (
-            commands.keys() - self.template_commands.keys()
-        ) & occupied_commands()
-        if conflicts:
-            raise ValueError("快捷指令与已有命令冲突：" + ", ".join(sorted(conflicts)))
         prompt_templates_cfg["preset_templates"] = [
             {
                 TEMPLATE_KEY_FIELD: "preset",
                 "preset_name": preset.name,
                 "model": preset.model,
-                "shortcut_enabled": preset.shortcut_enabled,
-                "shortcut_commands": preset.shortcut_commands,
                 "preset_prompt": preset.prompt,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
@@ -106,7 +92,7 @@ class ConfigTemplateStoreMixin:
             target["prompt_templates"] = previous
             raise
         self._plugin_config.presets = presets
-        self.template_commands = commands
+        self.command_index, self.shortcuts = index, commands
 
     def _load_personas(self, personas_config: Any) -> dict[str, PersonaTemplate]:
         """Load configured persona templates."""
@@ -135,8 +121,6 @@ class ConfigTemplateStoreMixin:
                     prompt=prompt,
                     image=image,
                     model=str(item.get("model") or "").strip(),
-                    shortcut_enabled=item.get("shortcut_enabled") is True,
-                    shortcut_commands=item.get("shortcut_commands", []),
                 )
         return personas
 
@@ -169,8 +153,6 @@ class ConfigTemplateStoreMixin:
         presets = self._plugin_config.presets.copy()
         presets[name] = PresetTemplate(
             model=previous.model if previous else "",
-            shortcut_enabled=previous.shortcut_enabled if previous else False,
-            shortcut_commands=previous.shortcut_commands if previous else [],
             name=name,
             prompt=str(prompt or "").strip(),
             aspect_ratio=normalize_preset_size(aspect_ratio),

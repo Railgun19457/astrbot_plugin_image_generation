@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
 from ..routing.catalog import (
-    resolve_choice,
+    channels,
+    incompatible,
 )
 from ..shared.logging import (
     log_prefix,
@@ -90,6 +91,7 @@ class SessionRoutingMixin:
         unified_msg_origin: str | None = None,
         *,
         requested_model: str | None = None,
+        requirements: dict | None = None,
     ) -> tuple[ImageGenerator, str]:
         """Select a generator for a new request and validate its credentials.
 
@@ -100,27 +102,37 @@ class SessionRoutingMixin:
             GenerationTaskCreationError: If the model, adapter or API key is unavailable.
         """
         model = str(requested_model or "").strip()
-        model = resolve_choice(self.config_manager.catalog, model)
-        if model and model not in self.config_manager.available_models:
-            raise GenerationTaskCreationError(
-                "model_not_found", f"未知生图模型: {model}"
+        catalog = self.config_manager.catalog
+        try:
+            keys = channels(catalog, model) if model else [""]
+        except ValueError as exc:
+            raise GenerationTaskCreationError("model_not_found", str(exc)) from exc
+        reason = f"未知生图模型: {model}"
+        code = "model_not_found"
+        for key in keys:
+            if key and key not in self.config_manager.available_models:
+                continue
+            if key and model != key and not catalog[key]["selectable"]:
+                reason = "模型不允许主动选择"
+                continue
+            if key and requirements is not None:
+                mismatch = incompatible(catalog[key], **requirements)
+                if mismatch:
+                    reason = mismatch
+                    continue
+            generator, model_key = self.get_generator_for_session(
+                unified_msg_origin, explicit_model=key
             )
-        generator, model_key = self.get_generator_for_session(
-            unified_msg_origin, explicit_model=model
-        )
-        if model and model != model_key:
-            raise GenerationTaskCreationError(
-                "model_not_found", "模型解析不一致，请检查供应商名称"
-            )
-        if not generator or not generator.adapter:
-            raise GenerationTaskCreationError(
-                "generator_not_initialized", "生图生成器未初始化"
-            )
-        if not self._generator_has_required_api_key(generator):
-            raise GenerationTaskCreationError(
-                "api_key_missing", "未配置 API Key，无法生成图片"
-            )
-        return generator, model_key
+            if key and key != model_key:
+                continue
+            if not generator or not generator.adapter:
+                code, reason = "generator_not_initialized", "生图生成器未初始化"
+                continue
+            if not self._generator_has_required_api_key(generator):
+                code, reason = "api_key_missing", "未配置 API Key，无法生成图片"
+                continue
+            return generator, model_key
+        raise GenerationTaskCreationError(code, reason)
 
     def set_session_model(self, unified_msg_origin: str, model: str) -> str:
         """Bind a session UMO to a configured model without changing global default.

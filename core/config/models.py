@@ -98,8 +98,6 @@ class PresetTemplate:
     resolution: str = ""
     image: str = ""
     model: str = ""
-    shortcut_enabled: bool = False
-    shortcut_commands: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -110,8 +108,6 @@ class PersonaTemplate:
     prompt: str
     image: str = ""
     model: str = ""
-    shortcut_enabled: bool = False
-    shortcut_commands: list[str] = field(default_factory=list)
     images: list[str] = field(default_factory=list)
 
     @property
@@ -175,7 +171,6 @@ class PluginConfig:
     )
     presets: dict[str, PresetTemplate] = field(default_factory=dict)
     personas: dict[str, PersonaTemplate] = field(default_factory=dict)
-    prompt_body_template_match: set[str] = field(default_factory=set)
     enabled_llm_tools: set[str] = field(
         default_factory=lambda: set(DEFAULT_ENABLED_LLM_TOOLS)
     )

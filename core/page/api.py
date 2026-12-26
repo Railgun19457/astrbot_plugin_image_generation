@@ -617,6 +617,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         result = await submit_image_generation(
             plugin,
             prompt=prompt,
+            gif_requested=payload.get("gif") is True,
             source="Page",
             unified_msg_origin=page_user_origin,
             image_count=image_count,

@@ -74,6 +74,7 @@ class GenerationSubmissionMixin:
             intent.selection_source
             or ("explicit" if intent.requested_model else "default"),
             intent.pixels,
+            intent.requested_model,
         )
         if preset is None:
             preset, preset_label = format_template_summary(
@@ -129,13 +130,28 @@ class GenerationSubmissionMixin:
             caller_type = "user"
         if str(intent.requested_model or "").strip():
             resolved_generator, current_model = self.prepare_generation_model(
-                unified_msg_origin or None, requested_model=intent.requested_model
+                unified_msg_origin or None,
+                requested_model=intent.requested_model,
+                requirements=dict(
+                    count=len(intent.images_data or []),
+                    gif=intent.gif_requested,
+                    ratio=intent.aspect_ratio,
+                    resolution=intent.resolution,
+                    edit=intent.strict_edit,
+                    pixels=intent.pixels,
+                )
+                if route_scope == "same_model"
+                else None,
             )
         else:
             resolved_generator, current_model = self.get_generator_for_session(
                 unified_msg_origin or None, explicit_model=intent.model
             )
-        if intent.model and current_model != intent.model:
+        if (
+            route_scope != "same_model"
+            and intent.model
+            and current_model != intent.model
+        ):
             raise GenerationTaskCreationError(
                 "model_not_found", "模型配置已变化，请重试"
             )

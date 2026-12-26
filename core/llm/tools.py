@@ -12,7 +12,7 @@ from astrbot.core.astr_agent_context import AstrAgentContext
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from ..generation.options import is_explicit_size, split_gif_prompt_option
+from ..generation.options import is_explicit_size
 from ..generation.preparation import check_admission, prepare_prompt
 from ..generation.submission import GenerationIntent
 from ..references.collector import (
@@ -81,10 +81,12 @@ async def _start_generation_task(
             return f"❌ {exc.message}。请用 list_image_models 查询可用模型。"
         return f"❌ {exc.message}"
 
+    if model and model not in plugin.config_manager.catalog:
+        generator = None
     capabilities = generator.adapter.get_capabilities() if generator else None
     profile = plugin.config_manager.catalog.get(model_key, {})
     if (
-        not auto
+        generator is not None
         and (use_context_images or reference_images)
         and (
             not (capabilities & ImageCapability.IMAGE_TO_IMAGE)
@@ -219,9 +221,13 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         default_factory=lambda: {
             "type": "object",
             "properties": {
+                "gif": {
+                    "type": "boolean",
+                    "description": "用户明确要求 GIF 动图时开启。",
+                },
                 "prompt": {
                     "type": "string",
-                    "description": "生图时使用的额外提示词。仅在用户明确要求 GIF 动图时，在提示词末尾加空格和 gif。设置 preset 或 persona 时可留空。",
+                    "description": "生图时使用的额外提示词。设置 preset 或 persona 时可留空。",
                 },
                 "model": {
                     "type": "string",
@@ -282,7 +288,8 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         if not plugin:
             return "❌ 插件未正确初始化 (Plugin instance missing)"
 
-        prompt, gif_requested = split_gif_prompt_option(kwargs.get("prompt", ""))
+        prompt = kwargs.get("prompt", "")
+        gif_requested = kwargs.get("gif") is True
         prompt = prompt.strip()
         raw_aspect_ratio = kwargs.get("aspect_ratio")
         raw_resolution = kwargs.get("resolution")

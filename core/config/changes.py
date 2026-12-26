@@ -108,6 +108,10 @@ def migrate_bindings(current, patch, renames, sessions):
     ]:
         if isinstance(row, dict) and "model" in row:
             row["model"] = move(row["model"])
+    for command in merged.get("shortcuts", []):
+        params = command.get("parameters", {})
+        if "model" in params:
+            params["model"] = move(params["model"])
     routing = merged["model_routing"]
     for field in ("model_order", "fallback_models"):
         if field in routing:

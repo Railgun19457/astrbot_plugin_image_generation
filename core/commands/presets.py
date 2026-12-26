@@ -26,15 +26,22 @@ async def preset_command(self, event: AstrMessageEvent):
     )
 
     parts = message_str.split(maxsplit=1)
-    cmd_text = parts[1].strip() if len(parts) > 1 else ""
+    cmd_text = event.get_extra("image_generation_args") or (
+        parts[1].strip() if len(parts) > 1 else ""
+    )
 
     if not cmd_text:
         if not self.config_manager.presets and not self.config_manager.personas:
             yield event.plain_result("📋 当前没有预设或人设")
             return
         shortcuts = {}
-        for alias, target in self.config_manager.template_commands.items():
-            shortcuts.setdefault(target, []).append("/" + alias)
+        for alias, (target, params, _) in self.config_manager.shortcuts.items():
+            for kind, entries in (
+                ("preset", params.presets),
+                ("persona", params.personas),
+            ):
+                for name in entries:
+                    shortcuts.setdefault((kind, name), []).append("/" + alias)
         preset_list = []
         if self.config_manager.presets:
             preset_list.append("📋 预设列表:")
@@ -104,10 +111,15 @@ async def preset_command(self, event: AstrMessageEvent):
         name = cmd_text[3:].strip()
         if not name:
             yield event.plain_result("❌ 格式错误: /预设 删除 名称")
-        elif self.config_manager.delete_preset(name):
-            yield event.plain_result(f"✅ 预设已删除: {name}")
-        else:
-            yield event.plain_result(f"❌ 预设不存在: {name}")
+            return
+        try:
+            removed = self.config_manager.delete_preset(name)
+        except ValueError as exc:
+            yield event.plain_result(f"❌ 请先解除快捷指令引用：{exc}")
+            return
+        yield event.plain_result(
+            f"✅ 预设已删除: {name}" if removed else f"❌ 预设不存在: {name}"
+        )
     else:
         yield event.plain_result(
             "❌ 未知操作\n用法:\n"

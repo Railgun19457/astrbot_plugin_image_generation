@@ -55,6 +55,7 @@ PAGE_CONFIG_KEYS: tuple[str, ...] = (
     "safety_audit",
     "prompt_templates",
     "model_routing",
+    "shortcuts",
     "enable_llm_tool",
     "generation_task_history",
 )
@@ -146,7 +147,6 @@ def default_page_settings() -> dict[str, Any]:
             },
         },
         "prompt_templates": {
-            "prompt_body_template_match": [],
             "preset_templates": [],
             "personas": [],
         },
@@ -159,10 +159,9 @@ def default_page_settings() -> dict[str, Any]:
             "resume_tasks_on_reload": DEFAULT_RESUME_TASKS_ON_RELOAD,
             "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
         },
+        "shortcuts": [],
         "model_routing": {
-            "command_aliases": [],
             "auto_route": False,
-            "same_model_sources": [],
             "prefer_session": True,
             "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,

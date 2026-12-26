@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from astrbot.api import logger
 
 from ...service_protocol import DEFAULT_SOURCE
-from ..generation.options import is_explicit_size, split_gif_prompt_option
+from ..generation.options import is_explicit_size
 from ..generation.submission import GenerationIntent
 from ..references.collector import (
     collect_reference_images_from_templates,
@@ -35,8 +35,7 @@ if TYPE_CHECKING:
     from ...service_protocol import ReferenceImageData, ReferenceImageSource
     from ..adapters.generator import ImageGenerator
 
-from ..generation.preparation import check_admission
-from ..generation.preparation import prepare_prompt as _build_prompt
+from ..generation.preparation import check_admission, prepare_prompt
 
 LOG = log_prefix("PublicAPI")
 _TASK_CREATION_ERROR_CODES = {
@@ -56,6 +55,7 @@ async def submit_image_generation(
     plugin: ImageGenerationPlugin,
     *,
     prompt: str = "",
+    gif_requested: bool = False,
     unified_msg_origin: str | None = None,
     source: str = DEFAULT_SOURCE,
     image_count: int | None = None,
@@ -85,7 +85,6 @@ async def submit_image_generation(
     )
     final_aspect_ratio = aspect_ratio or plugin.config_manager.default_aspect_ratio
     final_resolution = resolution or plugin.config_manager.default_resolution
-    prompt, gif_requested = split_gif_prompt_option(prompt)
 
     (
         final_prompt,
@@ -95,7 +94,7 @@ async def submit_image_generation(
         matched_personas,
         template_images,
         parse_error,
-    ) = _build_prompt(
+    ) = prepare_prompt(
         plugin.config_manager,
         prompt=prompt,
         presets=presets,
@@ -156,7 +155,9 @@ async def submit_image_generation(
             task_id=task_id,
             unified_msg_origin=scope,
             request_source=request_source,
-            generator=generator,
+            generator=generator
+            if not requested_model or requested_model in plugin.config_manager.catalog
+            else None,
         )
 
         candidates = ()

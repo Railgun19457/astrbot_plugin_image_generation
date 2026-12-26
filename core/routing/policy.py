@@ -48,11 +48,11 @@ def select_auto(
     )
 
 
-def scope_for(manager, source, pixels):
+def scope_for(manager, source, pixels, choice):
     if source == "auto":
         return "auto"
     if source in {"explicit", "template"}:
-        return "same_model" if source in manager.same_model_sources else "pinned"
+        return "pinned" if choice in manager.catalog else "same_model"
     return "pinned" if pixels else "configured"
 
 
@@ -66,6 +66,7 @@ def failover(manager, key, record):
     if scope == "configured":
         return configured
     candidates = [row for row in configured if row[1] == "cross_channel"]
+    candidates = [row for row in candidates if manager.catalog[row[0]]["selectable"]]
     if (
         scope == "same_model"
         or not manager.model_routing_settings.enable_fallback_models
@@ -82,7 +83,8 @@ def failover(manager, key, record):
         ):
             continue
         if (
-            candidate.split("/", 1)[-1] == key.split("/", 1)[-1]
+            profile["logical_id"].casefold()
+            == manager.catalog[key]["logical_id"].casefold()
             and not manager.model_routing_settings.enable_cross_channel_retry
         ):
             continue

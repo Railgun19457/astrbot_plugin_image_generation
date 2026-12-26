@@ -13,7 +13,6 @@ from ..oauth import CodexOAuthStore
 from ..routing.catalog import profiles
 from ..shared.constants import (
     ALL_LLM_TOOLS,
-    ALL_PROMPT_BODY_TEMPLATE_MATCH_ITEMS,
     ALL_RESULT_INFO_ITEMS,
     DEFAULT_ASPECT_RATIO,
     DEFAULT_AUDIT_MAX_RETRY_ATTEMPTS,
@@ -44,8 +43,6 @@ from ..shared.constants import (
     LLM_TOOL_PRESET_EDIT,
     LLM_TOOL_PRESET_QUERY,
     LLM_TOOL_TASK_MANAGEMENT,
-    PROMPT_BODY_MATCH_PERSONA,
-    PROMPT_BODY_MATCH_PRESET,
     RESULT_INFO_COUNT,
     RESULT_INFO_DURATION,
     RESULT_INFO_MODEL,
@@ -176,20 +173,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             fallback_runtime_cfg,
         )
         self.catalog = profiles(all_provider_configs)
-        self.shortcuts = {
-            cmd.casefold(): key
-            for key, row in self.catalog.items()
-            for cmd in row["shortcut_commands"]
-        }
-        from ..model_command import command_aliases
-
-        self.command_aliases = command_aliases(model_routing_cfg, self.shortcuts)
         self.show_route = model_routing_cfg.get("show_route") is True
-        self.same_model_sources = {
-            s
-            for s in ("explicit", "template")
-            if s in (model_routing_cfg.get("same_model_sources") or [])
-        }
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         self._all_provider_configs = all_provider_configs
@@ -213,23 +197,22 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 prompt_templates_cfg.get("preset_templates", []),
             ),
             personas=self._load_personas(prompt_templates_cfg.get("personas", [])),
-            prompt_body_template_match=self._parse_prompt_body_template_match(
-                prompt_templates_cfg
-            ),
             enabled_llm_tools=set(self._page_settings["enable_llm_tool"]),
         )
 
-        self._refresh_template_commands()
+        self.command_index, self.shortcuts = self._compile_commands(
+            self._page_settings, self.catalog, self.presets, self.personas
+        )
         return self._plugin_config
 
-    def _refresh_template_commands(self):
-        from ..model_command import template_commands
+    @staticmethod
+    def _compile_commands(settings, catalog, presets, personas, *, check_host=False):
+        from ..commands.parser import name_index
+        from ..model_command import compile_shortcuts
 
-        self.template_commands = template_commands(
-            self.presets,
-            self.personas,
-            set(self.shortcuts) | self.command_aliases,
-            self._get_config_section("prompt_templates").get("shortcuts_enabled"),
+        index = name_index(catalog, presets, personas)
+        return index, compile_shortcuts(
+            settings.get("shortcuts", []), index, check_host=check_host
         )
 
     def _save_page_settings(self) -> None:
@@ -455,19 +438,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         valid_items = set(ALL_RESULT_INFO_ITEMS)
         return {item for item in selected if item in valid_items}
 
-    def _parse_prompt_body_template_match(self, cfg: dict[str, Any]) -> set[str]:
-        """Parse selected prompt-body template match kinds.
-
-        Args:
-            cfg: Prompt template config section.
-
-        Returns:
-            Selected match kinds. Empty means prompt-body matching is off.
-        """
-        selected = self._parse_string_list(cfg.get("prompt_body_template_match", []))
-        valid_items = set(ALL_PROMPT_BODY_TEMPLATE_MATCH_ITEMS)
-        return {item for item in selected if item in valid_items}
-
     def _parse_safety_audit_settings(self, cfg: dict[str, Any]) -> SafetyAuditSettings:
         """Parse prompt and image audit settings."""
         prompt_audit_cfg = self._get_nested_section(cfg, "prompt_audit")
@@ -681,52 +651,14 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 self._parse_model_routing_settings(next_page["model_routing"]),
                 sessions,
             )
-        from ..model_command import (
-            command_aliases,
-            occupied_commands,
-            template_commands,
-        )
-
-        sources = next_page["model_routing"].get("same_model_sources", [])
-        if not isinstance(sources, list) or any(
-            v not in ("explicit", "template") for v in sources
-        ):
-            raise ValueError("同名模型切换范围无效")
-        taken = occupied_commands()
-        shortcuts = {
-            name.casefold() for p in catalog.values() for name in p["shortcut_commands"]
-        }
-        aliases = command_aliases(next_page.get("model_routing", {}), shortcuts)
         templates = next_page.get("prompt_templates", {})
-        enabled = templates.get("shortcuts_enabled")
-        if enabled is not None and not isinstance(enabled, bool):
-            raise ValueError("模板快捷指令开关应为布尔值")
-        for key, field in (
-            ("preset_templates", "preset_name"),
-            ("personas", "persona_name"),
-        ):
-            seen = {}
-            for item in templates.get(key, []):
-                if not isinstance(item, dict):
-                    continue
-                name = str(item.get(field) or item.get("name") or "").strip()
-                active = item.get("shortcut_enabled") if enabled is None else enabled
-                if name in seen and (seen[name] or active):
-                    raise ValueError(f"启用快捷指令的模板名称重复：{name}")
-                seen[name] = active
-        commands = template_commands(
+        self._compile_commands(
+            next_page,
+            catalog,
             self._load_presets(templates.get("preset_templates", [])),
             self._load_personas(templates.get("personas", [])),
-            shortcuts | aliases,
-            enabled,
+            check_host=True,
         )
-        conflicts = (aliases | set(commands)) & taken
-        if conflicts:
-            raise ValueError("生图指令与已有命令冲突：" + ", ".join(sorted(conflicts)))
-        for row in catalog.values():
-            for command in row["shortcut_commands"]:
-                if command.casefold() in taken:
-                    raise ValueError(f"快捷指令与已注册命令冲突: {command}")
         if self._oauth_store is not None:
             self._oauth_store.prepare_providers(next_page.get("api_providers"))
 
@@ -812,24 +744,19 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         seen: set[str] = {primary} if primary else set()
         candidates: list[tuple[str, str, AdapterConfig]] = []
 
-        if routing.enable_cross_channel_retry and "/" in primary:
-            _, primary_model_name = primary.split("/", 1)
-            primary_model_name = primary_model_name.strip()
-            if primary_model_name:
-                for candidate_key in self.available_models:
-                    if candidate_key in seen or "/" not in candidate_key:
-                        continue
-                    _, cand_model_name = candidate_key.split("/", 1)
-                    if cand_model_name.strip() != primary_model_name:
-                        continue
-                    cfg = self.resolve_adapter_config(
-                        candidate_key,
-                        fallback_to_default=False,
-                        require_listed_model=True,
-                    )
-                    if cfg is not None:
-                        seen.add(candidate_key)
-                        candidates.append((candidate_key, "cross_channel", cfg))
+        if routing.enable_cross_channel_retry and primary in self.catalog:
+            group = self.catalog[primary]["logical_id"].casefold()
+            for key in sorted(
+                self.available_models, key=lambda k: -self.catalog[k]["priority"]
+            ):
+                if key in seen or self.catalog[key]["logical_id"].casefold() != group:
+                    continue
+                cfg = self.resolve_adapter_config(
+                    key, fallback_to_default=False, require_listed_model=True
+                )
+                if cfg is not None:
+                    seen.add(key)
+                    candidates.append((key, "cross_channel", cfg))
 
         if routing.enable_fallback_models:
             fallback_keys = (
@@ -882,30 +809,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     @property
     def personas(self) -> dict[str, PersonaTemplate]:
         """Return configured persona templates."""
-        return self._plugin_config.personas
-
-    @property
-    def prompt_body_template_match(self) -> set[str]:
-        """Return selected prompt-body template match kinds."""
-        return self._plugin_config.prompt_body_template_match
-
-    @property
-    def match_templates_in_prompt_body(self) -> bool:
-        """Return whether any prompt-body template matching is enabled."""
-        return bool(self._plugin_config.prompt_body_template_match)
-
-    def prompt_body_presets(self) -> dict[str, PresetTemplate]:
-        """Return presets scanned in prompt body, or empty when disabled."""
-        selected = self._plugin_config.prompt_body_template_match
-        if PROMPT_BODY_MATCH_PRESET not in selected:
-            return {}
-        return self._plugin_config.presets
-
-    def prompt_body_personas(self) -> dict[str, PersonaTemplate]:
-        """Return personas scanned in prompt body, or empty when disabled."""
-        selected = self._plugin_config.prompt_body_template_match
-        if PROMPT_BODY_MATCH_PERSONA not in selected:
-            return {}
         return self._plugin_config.personas
 
     @property

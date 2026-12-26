@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from ..tasks.models import GenerationTaskCreationError
 from ..templates.prompts import (
     build_generation_prompt,
-    extract_templates_from_prompt,
     normalize_name_items,
     resolve_named_templates,
 )
@@ -102,30 +101,6 @@ def prepare_prompt(
         return "", aspect_ratio, resolution, [], [], [], error
     template_images.extend(persona_images)
     extra_prompt = str(prompt or "").strip()
-    if config_manager.match_templates_in_prompt_body:
-        (
-            extra_prompt,
-            aspect_ratio,
-            resolution,
-            extra_preset_prompts,
-            extra_persona_prompts,
-            extra_presets,
-            extra_personas,
-            extra_template_images,
-        ) = extract_templates_from_prompt(
-            extra_prompt,
-            config_manager.prompt_body_presets(),
-            config_manager.prompt_body_personas(),
-            aspect_ratio=aspect_ratio,
-            resolution=resolution,
-            skip_names=[*matched_presets, *matched_personas],
-        )
-        preset_prompts.extend(extra_preset_prompts)
-        persona_prompts.extend(extra_persona_prompts)
-        matched_presets.extend(extra_presets)
-        matched_personas.extend(extra_personas)
-        template_images.extend(extra_template_images)
-
     if fixed_aspect_ratio:
         aspect_ratio = fixed_aspect_ratio
     if fixed_resolution:

@@ -26,6 +26,8 @@ async def model_command(self, event: AstrMessageEvent):
 
     message_str = (event.message_str or "").strip()
     cmd_parts = message_str.split(maxsplit=1)
+    if args := event.get_extra("image_generation_args"):
+        cmd_parts = ["生图模型", args]
     arg_text = cmd_parts[1].strip() if len(cmd_parts) > 1 else ""
     tokens = arg_text.split() if arg_text else []
 
@@ -54,7 +56,11 @@ async def model_command(self, event: AstrMessageEvent):
                 p["display_name"],
                 "、".join(p["aliases"]),
                 p["description"],
-                " ".join("/" + s for s in p["shortcut_commands"]),
+                " ".join(
+                    "/" + alias
+                    for alias, (_, params, _) in self.config_manager.shortcuts.items()
+                    if params.model == model
+                ),
             ]
             if any(details):
                 lines.append(

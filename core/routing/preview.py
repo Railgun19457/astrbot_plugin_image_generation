@@ -33,6 +33,7 @@ def preview(catalog, query, routing):
         rows.append(
             dict(
                 model=key,
+                logical_id=p["logical_id"],
                 reason=reason,
                 matches=matched_terms(p, str(query.get("prompt", ""))),
                 priority=p["priority"],

@@ -36,6 +36,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self,
         *,
         prompt: str = "",
+        gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
         image_count: int | None = None,
@@ -55,6 +56,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         result = await submit_image_generation(
             self._plugin,
             prompt=prompt,
+            gif_requested=gif_requested,
             unified_msg_origin=unified_msg_origin,
             source=source,
             image_count=image_count,
@@ -194,6 +196,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self,
         *,
         prompt: str = "",
+        gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
         image_count: int | None = None,
@@ -214,6 +217,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         """Submit an image generation task and wait for local image file paths."""
         submit_result = await self.submit_generation_task(
             prompt=prompt,
+            gif_requested=gif_requested,
             unified_msg_origin=unified_msg_origin,
             source=source,
             image_count=image_count,

@@ -14,7 +14,7 @@ class ModelConfigError(ValueError):
 
 
 AUTO = {"自动", "auto"}
-LISTS = ("aliases", "shortcut_commands", "tags", "aspect_ratios", "resolutions")
+LISTS = ("aliases", "tags", "aspect_ratios", "resolutions")
 SWITCHES = ("auto_select", "selectable", "enabled", "text_to_image", "edit", "gif")
 
 
@@ -88,11 +88,6 @@ def model_row(provider, model):
 
 def profiles(providers):
     result = {}
-    used = {
-        "aliases": set(AUTO),
-        "shortcut_commands": set(AUTO)
-        | {"生图", "生图任务", "生图模型", "生图取消", "预设"},
-    }
     for provider in providers:
         rows = provider.extra.get("model_profiles", {})
         if not isinstance(rows, dict):
@@ -127,16 +122,6 @@ def profiles(providers):
                 ):
                     raise ModelConfigError(f"{key} {field} 应为非空字符串列表")
                 data[field] = [v.strip() for v in values]
-                if field in used:
-                    for v in data[field]:
-                        if (
-                            not re.fullmatch(r"[\w.-]{1,64}", v)
-                            or v.casefold() in used[field]
-                        ):
-                            raise ModelConfigError(
-                                f"{key} 别名或快捷指令非法、保留或重复: {v}"
-                            )
-                        used[field].add(v.casefold())
             # Older forms allowed pixel pairs to be entered as resolution tiers.
             if native:
                 for value in data["resolutions"][:]:
@@ -216,21 +201,40 @@ def profiles(providers):
                     "sizes",
                 )
             }
+            logical = manual.get("logical_id") or model
+            if not isinstance(logical, str) or not logical.strip():
+                raise ModelConfigError(f"{key} 逻辑模型 ID 无效")
+            data["logical_id"] = logical.strip()
             result[key] = data
     return result
 
 
+def channels(catalog, choice):
+    if not choice:
+        return []
+    name = choice.casefold()
+    exact = [key for key in catalog if key.casefold() == name]
+    if exact:
+        return exact
+    groups = {
+        row["logical_id"].casefold()
+        for row in catalog.values()
+        if name
+        in {
+            s.casefold()
+            for s in (row["logical_id"], row["display_name"], *row["aliases"])
+        }
+    }
+    if len(groups) > 1:
+        raise ModelConfigError(f"模型「{choice}」存在歧义，请指定供应商/模型")
+    return sorted(
+        (k for k, p in catalog.items() if p["logical_id"].casefold() in groups),
+        key=lambda k: -catalog[k]["priority"],
+    )
+
+
 def resolve_choice(catalog, choice):
-    if choice in catalog:
-        return choice
-    hits = [
-        key
-        for key, p in catalog.items()
-        if choice.casefold() in map(str.casefold, p["aliases"])
-    ]
-    if len(hits) > 1:
-        raise ModelConfigError("模型别名冲突，请管理员修改")
-    return hits[0] if hits else choice
+    return next(iter(channels(catalog, choice)), choice)
 
 
 def select_size(profile, ratio, resolution, pixels=""):

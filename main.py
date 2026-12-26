@@ -93,7 +93,14 @@ class ImageGenerationPlugin(
             settings_file=self.data_dir / "settings.json",
             oauth_store=self.codex_oauth_store,
         )
-        self.generate_image_command.image_filter.manager = self.config_manager
+        for command in (
+            self.generate_image_command,
+            self.image_task_command,
+            self.cancel_image_task_command,
+            self.model_command,
+            self.preset_command,
+        ):
+            command.image_filter.manager = self.config_manager
         self.session_model_store = SessionModelStore(
             self.data_dir / "session_models.json"
         )
@@ -441,13 +448,13 @@ class ImageGenerationPlugin(
 
     # Command handlers.
 
-    @filter.command("生图任务")
+    @image_command("生图任务")
     async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
         """Show image generation tasks or one task detail."""
         async for result in tasks.image_task_command(self, event, task_id):
             yield result
 
-    @filter.command("生图取消")
+    @image_command("生图取消")
     async def cancel_image_task_command(
         self, event: AstrMessageEvent, task_id: str = ""
     ):
@@ -455,19 +462,19 @@ class ImageGenerationPlugin(
         async for result in tasks.cancel_image_task_command(self, event, task_id):
             yield result
 
-    @image_command
+    @image_command("生图")
     async def generate_image_command(self, event: AstrMessageEvent):
         """Handle the image generation command."""
         async for result in generate.generate_image_command(self, event):
             yield result
 
-    @filter.command("生图模型")
+    @image_command("生图模型")
     async def model_command(self, event: AstrMessageEvent):
         """View or switch the image generation model for current session or globally."""
         async for result in models.model_command(self, event):
             yield result
 
-    @filter.command("预设")
+    @image_command("预设")
     async def preset_command(self, event: AstrMessageEvent):
         """Manage image generation presets."""
         async for result in presets.preset_command(self, event):

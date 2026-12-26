@@ -6,10 +6,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 from ..commands.parser import parse_command
-from ..generation.options import (
-    is_explicit_size,
-)
-from ..generation.preparation import check_admission
+from ..generation.preparation import check_admission, prepare_prompt
 from ..generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from ..generation.submission import GenerationIntent
 from ..references.collector import (
@@ -48,9 +45,11 @@ async def generate_image_command(self, event: AstrMessageEvent):
 
     try:
         parsed = parse_command(
-            user_input, event.get_extra("image_generation_shortcut") or ""
+            user_input,
+            self.config_manager.command_index,
+            event.get_extra("image_generation_shortcut"),
         )
-        choice = parsed.choice
+        choice = parsed.model
         auto = choice.casefold() in AUTO
         if auto and not self.config_manager.auto_route:
             raise ValueError("自动选择模型未启用")
@@ -66,13 +65,11 @@ async def generate_image_command(self, event: AstrMessageEvent):
         yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
         return
     edit = parsed.edit
-    options = parsed.options
-    raw_prompt = options.prompt
+    raw_prompt = parsed.prompt
     # 引用消息或转发卡片本身也能作为素材，此时允许不写文字直接生图。
-    target = event.get_extra("image_generation_template")
     if (
-        not target
-        and not parsed.templates
+        not parsed.presets
+        and not parsed.personas
         and not raw_prompt
         and not has_quoted_text_source(event)
     ):
@@ -86,32 +83,32 @@ async def generate_image_command(self, event: AstrMessageEvent):
         yield event.plain_result("❌ 生图生成器未初始化")
         return
 
-    gif_requested = options.gif_requested
+    gif_requested = parsed.gif
     pixels = parsed.pixels
     image_count = self.normalize_image_count(parsed.count)
-    try:
-        (
-            prompt,
-            aspect_ratio,
-            resolution,
-            matched_presets,
-            matched_personas,
-            template_images,
-        ) = self._parse_command_prompt_templates(
-            raw_prompt,
-            self.config_manager.default_aspect_ratio,
-            self.config_manager.default_resolution,
-            target=target,
-            explicit=parsed.templates,
-            literal=parsed.literal,
-        )
-    except ValueError as exc:
-        yield event.plain_result(f"❌ {exc}")
+    (
+        prompt,
+        aspect_ratio,
+        resolution,
+        matched_presets,
+        matched_personas,
+        template_images,
+        error,
+    ) = prepare_prompt(
+        self.config_manager,
+        prompt=raw_prompt,
+        presets=list(parsed.presets),
+        personas=list(parsed.personas),
+        aspect_ratio=self.config_manager.default_aspect_ratio,
+        resolution=self.config_manager.default_resolution,
+        fixed_aspect_ratio=parsed.ratio,
+        fixed_resolution=parsed.resolution,
+    )
+    if error:
+        yield event.plain_result(f"❌ {error}")
         return
-    if is_explicit_size(options.aspect_ratio):
-        aspect_ratio = str(options.aspect_ratio)
-    if is_explicit_size(options.resolution):
-        resolution = str(options.resolution)
+    if pixels:
+        aspect_ratio = resolution = ""
     preset_or_persona, preset_label = format_template_summary(
         matched_presets,
         matched_personas,
@@ -168,6 +165,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
         if (
             images_data
             and not auto
+            and (not choice or choice in self.config_manager.catalog)
             and not (
                 session_generator.adapter.get_capabilities()
                 & ImageCapability.IMAGE_TO_IMAGE
@@ -191,14 +189,20 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 pixels=pixels,
             )
 
-        if edit and (
-            not reference_image_count
-            or not self.config_manager.catalog.get(session_model_key, {}).get("edit")
+        if (
+            edit
+            and (not choice or choice in self.config_manager.catalog)
+            and (
+                not reference_image_count
+                or not self.config_manager.catalog.get(session_model_key, {}).get(
+                    "edit"
+                )
+            )
         ):
             raise GenerationTaskCreationError(
                 "rejected", "编辑需要参考图和支持编辑的模型"
             )
-        self.submit_intent(
+        record = self.submit_intent(
             GenerationIntent(
                 task_id=task_id,
                 source="指令",
@@ -214,13 +218,13 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 presets=matched_presets,
                 personas=matched_personas,
                 source_event=event,
-                gif_requested=gif_requested or options.gif_requested,
+                gif_requested=gif_requested,
                 model=session_model_key,
-                requested_model=session_model_key if choice else None,
+                requested_model=session_model_key if auto else choice or None,
                 selection_source="auto"
                 if auto
                 else "explicit"
-                if parsed.choice
+                if parsed.model
                 else "template"
                 if choice
                 else "default",
@@ -229,6 +233,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 pixels=pixels,
             )
         )
+        session_model_key = record.model
     except GenerationTaskCreationError as exc:
         if exc.code == "rate_limited":
             if exc.message:
