@@ -81,13 +81,6 @@ class CodexOAuthAdapter(BaseImageAdapter):
     def _responses_url(self) -> str:
         return f"{self.DEFAULT_BASE_URL}/responses"
 
-    def _is_retryable_error(self, error: str) -> bool:
-        if self._extract_status_code(error) == 401 or error.startswith(
-            "Codex OAuth 授权失败:"
-        ):
-            return False
-        return super()._is_retryable_error(error)
-
     def _get_output_format(self) -> str:
         return str(self.config.extra.get("output_format") or "").strip().lower()
 
@@ -147,7 +140,9 @@ class CodexOAuthAdapter(BaseImageAdapter):
             return await self._generate_authenticated(request, store)
         except (OAuthCredentialsChanged, OAuthTokenRejected) as exc:
             return GenerationResult(
-                error=f"Codex OAuth 授权失败: {safe_log_error_body(exc)}"
+                error_code="authentication",
+                stop_failover=True,
+                error=f"Codex OAuth 授权失败: {safe_log_error_body(exc)}",
             )
         except Exception as exc:  # noqa: BLE001
             return GenerationResult(error=safe_log_error_body(exc))
@@ -228,9 +223,13 @@ class CodexOAuthAdapter(BaseImageAdapter):
             )
 
         if error:
-            return GenerationResult(error=error)
+            if not status or 200 <= status < 300:
+                return GenerationResult.terminal(
+                    error, "submission_unknown" if not status else "accepted"
+                )
+            return GenerationResult(error=error, http_status=status)
         if not response_data:
-            return GenerationResult(error="Codex OAuth 响应为空")
+            return GenerationResult.terminal("Codex OAuth 响应为空")
 
         images = self._extract_images_from_response(response_data, request.task_id)
         if images:
@@ -244,7 +243,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
             f"{self._get_log_prefix(request.task_id)} Codex OAuth 响应未包含可提取的图片数据 "
             f"(status={response_data.get('status')}, output_types={output_types})"
         )
-        return GenerationResult(error="Codex OAuth 响应未包含可提取的图片数据")
+        return GenerationResult.terminal("Codex OAuth 响应未包含可提取的图片数据")
 
     def _build_payload(
         self,

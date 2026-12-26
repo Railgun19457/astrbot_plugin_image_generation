@@ -87,3 +87,11 @@ class GenerationResult:
     error: str | None = None
     auxiliary_images: list[bytes] = field(default_factory=list)
     stop_failover: bool = False
+    error_code: str = ""
+    retryable: bool | None = None
+    http_status: int | None = None
+
+    @classmethod
+    def terminal(cls, message: str, code: str = "accepted") -> "GenerationResult":
+        """No further submission when an upstream job exists or may exist."""
+        return cls(error=message, error_code=code, retryable=False, stop_failover=True)

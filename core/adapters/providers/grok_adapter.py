@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 import base64
-import time
 from typing import Any
 
 from astrbot.api import logger
 
 from ...adapters.base import BaseImageAdapter
 from ...shared.constants import UNSPECIFIED_OPTION
-from ...shared.logging import safe_log_error_body
 from ...shared.types import (
     AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
 )
+from ..images_http import post_images
 
 # xAI official multi-image editing supports up to 3 source images.
 MAX_EDIT_IMAGES = 3
@@ -55,9 +54,7 @@ class GrokAdapter(BaseImageAdapter):
 
     async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation or edit request."""
-        start_time = time.time()
         payload = self._build_payload(request)
-        session = self._get_session()
         url = self._endpoint_url(
             "/images/edits" if request.images else "/images/generations"
         )
@@ -68,30 +65,7 @@ class GrokAdapter(BaseImageAdapter):
         self._log_request_overview(request, url, payload=payload)
         self._log_debug_json("请求", payload, request.task_id)
 
-        try:
-            async with session.post(
-                url,
-                json=payload,
-                headers=headers,
-                proxy=self.proxy,
-                timeout=self._get_timeout(),
-            ) as resp:
-                duration = time.time() - start_time
-                self._log_response_status(request, resp.status, duration)
-                if resp.status != 200:
-                    error_text = await resp.text()
-                    self._log_debug_json_text("响应", error_text, request.task_id)
-                    self._log_api_error(request, resp.status, duration, error_text)
-                    return GenerationResult(
-                        error=self._format_api_error_message(resp.status, error_text)
-                    )
-
-                data = await self._read_response_json(resp, request.task_id)
-                return await self._extract_images(data)
-        except Exception as e:
-            duration = time.time() - start_time
-            self._log_request_exception(request, duration, e)
-            return GenerationResult(error=safe_log_error_body(e))
+        return await post_images(self, request, url, headers, json=payload)
 
     def _endpoint_url(self, end_point: str) -> str:
         """Build an xAI v1 image endpoint URL."""
@@ -177,7 +151,9 @@ class GrokAdapter(BaseImageAdapter):
             return None
         return value if value in ACCEPTED_RESOLUTIONS else None
 
-    async def _extract_images(self, response: dict) -> GenerationResult:
+    async def _extract_images(
+        self, response: dict, task_id: str | None = None
+    ) -> GenerationResult:
         """Extract image bytes from the response payload."""
         if "data" not in response:
             return GenerationResult(error="响应中未找到 data 字段")

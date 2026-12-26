@@ -31,6 +31,7 @@ from ...shared.types import (
     ImageCapability,
     ImageData,
 )
+from ..retry import can_repeat_http
 from ..runtime import AttemptRuntime
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
@@ -75,10 +76,13 @@ class CustomHTTPAdapter(BaseImageAdapter):
                     return GenerationResult(images=await worker._run())
             return GenerationResult(images=await worker._run())
         except ProtocolError as exc:
-            return GenerationResult(error=str(exc), stop_failover=True)
+            return GenerationResult.terminal(str(exc), "protocol")
         except TimeoutError:
             return GenerationResult(
-                error="HTTP 任务超时，远端结果待核实", stop_failover=True
+                error="HTTP 任务超时，远端结果待核实",
+                error_code="submission_unknown",
+                retryable=False,
+                stop_failover=True,
             )
         except (
             aiohttp.ClientError,
@@ -261,7 +265,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                             ):
                                 raise ProtocolError("提交返回业务错误")
                             return data
-                        elif status < 500 or submit or name == "cancel":
+                        elif not can_repeat_http(name, status):
                             if submit and status in (
                                 400,
                                 401,
@@ -277,7 +281,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                                 self._note("rejected")
                             raise ProtocolError(f"{name} HTTP {status}")
             except (aiohttp.ClientError, TimeoutError):
-                if submit or name == "cancel":
+                if not can_repeat_http(name, None):
                     raise ProtocolError(f"{name} 响应丢失，结果待核实") from None
             if attempt + 1 == self.max_retry_attempts or name == "cancel":
                 raise ProtocolError(f"{name} 请求失败或被限流")

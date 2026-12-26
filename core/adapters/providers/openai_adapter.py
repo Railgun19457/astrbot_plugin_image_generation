@@ -17,6 +17,7 @@ from ...generation.image_utils import detect_mime_type
 from ...shared.constants import UNSPECIFIED_OPTION
 from ...shared.logging import safe_log_error_body, safe_log_url
 from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
+from ..retry import transport_failure
 
 _COMPLETED_REQUEST_ERROR = "生成请求已完成，请勿自动重试"
 _MAX_IMAGE_URL_LENGTH = 20_971_520
@@ -203,7 +204,8 @@ class OpenAIAdapter(BaseImageAdapter):
                     self._log_debug_json_text("响应", error_text, request.task_id)
                     self._log_api_error(request, resp.status, duration, error_text)
                     return GenerationResult(
-                        error=self._format_api_error_message(resp.status, error_text)
+                        http_status=resp.status,
+                        error=self._format_api_error_message(resp.status, error_text),
                     )
                 received_success = True
                 if "text/event-stream" in resp.headers.get("Content-Type", "").lower():
@@ -230,7 +232,7 @@ class OpenAIAdapter(BaseImageAdapter):
             error_detail = safe_log_error_body(e) or type(e).__name__
             if received_success:
                 return self._unusable_result(error_detail)
-            return GenerationResult(error=error_detail)
+            return transport_failure(e, error_detail)
 
     async def _read_stream_response(
         self, response: aiohttp.ClientResponse, task_id: str | None
@@ -514,10 +516,4 @@ class OpenAIAdapter(BaseImageAdapter):
 
     @staticmethod
     def _unusable_result(detail: str) -> GenerationResult:
-        return GenerationResult(error=f"{_COMPLETED_REQUEST_ERROR}：{detail}")
-
-    def _is_retryable_error(self, error: str) -> bool:
-        """Avoid resubmitting a generation whose result is already unusable."""
-        return not error.startswith(
-            _COMPLETED_REQUEST_ERROR
-        ) and super()._is_retryable_error(error)
+        return GenerationResult.terminal(f"{_COMPLETED_REQUEST_ERROR}：{detail}")

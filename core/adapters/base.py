@@ -32,9 +32,9 @@ from ..shared.types import (
     GenerationResult,
     ImageCapability,
 )
+from .retry import classify, retry_delay
 from .runtime import AttemptRuntime
 
-API_STATUS_ERROR_PATTERN = re.compile(r"API 错误\s*\((\d{3})\)")
 DEBUG_JSON_STRING_LIMIT = 1000
 DEBUG_JSON_EDGE_CHARS = 120
 DEBUG_JSON_LIST_LIMIT = 50
@@ -369,7 +369,7 @@ class BaseImageAdapter(abc.ABC):
         Override `_pre_generate()` when provider-specific prechecks are needed.
         """
         if self.requires_api_key and not self.api_keys:
-            return GenerationResult(images=None, error="未配置 API Key")
+            return GenerationResult.terminal("未配置 API Key", "authentication")
 
         prefix = self._get_log_prefix(request.task_id)
         logger.debug(
@@ -389,6 +389,8 @@ class BaseImageAdapter(abc.ABC):
             logger.warning(
                 f"{prefix} 生图请求预检查未通过: {safe_log_text(pre_result.error)}"
             )
+            pre_result.error_code = "validation"
+            pre_result.retryable = False
             return pre_result
 
         last_error = "未配置 API Key"
@@ -413,6 +415,11 @@ class BaseImageAdapter(abc.ABC):
                 else nullcontext()
             ):
                 attempt_result = await self._generate_once(request)
+            classify(
+                attempt_result,
+                self.non_retryable_status_codes,
+                self.non_retryable_error_keywords,
+            )
             if attempt_result.images or attempt_result.stop_failover:
                 return attempt_result
             last_error = attempt_result.error or "生成失败"
@@ -420,9 +427,7 @@ class BaseImageAdapter(abc.ABC):
                 f"{prefix} 生图请求尝试失败 ({attempt + 1}/{self.max_retry_attempts}): "
                 f"{safe_log_text(last_error, 200)}"
             )
-            if self._extract_status_code(last_error) in {401, 403}:
-                return GenerationResult(error=last_error, stop_failover=True)
-            if not self._is_retryable_error(last_error):
+            if not attempt_result.retryable:
                 logger.warning(
                     f"{prefix} 生图请求错误不可重试，停止重试: "
                     + format_cn_log_fields(
@@ -433,18 +438,15 @@ class BaseImageAdapter(abc.ABC):
                         错误=safe_log_error_body(last_error, 200),
                     )
                 )
-                return GenerationResult(images=None, error=last_error)
+                return attempt_result
             if attempt < self.max_retry_attempts - 1:
-                if self.config.extra.get("retry_policy") == "custom":
-                    await asyncio.sleep(
-                        self.config.extra.get("retry_backoff_ms", 1000) / 1000
-                    )
-                    continue
-                self._rotate_api_key()
-                # Apply exponential backoff after rotating through all keys.
-                key_count = max(1, len(self.api_keys))
-                if (attempt + 1) % key_count == 0:
-                    await asyncio.sleep(min(2 ** ((attempt + 1) // key_count), 10))
+                rotate, delay = retry_delay(
+                    self.config.extra, attempt + 1, len(self.api_keys)
+                )
+                if rotate:
+                    self._rotate_api_key()
+                if delay:
+                    await asyncio.sleep(delay)
 
         logger.warning(
             f"{prefix} 生图请求全部重试失败: "
@@ -454,20 +456,8 @@ class BaseImageAdapter(abc.ABC):
                 错误=safe_log_error_body(last_error, 200),
             )
         )
-        return GenerationResult(images=None, error=f"重试失败: {last_error}")
-
-    def _is_retryable_error(self, error: str) -> bool:
-        """Return whether an adapter error should be retried."""
-        if not error:
-            return True
-
-        if status_code := self._extract_status_code(error):
-            return status_code not in self.non_retryable_status_codes
-
-        normalized_error = error.lower()
-        return not any(
-            keyword in normalized_error for keyword in self.non_retryable_error_keywords
-        )
+        attempt_result.error = f"重试失败: {last_error}"
+        return attempt_result
 
     def _decode_base64_image(
         self, value: Any, task_id: str | None = None
@@ -490,16 +480,6 @@ class BaseImageAdapter(abc.ABC):
             logger.warning(
                 f"{self._get_log_prefix(task_id)} Base64 解码失败: {safe_log_error_body(exc)}"
             )
-            return None
-
-    def _extract_status_code(self, error: str) -> int | None:
-        """Extract an HTTP status code from a normalized adapter error."""
-        match = API_STATUS_ERROR_PATTERN.search(error)
-        if not match:
-            return None
-        try:
-            return int(match.group(1))
-        except ValueError:
             return None
 
     def _pre_generate(self, _request: AdapterRequest) -> GenerationResult | None:

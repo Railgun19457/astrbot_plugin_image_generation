@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import time
 from typing import Any, ClassVar
 
 from astrbot.api import logger
@@ -19,6 +18,7 @@ from ...shared.types import (
     ImageCapability,
     ImageData,
 )
+from ..images_http import post_images
 
 
 class SiliconFlowAdapter(BaseImageAdapter):
@@ -58,9 +58,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
 
     async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
-        start_time = time.time()
         payload = self._build_payload(request)
-        session = self._get_session()
 
         base = self.base_url or self.DEFAULT_BASE_URL
         url = f"{base.rstrip('/')}/v1/images/generations"
@@ -72,30 +70,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
         self._log_request_overview(request, url, payload=payload)
         self._log_debug_json("请求", payload, request.task_id)
 
-        try:
-            async with session.post(
-                url,
-                json=payload,
-                headers=headers,
-                proxy=self.proxy,
-                timeout=self._get_timeout(),
-            ) as resp:
-                duration = time.time() - start_time
-                self._log_response_status(request, resp.status, duration)
-                if resp.status != 200:
-                    error_text = await resp.text()
-                    self._log_debug_json_text("响应", error_text, request.task_id)
-                    self._log_api_error(request, resp.status, duration, error_text)
-                    return GenerationResult(
-                        error=self._format_api_error_message(resp.status, error_text)
-                    )
-
-                data = await self._read_response_json(resp, request.task_id)
-                return await self._extract_images(data, request.task_id)
-        except Exception as exc:  # noqa: BLE001
-            duration = time.time() - start_time
-            self._log_request_exception(request, duration, exc)
-            return GenerationResult(error=safe_log_error_body(exc))
+        return await post_images(self, request, url, headers, json=payload)
 
     def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the SiliconFlow image generation request payload."""

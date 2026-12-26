@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import base64
-import time
 
-import aiohttp
 from astrbot.api import logger
 
 from ...adapters.base import BaseImageAdapter
@@ -14,6 +12,7 @@ from ...shared.constants import (
 )
 from ...shared.logging import safe_log_error_body
 from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
+from ..images_http import post_images
 
 
 class GeminiAdapter(BaseImageAdapter):
@@ -30,20 +29,22 @@ class GeminiAdapter(BaseImageAdapter):
     async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         payload = self._build_payload(request)
-        session = self._get_session()
-        response = await self._make_request(session, payload, request)
-        if response is None:
-            return GenerationResult(error="API 请求失败")
-        if response_error := response.get("error"):
-            if isinstance(response_error, dict):
-                message = response_error.get("message") or response_error.get("code")
-                return GenerationResult(error=str(message or response_error))
-            return GenerationResult(error=str(response_error))
+        url = f"{self.base_url or self.DEFAULT_BASE_URL}/v1beta/models/{self.model}:generateContent"
+        api_key = self._get_current_api_key()
+        self._log_request_overview(
+            request,
+            url,
+            payload=payload,
+            extra={"API Key": "已配置" if api_key else "未配置"},
+        )
+        self._log_debug_json("请求", payload, request.task_id)
 
-        images = self._extract_images(response, request.task_id)
-        if images:
-            return GenerationResult(images=images)
-        return GenerationResult(error="响应中未找到图片数据")
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
+
+        return await post_images(self, request, url, headers, json=payload)
 
     def _build_payload(self, request: AdapterRequest) -> dict:
         """Build the request payload."""
@@ -93,60 +94,21 @@ class GeminiAdapter(BaseImageAdapter):
 
         return payload
 
-    async def _make_request(
-        self,
-        session: aiohttp.ClientSession,
-        payload: dict,
-        request: AdapterRequest,
-    ) -> dict | None:
-        """Send the API request."""
-        start_time = time.time()
-        url = f"{self.base_url or self.DEFAULT_BASE_URL}/v1beta/models/{self.model}:generateContent"
-        api_key = self._get_current_api_key()
-        self._log_request_overview(
-            request,
-            url,
-            payload=payload,
-            extra={"API Key": "已配置" if api_key else "未配置"},
-        )
-        self._log_debug_json("请求", payload, request.task_id)
-
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        }
-
-        try:
-            async with session.post(
-                url,
-                json=payload,
-                headers=headers,
-                timeout=self._get_timeout(),
-                proxy=self.proxy,
-            ) as response:
-                duration = time.time() - start_time
-                self._log_response_status(request, response.status, duration)
-                if response.status != 200:
-                    error_text = await response.text()
-                    self._log_debug_json_text("响应", error_text, request.task_id)
-                    self._log_api_error(request, response.status, duration, error_text)
-                    return {
-                        "error": {
-                            "message": self._format_api_error_message(
-                                response.status,
-                                error_text,
-                            )
-                        }
-                    }
-                return await self._read_response_json(response, request.task_id)
-        except Exception as e:
-            duration = time.time() - start_time
-            self._log_request_exception(request, duration, e)
-            return None
-
-    def _extract_images(
+    async def _extract_images(
         self, response: dict, task_id: str | None
-    ) -> list[bytes] | None:
+    ) -> GenerationResult:
+        if response_error := response.get("error"):
+            if isinstance(response_error, dict):
+                message = response_error.get("message") or response_error.get("code")
+                return GenerationResult(error=str(message or response_error))
+            return GenerationResult(error=str(response_error))
+
+        images = self._decode_images(response, task_id)
+        if images:
+            return GenerationResult(images=images)
+        return GenerationResult(error="响应中未找到图片数据")
+
+    def _decode_images(self, response: dict, task_id: str | None) -> list[bytes] | None:
         """Extract image bytes from the response payload."""
         prefix = self._get_log_prefix(task_id)
         try:

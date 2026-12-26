@@ -24,7 +24,7 @@ from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
 from ...shared.logging import safe_log_error_body, safe_log_mapping
-from ...shared.types import AdapterRequest, ImageCapability, ImageData
+from ...shared.types import AdapterRequest, GenerationResult, ImageCapability, ImageData
 
 SIZE_PATTERN = re.compile(r"^\d{2,5}x\d{2,5}$")
 
@@ -43,7 +43,7 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
         self,
         request: AdapterRequest,
         attempt: AsyncAttemptContext,
-    ) -> AsyncSubmitResult | tuple[None, str]:
+    ) -> AsyncSubmitResult | GenerationResult:
         """Submit an asynchronous ModelScope image generation task.
 
         Args:
@@ -80,18 +80,27 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
                     self._log_api_error(request, response.status, duration, error_text)
                     error = self._format_api_error_message(response.status, error_text)
                     if response.status >= 500:
-                        return None, f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: {error}"
-                    return None, error
+                        return GenerationResult.terminal(
+                            f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: {error}",
+                            "submission_unknown",
+                        )
+                    return GenerationResult(error=error, http_status=response.status)
 
                 data = await self._read_response_json(response, request.task_id)
         except Exception as exc:  # noqa: BLE001
             duration = time.monotonic() - start_time
             self._log_request_exception(request, duration, exc)
-            return None, (f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: {safe_log_error_body(exc)}")
+            return GenerationResult.terminal(
+                f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: {safe_log_error_body(exc)}",
+                "submission_unknown",
+            )
 
         task_id = data.get("task_id") if isinstance(data, dict) else None
         if not isinstance(task_id, str) or not task_id.strip():
-            return None, (f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: 响应中未找到 task_id")
+            return GenerationResult.terminal(
+                f"{ASYNC_AMBIGUOUS_SUBMIT_ERROR}: 响应中未找到 task_id",
+                "submission_unknown",
+            )
         return AsyncSubmitResult(remote_task_id=task_id.strip())
 
     async def _poll_task(

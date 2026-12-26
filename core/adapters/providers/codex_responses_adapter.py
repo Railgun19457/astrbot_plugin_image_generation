@@ -13,6 +13,7 @@ from astrbot.api import logger
 from ...adapters.base import BaseImageAdapter
 from ...shared.logging import safe_log_error_body, safe_log_text, safe_log_url
 from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
+from ..retry import transport_failure
 
 
 class CodexResponsesAdapter(BaseImageAdapter):
@@ -78,7 +79,8 @@ class CodexResponsesAdapter(BaseImageAdapter):
                         label="Codex Responses 错误",
                     )
                     return GenerationResult(
-                        error=self._format_http_error(response.status, error_text)
+                        http_status=response.status,
+                        error=self._format_http_error(response.status, error_text),
                     )
 
                 content_type = response.headers.get("Content-Type", "").lower()
@@ -89,21 +91,21 @@ class CodexResponsesAdapter(BaseImageAdapter):
                     body, request.task_id
                 )
                 if parse_error:
-                    return GenerationResult(error=parse_error)
+                    return GenerationResult.terminal(parse_error)
                 if not isinstance(response_data, dict):
-                    return GenerationResult(
-                        error="Codex Responses 响应必须是 JSON 对象"
+                    return GenerationResult.terminal(
+                        "Codex Responses 响应必须是 JSON 对象"
                     )
 
                 if error := self._response_error_message(response_data):
-                    return GenerationResult(error=error)
+                    return GenerationResult.terminal(error)
 
                 images = await self._extract_images(response_data, request.task_id)
                 if images:
                     return GenerationResult(images=images)
 
                 self._log_missing_image_response(response_data, request.task_id)
-                return GenerationResult(error=self._no_image_error(response_data))
+                return GenerationResult.terminal(self._no_image_error(response_data))
         except Exception as exc:  # noqa: BLE001
             duration = time.time() - start_time
             self._log_request_exception(
@@ -112,7 +114,7 @@ class CodexResponsesAdapter(BaseImageAdapter):
                 exc,
                 label=f"Codex Responses 请求异常 (配置超时 {self.timeout}s)",
             )
-            return GenerationResult(error=safe_log_error_body(exc))
+            return transport_failure(exc, safe_log_error_body(exc))
 
     def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build a text-only or multimodal Responses request payload."""

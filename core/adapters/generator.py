@@ -131,7 +131,7 @@ class ImageGenerator:
             return await self.adapter.generate(patched_request, runtime=runtime)
         except Exception as exc:
             logger.exception(f"{log_prefix('Generator', request.task_id)} 生成失败")
-            return GenerationResult(images=None, error=str(exc))
+            return GenerationResult.terminal(str(exc),"submission_unknown")
 
     async def close(self) -> None:
         """Close the active adapter."""

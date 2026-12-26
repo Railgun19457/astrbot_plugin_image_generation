@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import time
 from typing import Any, ClassVar
 
 import aiohttp
@@ -26,6 +25,7 @@ from ...shared.types import (
     ImageCapability,
     ImageData,
 )
+from ..images_http import post_images
 
 
 class GiteeAIAdapter(BaseImageAdapter):
@@ -84,8 +84,6 @@ class GiteeAIAdapter(BaseImageAdapter):
 
     async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
-        start_time = time.time()
-        session = self._get_session()
 
         headers = {
             "Authorization": f"Bearer {self._get_current_api_key()}",
@@ -105,30 +103,7 @@ class GiteeAIAdapter(BaseImageAdapter):
             self._log_request_overview(request, url, payload=payload)
             self._log_debug_json("请求", payload, request.task_id)
 
-        try:
-            async with session.post(
-                url,
-                headers=headers,
-                proxy=self.proxy,
-                timeout=self._get_timeout(),
-                **kwargs,
-            ) as resp:
-                duration = time.time() - start_time
-                self._log_response_status(request, resp.status, duration)
-                if resp.status != 200:
-                    error_text = await resp.text()
-                    self._log_debug_json_text("响应", error_text, request.task_id)
-                    self._log_api_error(request, resp.status, duration, error_text)
-                    return GenerationResult(
-                        error=self._format_api_error_message(resp.status, error_text)
-                    )
-
-                data = await self._read_response_json(resp, request.task_id)
-                return await self._extract_images(data, request.task_id)
-        except Exception as e:  # noqa: BLE001
-            duration = time.time() - start_time
-            self._log_request_exception(request, duration, e)
-            return GenerationResult(error=safe_log_error_body(e))
+        return await post_images(self, request, url, headers, **kwargs)
 
     def _endpoint_url(self, path: str) -> str:
         """Build a Gitee AI v1 image endpoint URL."""

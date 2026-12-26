@@ -106,9 +106,15 @@ class ComfyUIAdapter(BaseImageAdapter):
 
         prompt_id, error = await self._submit_prompt(workflow, request)
         if error:
-            return GenerationResult(error=error)
-
-        return await self._wait_for_result(prompt_id, request)
+            if error.startswith("API 错误"):
+                return GenerationResult(error=error)
+            return GenerationResult.terminal(error, "submission_unknown")
+        result = await self._wait_for_result(prompt_id, request)
+        return (
+            result
+            if result.images
+            else GenerationResult.terminal(result.error or "ComfyUI 无有效结果")
+        )
 
     # Workflow preparation.
 
