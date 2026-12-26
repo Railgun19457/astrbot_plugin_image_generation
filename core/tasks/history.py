@@ -8,6 +8,7 @@ from typing import Any
 
 from astrbot.api import logger
 
+from ..migrations import has_reservation_owner
 from ..shared.logging import (
     log_prefix,
 )
@@ -284,11 +285,7 @@ class TaskHistoryMixin:
     @staticmethod
     def _needs_quota_recovery(record: GenerationTask) -> bool:
         return bool(
-            (
-                record.quota_scopes
-                or record.reserved_count
-                or (record.quota_version == 1 and record.usage_scope)
-            )
+            has_reservation_owner(record)
             and not record.quota_state_unknown
             and not record.quota_settled
             and not record.quota_released

@@ -17,6 +17,7 @@ from astrbot.api import logger
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 
+from ..migrations import reservation_exempt, reservation_scopes
 from ..shared.constants import USAGE_DATA_RETENTION_DAYS
 from ..shared.logging import log_prefix
 from .models import GenerationTaskCreationError
@@ -327,17 +328,9 @@ class UsageManager:
             self._reservations.pop(task_id, None)
 
     def _record_scopes(self, record: Any) -> dict[str, str]:
-        if record.quota_version >= 2:
-            scopes = dict(record.quota_scopes)
-            if record.quota_version == 2 and "group" in scopes:
-                scopes["group"] = self._group_scope(scopes["group"])
-            return scopes
-        # No reconstructed sender: pre-upgrade tasks keep ONLY their old UMO.
-        if record.usage_scope and (
-            record.reserved_count or self._settings.enable_group_daily_limit
-        ):
-            return {"session": record.usage_scope}
-        return {}
+        return reservation_scopes(
+            record, self._group_scope, self._settings.enable_group_daily_limit
+        )
 
     def pending_settlements(self) -> tuple[tuple[str, int], ...]:
         with self._lock:
@@ -408,13 +401,7 @@ class UsageManager:
                     record.quota_date = record.created_at.date().isoformat()
                     changed = True
                 scopes = self._record_scopes(record)
-                exempt = (
-                    record.quota_exempt
-                    if record.quota_version >= 2
-                    else self.is_limit_exempt(
-                        record.usage_scope, is_admin=record.is_usage_limit_admin
-                    )
-                )
+                exempt = reservation_exempt(record, self.is_limit_exempt)
                 if record.is_active:
                     if scopes and not exempt:
                         self._reservations[record.task_id] = (
@@ -442,13 +429,7 @@ class UsageManager:
         parts = []
         scopes = self._record_scopes(record)
         day = self._today()
-        exempt = (
-            record.quota_exempt
-            if record.quota_version >= 2
-            else self.is_limit_exempt(
-                record.usage_scope, is_admin=record.is_usage_limit_admin
-            )
-        )
+        exempt = reservation_exempt(record, self.is_limit_exempt)
         labels = {
             "user": "个人",
             "group": "群聊",
