@@ -1,0 +1,3 @@
+# AstrBot routes this logging proxy to the calling plugin.
+[lint]
+logger-objects = ["astrbot.api.logger"]

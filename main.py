@@ -220,8 +220,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             await self.generator_pool.close_all()
             self.generator = None
             logger.info(f"{LOG} 插件已卸载")
-        except Exception as exc:
-            logger.error(f"{LOG} 卸载清理出错: {exc}", exc_info=True)
+        except Exception:
+            logger.exception(f"{LOG} 卸载清理出错")
 
     # Internal helpers.
 
@@ -720,9 +720,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                             source_event=None,
                         )
                     except Exception:
-                        logger.error(
-                            f"{log_prefix('Task', record.task_id)} 重载恢复任务注册唤醒失败",
-                            exc_info=True,
+                        logger.exception(
+                            f"{log_prefix('Task', record.task_id)} 重载恢复任务注册唤醒失败"
                         )
         if resumed_count:
             logger.info(f"{LOG} 已恢复插件重载前未完成的生图任务: {resumed_count} 个")
@@ -908,7 +907,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                     record, source_event=source_event
                 )
             except Exception:
-                logger.error(f"{LOG} 注册生图结果唤醒失败", exc_info=True)
+                logger.exception(f"{LOG} 注册生图结果唤醒失败")
         return record
 
     def _handle_generation_task_terminal(self, record: GenerationTaskRecord) -> None:
@@ -1121,11 +1120,8 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
                         template_images,
                         task_id=task_id,
                     )
-                except Exception as exc:
-                    logger.error(
-                        f"{log_prefix('Task', task_id)} 参考图准备失败: {safe_log_text(exc, 200)}",
-                        exc_info=True,
-                    )
+                except Exception:
+                    logger.exception(f"{log_prefix('Task', task_id)} 参考图准备失败")
                     images_data = []
 
             reference_image_count = len(images_data or [])
@@ -1152,10 +1148,7 @@ class ImageGenerationPlugin(CommandHandlerMixin, Star):
             yield event.plain_result(f"❌ 生图任务提交失败: {exc.message}")
             return
         except Exception as exc:
-            logger.error(
-                f"{log_prefix('Task', task_id)} 生图任务提交前处理失败: {safe_log_error_body(exc, 200)}",
-                exc_info=True,
-            )
+            logger.exception(f"{log_prefix('Task', task_id)} 生图任务提交前处理失败")
             yield event.plain_result(
                 f"❌ 生图任务提交失败: {safe_log_error_body(exc, 160)}"
             )
