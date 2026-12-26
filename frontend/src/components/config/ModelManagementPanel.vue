@@ -1,18 +1,20 @@
 <template>
   <div class="cfg-stack">
+    <template v-if="section === 'routing'">
+    <RoutePreview :config="config" />
     <!-- Failover Policy Switches -->
     <section class="stat-card panel-card">
       <div class="card-head compact">
         <div>
-          <div class="eyebrow-label">Model Management</div>
+          <div class="eyebrow-label">Routing policy</div>
           <h2 class="section-title">
-            {{ t("config.models.title", "模型管理与容灾策略") }}
+            自动选模与故障回退
           </h2>
           <p class="section-subtitle">
             {{
               t(
                 "config.models.subtitle",
-                "集中查看所有可用模型，拖动调整展示顺序与渠道优先级，并配置同模型跨渠道重试与失败回退链。修改后点击上方“保存并热生效”。",
+                "自动选模决定首个候选。失败后优先尝试同名渠道，其次按回退链尝试其他模型。",
               )
             }}
           </p>
@@ -24,10 +26,6 @@
         <v-switch v-if="routing.auto_route" v-model="routing.prefer_session" label="同分优先当前会话" color="primary" hide-details />
         <v-switch v-if="routing.auto_route" v-model="routing.show_route" label="显示自动选择依据" color="primary" hide-details />
       </div>
-      <v-combobox v-model="routing.command_aliases" multiple chips closable-chips
-        label="自定义生图指令" placeholder="例如：画图、绘画、draw"
-        hint="输入名称后按回车，不带 /。保留原生图指令，支持 /画图:别名 提示词。"
-        persistent-hint variant="outlined" class="my-4" />
       <div class="policy-grid">
         <div class="setting-switch-card policy-card">
           <div class="setting-switch-card__text">
@@ -44,7 +42,7 @@
               {{
                 t(
                   "config.models.crossChannelDesc",
-                  "当当前供应商请求失败后，自动按优先级尝试其他供应商中配置的同名模型。",
+                  "当前供应商请求失败后，自动按优先级尝试其他供应商中配置的同名模型。",
                 )
               }}
             </div>
@@ -334,6 +332,8 @@
       </div>
     </section>
 
+    </template>
+    <template v-else>
     <!-- All Available Models (Drag-sortable Master List) -->
     <section class="stat-card panel-card">
       <div class="card-head">
@@ -431,6 +431,7 @@
           <div class="drag-row__main">
             <div class="drag-row__title">
               <span class="model-row__name mono">{{ item.modelName }}</span>
+              <span class="type-pill">{{ item.provider.model_profiles?.[item.modelName] ? "本地覆盖" : item.provider.model_cache?.some(row => row.id === item.modelName) ? "远端发现" : "继承供应商" }}</span>
               <span class="provider-pill">{{ item.providerName }}</span>
               <span class="type-pill">{{ item.templateTitle }}</span>
               <span
@@ -469,6 +470,7 @@
           </div>
 
           <div class="drag-row__actions">
+            <v-btn color="primary" variant="tonal" size="small" @click="selected = item; editing = true">模型设置</v-btn>
             <v-btn
               v-if="item.key !== effectiveDefaultModel"
               size="small"
@@ -517,6 +519,20 @@
       </div>
     </section>
 
+    </template>
+    <v-dialog v-model="editing" max-width="820" scrollable>
+      <v-card v-if="selected" class="ig-dialog-card">
+        <div class="ig-dialog-head">
+          <div><div class="eyebrow-label">{{ selected.providerName }}</div>
+            <h3 class="ig-dialog-title">{{ selected.modelName }}</h3></div>
+          <v-btn icon="$close" variant="text" aria-label="关闭" @click="editing = false" />
+        </div>
+        <v-card-text>
+          <ModelProfile :form="selected.provider" :id="selected.modelName" />
+        </v-card-text>
+        <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="editing = false">完成编辑</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
     <!-- Per-Model Fallback Editor Dialog -->
     <v-dialog v-model="perModelEditor.open" max-width="660" scrollable>
       <v-card class="ig-dialog-card">
@@ -679,7 +695,12 @@ import { computed, reactive, ref } from "vue";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";
 
+import ModelProfile from "./ModelProfile.vue";
+import RoutePreview from "./RoutePreview.vue";
+const selected = ref(null);
+const editing = ref(false);
 const props = defineProps({
+  section: String,
   config: { type: Object, required: true },
   schema: { type: Object, default: () => ({}) },
 });
@@ -742,7 +763,7 @@ const rawModels = computed(() => {
       seen.add(key);
       list.push({
         key,
-        modelName,
+        modelName, provider,
         providerName: providerName || "未命名供应商",
         templateKey: tplKey,
         templateTitle: templateTitle(tplKey),

@@ -1,7 +1,7 @@
 name: astrbot_plugin_image_generation
 display_name: 通用生图
 desc: 支持文生图、图生图、多供应商调度与自动选模。预设和人设可绑定模型、自定义快捷指令，人设支持多张参考图。提供 LLM 工具、任务队列、限流与安全审核。
-version: v2.2.3
+version: v2.4.0
 author: Railgun19457
 repo: https://github.com/Railgun19457/astrbot_plugin_image_generation
 category: media

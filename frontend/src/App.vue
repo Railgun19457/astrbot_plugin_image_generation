@@ -97,7 +97,9 @@
           @open-task="openTask"
         />
         <ConfigView
-          v-else
+          v-if="settingsOpened"
+          v-show="['config','preset','persona'].includes(tab)"
+          :workspace="tab"
           :refresh-key="refreshKey"
           @config-saved="handleConfigSaved"
         />
@@ -123,6 +125,10 @@ import GalleryView from "./views/GalleryView.vue";
 import ConfigView from "./views/ConfigView.vue";
 
 const tab = ref("overview");
+const settingsOpened = ref(false);
+watch(tab, value => {
+  if (["config", "preset", "persona"].includes(value)) settingsOpened.value = true;
+});
 const pluginState = ref(null);
 const loadingState = ref(false);
 const loadError = ref("");
@@ -141,6 +147,8 @@ const navTabs = computed(() => [
   { value: "generate", label: t("nav.generate", "生成"), icon: "$plus" },
   { value: "tasks", label: t("nav.tasks", "任务"), icon: "$list" },
   { value: "gallery", label: t("nav.gallery", "图库"), icon: "$images" },
+  { value: "persona", label: "人设", icon: "$users" },
+  { value: "preset", label: "预设", icon: "$layers" },
   { value: "config", label: t("nav.config", "配置"), icon: "$cog" },
 ]);
 
@@ -348,7 +356,7 @@ body {
   font-weight: 500;
   gap: 7px;
   height: 40px;
-  padding: 0 16px;
+  padding: 0 12px;
   transition:
     background-color 0.16s ease,
     border-color 0.16s ease,

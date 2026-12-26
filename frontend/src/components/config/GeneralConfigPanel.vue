@@ -1,7 +1,7 @@
 <template>
   <div class="cfg-stack">
     <!-- Generation & LLM Tools -->
-    <template v-if="section === 'generation'">
+    <template v-if="section === 'tools'">
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
@@ -37,36 +37,28 @@
             <span>{{ tool }}</span>
           </button>
         </div>
+        <v-switch v-model="config.generation.agent_delivery" class="mt-4" color="primary" hide-details label="由 AI 决定何时发送结果" />
+        <p class="section-subtitle">默认由插件直接发图。开启后需要同时启用生图与任务工具，AstrBot 后台任务完成后唤醒 AI。若未收到图片，可发送 /生图重发 任务ID。</p>
       </section>
-
+      <section class="stat-card panel-card">
+        <div class="eyebrow-label">Commands</div>
+        <h2 class="section-title mb-4">生图指令</h2>
+        <v-combobox v-model="config.model_routing.command_aliases" label="通用别名" multiple chips closable-chips variant="outlined" density="comfortable" hint="输入后按回车，不带 /。模型指令在模型管理中设置，模板指令在预设和人设页设置。" persistent-hint />
+      </section>
+    </template>
+    <template v-else-if="section === 'generation'">
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
             <div class="eyebrow-label">Generation</div>
             <h2 class="section-title">生成与结果设置</h2>
             <p class="section-subtitle">
-              配置全局默认模型、默认出图参数、结果元信息展示以及任务开始提示模板。
+              配置默认出图参数、结果元信息展示以及任务开始提示模板。
             </p>
           </div>
         </div>
 
         <div class="cfg-grid">
-          <ConfigField
-            label="全局默认生图模型"
-            description="未单独配置会话模型时默认使用；留空自动取首个可用模型。"
-          >
-            <v-select
-              v-model="config.generation.model"
-              :items="modelSelectItems"
-              item-title="title"
-              item-value="value"
-              placeholder="选择全局默认生图模型"
-              variant="outlined"
-              density="comfortable"
-              hide-details
-            />
-          </ConfigField>
-
           <ConfigField
             label="默认宽高比"
             description="选择“不指定”时请求中不携带比例字段。"

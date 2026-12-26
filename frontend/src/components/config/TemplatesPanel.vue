@@ -1,6 +1,9 @@
 <template>
   <div class="cfg-stack">
-    <section class="stat-card panel-card">
+    <v-expansion-panels flat variant="accordion">
+      <v-expansion-panel class="stat-card" title="模板库设置 · 快捷指令与正文匹配">
+        <v-expansion-panel-text>
+    <section class="mb-4">
       <v-switch :model-value="shortcutsEnabled" color="primary" hide-details
         label="启用预设与人设快捷指令"
         @update:model-value="value => emit('update:modelValue', { ...props.modelValue, shortcuts_enabled: value })" />
@@ -9,7 +12,7 @@
       </p>
     </section>
     <!-- Prompt Body Matching Card -->
-    <section class="stat-card panel-card">
+    <section class="mb-4">
       <div class="card-head compact mb-0">
         <div>
           <div class="eyebrow-label">Matching</div>
@@ -44,33 +47,15 @@
       </div>
     </section>
 
+        </v-expansion-panel-text>
+      </v-expansion-panel>
+    </v-expansion-panels>
     <!-- Tabbed Preset & Persona Manager (Paginated + Search + Batch) -->
     <section class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">Templates</div>
-          <div class="tpl-tab-row">
-            <div class="range-switch" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                class="range-chip"
-                :class="{ active: activeKind === 'preset' }"
-                @click="switchKind('preset')"
-              >
-                预设模板 ({{ presetList.length }})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="range-chip"
-                :class="{ active: activeKind === 'persona' }"
-                @click="switchKind('persona')"
-              >
-                人设模板 ({{ personaList.length }})
-              </button>
-            </div>
-          </div>
+          <div class="eyebrow-label">{{ activeKind === "preset" ? "Presets" : "Personas" }}</div>
+          <h2 class="section-title">{{ activeKind === "preset" ? "预设" : "人设" }} · {{ activeKind === "preset" ? presetList.length : personaList.length }}</h2>
           <p class="section-subtitle">
             {{
               activeKind === "preset"
@@ -566,6 +551,7 @@ const PAGE_SIZE_OPTIONS = [
 ];
 
 const props = defineProps({
+  kind: { type: String, required: true },
   models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
 });
@@ -573,7 +559,8 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 const notify = inject("notify", () => {});
 
-const activeKind = ref("preset");
+const activeKind = ref(props.kind);
+watch(() => props.kind, kind => switchKind(kind));
 const keyword = ref("");
 const imageFilter = ref("all");
 const pageSize = ref(12);
@@ -654,23 +641,23 @@ const normalizedItems = computed(() =>
     if (activeKind.value === "preset") {
       return {
         index,
-        name: item.preset_name || "",
-        commands: commandsFor(item,item.preset_name),
-        prompt: item.preset_prompt || "",
-        aspectRatio: item.preset_aspect_ratio || "",
-        resolution: item.preset_resolution || "",
-        image: firstImage(item.preset_image),
+        name: item.preset_name || item.name || "",
+        commands: commandsFor(item,item.preset_name || item.name),
+        prompt: item.preset_prompt || item.prompt || "",
+        aspectRatio: item.preset_aspect_ratio || item.aspect_ratio || "",
+        resolution: item.preset_resolution || item.resolution || "",
+        image: firstImage(item.preset_image || item.image || item.reference_image),
       };
     }
     return {
       index,
-      name: item.persona_name || "",
-        commands: commandsFor(item,item.persona_name),
-      prompt: item.persona_prompt || "",
+      name: item.persona_name || item.name || "",
+        commands: commandsFor(item,item.persona_name || item.name),
+      prompt: item.persona_prompt || item.prompt || "",
       aspectRatio: "",
       resolution: "",
-      image: firstImage(item.persona_image),
-      imageCount: imageList(item.persona_image).length,
+      image: firstImage(item.persona_image || item.image || item.reference_image),
+      imageCount: imageList(item.persona_image || item.image || item.reference_image).length,
     };
   }),
 );
@@ -816,11 +803,11 @@ function applyBatchPresetSize() {
       ...item,
       preset_aspect_ratio:
         batchAspectRatio.value === "__keep__"
-          ? item.preset_aspect_ratio || ""
+          ? item.preset_aspect_ratio || item.aspect_ratio || ""
           : batchAspectRatio.value,
       preset_resolution:
         batchResolution.value === "__keep__"
-          ? item.preset_resolution || ""
+          ? item.preset_resolution || item.resolution || ""
           : batchResolution.value,
     };
   });
@@ -888,19 +875,19 @@ function openEditor(kind, index) {
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
     editor.model = item.model || "";
-    editor.name = item.preset_name || "";
-    editor.prompt = item.preset_prompt || "";
-    editor.aspectRatio = item.preset_aspect_ratio || "";
-    editor.resolution = item.preset_resolution || "";
-    editor.images = [firstImage(item.preset_image)];
+    editor.name = item.preset_name || item.name || "";
+    editor.prompt = item.preset_prompt || item.prompt || "";
+    editor.aspectRatio = item.preset_aspect_ratio || item.aspect_ratio || "";
+    editor.resolution = item.preset_resolution || item.resolution || "";
+    editor.images = [firstImage(item.preset_image || item.image || item.reference_image)];
   } else if (kind === "persona" && index >= 0) {
     const item = personaList.value[index];
     editor.model = item.model || "";
-    editor.name = item.persona_name || "";
-    editor.prompt = item.persona_prompt || "";
+    editor.name = item.persona_name || item.name || "";
+    editor.prompt = item.persona_prompt || item.prompt || "";
     editor.aspectRatio = "";
     editor.resolution = "";
-    editor.images = imageList(item.persona_image);
+    editor.images = imageList(item.persona_image || item.image || item.reference_image);
   } else {
     editor.model = "";
     editor.name = "";
@@ -995,7 +982,7 @@ function duplicateItem(kind, index) {
     const copy = JSON.parse(JSON.stringify(item));
     copy.shortcut_enabled = false;
     copy.shortcut_commands = [];
-    copy.preset_name = `${copy.preset_name || "预设"}_copy`;
+    copy.preset_name = `${copy.preset_name || copy.name || "预设"}_copy`;
     const next = [...presetList.value];
     next.splice(index + 1, 0, copy);
     emit("update:modelValue", { ...props.modelValue, preset_templates: next });
@@ -1007,7 +994,7 @@ function duplicateItem(kind, index) {
     const copy = JSON.parse(JSON.stringify(item));
     copy.shortcut_enabled = false;
     copy.shortcut_commands = [];
-    copy.persona_name = `${copy.persona_name || "人设"}_copy`;
+    copy.persona_name = `${copy.persona_name || copy.name || "人设"}_copy`;
     const next = [...personaList.value];
     next.splice(index + 1, 0, copy);
     emit("update:modelValue", { ...props.modelValue, personas: next });

@@ -12,9 +12,9 @@
       :text="errorMessage"
     />
 
-    <div v-else class="config-layout">
+    <div v-else :class="{ 'config-layout': !library }">
       <!-- Left Navigation Rail -->
-      <aside class="stat-card config-nav">
+      <aside v-if="!library" class="stat-card config-nav">
         <div class="config-nav__title">
           {{ t("config.title", "插件配置") }}
         </div>
@@ -35,19 +35,21 @@
       </aside>
 
       <!-- Main Config Content -->
-      <div class="config-main">
+      <div class="config-main" :inert="saving">
         <!-- Sticky Save Bar (Sessions tab applies instantly without needing Save) -->
-        <div v-if="activeSection !== 'sessions'" class="stat-card save-bar">
+        <div
+          v-if="library || activeSection !== 'sessions'"
+          class="stat-card save-bar"
+        >
           <div class="save-bar__info">
-            <span
-              v-if="isDirty"
-              class="status-pill status-pill--warning"
-            >
-              {{ t("config.unsaved", "有未保存的修改") }}
+            <span v-if="isDirty" class="status-pill status-pill--warning">
+              {{ library ? "模板库有未保存的修改" : "配置有未保存的修改" }}
             </span>
             <span v-else class="status-pill status-pill--primary">
               <v-icon icon="$check" size="16" />
-              {{ t("config.synced", "配置已同步（热生效，无需重载插件）") }}
+              {{
+                library ? "模板库已同步" : "配置已同步（热生效，无需重载插件）"
+              }}
             </span>
           </div>
           <div class="save-bar__actions">
@@ -69,47 +71,50 @@
               :disabled="!isDirty"
               @click="saveConfig"
             >
-              {{ t("config.save", "保存并热生效") }}
+              {{ library ? "保存模板库" : "保存并热生效" }}
             </v-btn>
           </div>
         </div>
 
-        <ProvidersPanel
-          ref="providerPanel"
-          v-if="activeSection === 'providers'"
-          v-model="draft.api_providers"
-          :schema="schema"
-        />
-
-        <ModelManagementPanel
-          v-else-if="activeSection === 'models'"
-          :config="draft"
-          :schema="schema"
-        />
-
-        <SessionModelsPanel
-          v-else-if="activeSection === 'sessions'"
-          :known-sessions="knownSessions"
-          :available-models="availableModels"
-          :current-model="currentModel"
-          @sessions-updated="handleSessionsUpdated"
-          @global-model-switched="handleGlobalModelSwitched"
-        />
-
         <TemplatesPanel
-          v-else-if="activeSection === 'templates'"
+          v-show="library"
+          :kind="library || 'preset'"
           v-model="draft.prompt_templates"
           :models="draftAvailableModels"
         />
+        <div v-show="!library">
+          <ProvidersPanel
+            ref="providerPanel"
+            v-if="activeSection === 'providers'"
+            v-model="draft.api_providers"
+            :schema="schema"
+          />
 
-        <GeneralConfigPanel
-          v-else
-          :section="activeSection"
-          :config="draft"
-          :available-models="draftAvailableModels"
-          :known-sessions="knownSessions"
-          :chat-providers="chatProviders"
-        />
+          <ModelManagementPanel
+            v-else-if="['models', 'routing'].includes(activeSection)"
+            :section="activeSection"
+            :config="draft"
+            :schema="schema"
+          />
+
+          <SessionModelsPanel
+            v-else-if="activeSection === 'sessions'"
+            :known-sessions="knownSessions"
+            :available-models="availableModels"
+            :current-model="currentModel"
+            @sessions-updated="handleSessionsUpdated"
+            @global-model-switched="handleGlobalModelSwitched"
+          />
+
+          <GeneralConfigPanel
+            v-else
+            :section="activeSection"
+            :config="draft"
+            :available-models="draftAvailableModels"
+            :known-sessions="knownSessions"
+            :chat-providers="chatProviders"
+          />
+        </div>
       </div>
     </div>
   </div>
@@ -126,12 +131,16 @@ import SessionModelsPanel from "../components/config/SessionModelsPanel.vue";
 import TemplatesPanel from "../components/config/TemplatesPanel.vue";
 
 const props = defineProps({
+  workspace: { type: String, default: "config" },
   refreshKey: { type: Number, default: 0 },
 });
 
 const emit = defineEmits(["config-saved"]);
 const notify = inject("notify", () => {});
 
+const library = computed(() =>
+  ["preset", "persona"].includes(props.workspace) ? props.workspace : "",
+);
 const activeSection = ref("providers");
 const loading = ref(false);
 const saving = ref(false);
@@ -266,12 +275,21 @@ function mergeConfig(raw) {
 }
 
 const providerPanel = ref(null);
-const isDirty = computed(() => {
-  if (!loaded.value) {
-    return false;
-  }
-  return providerPanel.value?.dirty || JSON.stringify(draft.value) !== savedSnapshot.value;
+const changes = computed(() => {
+  if (!loaded.value) return [];
+  const snapshot = JSON.parse(savedSnapshot.value);
+  return Object.keys(draft.value).filter(
+    (key) => JSON.stringify(snapshot[key]) !== JSON.stringify(draft.value[key]),
+  );
 });
+const here = (key) => (key === "prompt_templates") === Boolean(library.value);
+const isDirty = computed(
+  () =>
+    (!library.value && providerPanel.value?.dirty) || changes.value.some(here),
+);
+const hasDraft = computed(() =>
+  Boolean(providerPanel.value?.dirty || changes.value.length),
+);
 
 const draftAvailableModels = computed(() => {
   const natural = [];
@@ -313,12 +331,6 @@ const draftAvailableModels = computed(() => {
   return ordered;
 });
 
-const templateCount = computed(
-  () =>
-    (draft.value.prompt_templates?.preset_templates?.length || 0) +
-    (draft.value.prompt_templates?.personas?.length || 0),
-);
-
 const sections = computed(() => [
   {
     value: "providers",
@@ -333,6 +345,12 @@ const sections = computed(() => [
     badge: draftAvailableModels.value.length || null,
   },
   {
+    value: "routing",
+    label: "路由与回退",
+    icon: "$fallback",
+    badge: null,
+  },
+  {
     value: "sessions",
     label: t("config.nav.sessions", "会话管理"),
     icon: "$chat",
@@ -345,16 +363,16 @@ const sections = computed(() => [
     badge: null,
   },
   {
-    value: "generation",
-    label: t("config.nav.generation", "生成与工具"),
+    value: "tools",
+    label: "指令与 LLM 工具",
     icon: "$tools",
     badge: null,
   },
   {
-    value: "templates",
-    label: t("config.nav.templates", "预设与人设"),
-    icon: "$images",
-    badge: templateCount.value || null,
+    value: "generation",
+    label: "生成与结果",
+    icon: "$image",
+    badge: null,
   },
   {
     value: "safety",
@@ -393,7 +411,8 @@ async function loadConfig() {
   errorMessage.value = "";
   try {
     const data = await apiGet("page/config");
-    applyPayload(data);
+    if (!hasDraft.value) applyPayload(data);
+    else notify("已保留未保存的草稿，请保存或还原后刷新", "info");
   } catch (error) {
     errorMessage.value = error?.message || t("error.generic", "操作失败");
   } finally {
@@ -411,20 +430,55 @@ function discardChanges() {
   if (!savedSnapshot.value) {
     return;
   }
-  providerPanel.value?.closeEditor();
-  draft.value = JSON.parse(savedSnapshot.value);
+  if (!library.value) providerPanel.value?.closeEditor();
+  const snapshot = JSON.parse(savedSnapshot.value);
+  for (const key of changes.value.filter(here))
+    draft.value[key] = snapshot[key];
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }
 
 async function saveConfig() {
-  if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
+  if (
+    !library.value &&
+    providerPanel.value?.dirty &&
+    !providerPanel.value.saveEditor()
+  )
+    return;
   saving.value = true;
   try {
     const snapshot = JSON.parse(savedSnapshot.value);
-    const keys = Object.keys(draft.value).filter(key => JSON.stringify(snapshot[key]) !== JSON.stringify(draft.value[key]));
-    const pick = obj => Object.fromEntries(keys.map(key => [key, obj[key]]));
-    const data = await apiPost("page/config/save", { config: pick(draft.value), base: pick(snapshot) });
-    applyPayload(data);
+    if (!library.value) {
+      for (const provider of draft.value.api_providers) {
+        for (const [model, row] of Object.entries(
+          provider.model_profiles || {},
+        )) {
+          if (typeof row.parameters === "string")
+            throw Error(model + " 的扩展参数应为 JSON 对象");
+          for (const key of Object.keys(row)) {
+            if (row[key] == null || row[key] === "") delete row[key];
+          }
+        }
+      }
+    }
+    const keys = changes.value.filter(here);
+    const pick = (obj) =>
+      Object.fromEntries(keys.map((key) => [key, obj[key]]));
+    const data = await apiPost("page/config/save", {
+      config: pick(draft.value),
+      base: pick(snapshot),
+    });
+    const next = mergeConfig(data.config);
+    const saved = JSON.parse(JSON.stringify(next));
+    // Preserve both the draft and its original conflict baseline across workspaces.
+    for (const key of changes.value.filter((key) => !keys.includes(key))) {
+      next[key] = draft.value[key];
+      saved[key] = snapshot[key];
+    }
+    draft.value = next;
+    savedSnapshot.value = JSON.stringify(saved);
+    availableModels.value = data.available_models || [];
+    currentModel.value = data.current_model || "";
+    knownSessions.value = data.known_sessions || [];
     notify(t("config.saved", "配置已保存并热生效"));
     emit("config-saved");
   } catch (error) {
@@ -484,7 +538,7 @@ onMounted(loadConfig);
 watch(
   () => props.refreshKey,
   () => {
-    if (!isDirty.value) {
+    if (!hasDraft.value) {
       loadConfig();
     }
   },
