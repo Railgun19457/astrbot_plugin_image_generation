@@ -12,7 +12,7 @@ from astrbot.api import logger
 from ...adapters.base import BaseImageAdapter
 from ...shared.constants import OPENAI_DEFAULT_BASE_URL
 from ...shared.logging import safe_log_error_body, safe_log_url
-from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
 
 
 class OpenAIChatAdapter(BaseImageAdapter):
@@ -26,7 +26,7 @@ class OpenAIChatAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         payload = self._build_payload(request)
         session = self._get_session()
@@ -52,7 +52,7 @@ class OpenAIChatAdapter(BaseImageAdapter):
                 )
         return GenerationResult(error="响应中未找到图片 data")
 
-    def _build_payload(self, request: GenerationRequest) -> dict:
+    def _build_payload(self, request: AdapterRequest) -> dict:
         """Build the request payload."""
         message_content: list[dict] = [
             {"type": "text", "text": self._build_prompt_text(request.prompt)}
@@ -141,7 +141,7 @@ class OpenAIChatAdapter(BaseImageAdapter):
         self,
         session: aiohttp.ClientSession,
         payload: dict,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> dict | None:
         """Send the API request."""
         start_time = time.time()

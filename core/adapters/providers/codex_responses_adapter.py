@@ -12,7 +12,7 @@ from astrbot.api import logger
 
 from ...adapters.base import BaseImageAdapter
 from ...shared.logging import safe_log_error_body, safe_log_text, safe_log_url
-from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
 
 
 class CodexResponsesAdapter(BaseImageAdapter):
@@ -22,7 +22,7 @@ class CodexResponsesAdapter(BaseImageAdapter):
         """Return adapter capabilities from provider configuration options."""
         return self._get_configured_capabilities()
 
-    def _pre_generate(self, _request: GenerationRequest) -> GenerationResult | None:
+    def _pre_generate(self, _request: AdapterRequest) -> GenerationResult | None:
         """Validate the fixed endpoint configuration before making a request."""
         if not (self.model or "").strip():
             return GenerationResult(images=None, error="未配置 Codex Responses 模型")
@@ -31,7 +31,7 @@ class CodexResponsesAdapter(BaseImageAdapter):
             return GenerationResult(images=None, error=error)
         return None
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Send one synchronous image-generation request to Codex Responses."""
         url, url_error = self._build_responses_url()
         if url_error:
@@ -114,7 +114,7 @@ class CodexResponsesAdapter(BaseImageAdapter):
             )
             return GenerationResult(error=safe_log_error_body(exc))
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build a text-only or multimodal Responses request payload."""
         payload: dict[str, Any] = {
             "model": self.model,

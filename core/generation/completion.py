@@ -2,20 +2,44 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..adapters.generator import ImageGeneratorPool
+    from ..generation.executor import GenerationExecutor
+    from ..generation.staging import ReferenceStaging
+    from ..tasks.manager import TaskManager
+
+
 from ..tasks.models import (
-    GenerationTaskRecord,
+    GenerationTask,
     GenerationTaskStatus,
 )
 
 
-class GenerationCompletionMixin:
-    def _handle_generation_task_terminal(self, record: GenerationTaskRecord):
+@dataclass
+class GenerationCompletion:
+    staging: ReferenceStaging
+    task_manager: TaskManager
+    generation_executor: GenerationExecutor
+    generator_pool: ImageGeneratorPool
+
+    def retired_generators_idle(self):
+        return (
+            self.generator_pool.has_retired
+            and not self.task_manager.list_generation_tasks(
+                include_finished=False, limit=1
+            )
+        )
+
+    def on_terminal(self, record: GenerationTask):
         """Handle quota and staged file cleanup when a task reaches terminal state.
 
         Args:
             record: Terminal generation task record.
         """
-        self._cleanup_task_reference_files(record.task_id)
+        self.staging.cleanup(record.task_id)
         self.generation_executor.settle_generation_task_quota_once(record.task_id)
         if self.retired_generators_idle():
             self.task_manager.create_task(
@@ -24,5 +48,5 @@ class GenerationCompletionMixin:
             )
         # The queue awaits failure notification before waking tool waiters.
         if record.status == GenerationTaskStatus.FAILED:
-            return self.generation_executor.notify_failure(record)
+            return self.generation_executor.sender.notify_failure(record)
         return None

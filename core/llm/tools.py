@@ -14,7 +14,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from ..generation.options import is_explicit_size
 from ..generation.preparation import check_admission, prepare_prompt
-from ..generation.submission import GenerationIntent
+from ..generation.submission import GenerationRequest
 from ..references.collector import (
     ContextReferenceImageNotFoundError,
     collect_tool_reference_images,
@@ -72,7 +72,7 @@ async def _start_generation_task(
         generator, model_key = (
             (None, "")
             if auto
-            else plugin.prepare_generation_model(
+            else plugin.router.prepare_generation_model(
                 event.unified_msg_origin, requested_model=model
             )
         )
@@ -95,8 +95,8 @@ async def _start_generation_task(
     ):
         return "❌ 当前模型不支持图生图，无法按要求修改图片"
 
-    image_count = plugin.normalize_image_count(image_count)
-    is_usage_limit_admin = plugin.is_usage_limit_admin(event)
+    image_count = plugin.config_manager.normalize_image_count(image_count)
+    is_usage_limit_admin = plugin.commands.is_usage_limit_admin(event)
 
     task_id = new_task_id()
     try:
@@ -144,8 +144,8 @@ async def _start_generation_task(
                 edit=bool(use_context_images or reference_images),
             )
             model = model_key
-        record = plugin.submit_intent(
-            GenerationIntent(
+        record = plugin.submission.submit(
+            GenerationRequest(
                 selection_source="auto"
                 if auto
                 else selection_source
@@ -426,7 +426,7 @@ class ImageModelListTool(FunctionTool[AstrAgentContext]):
             return "❌ 插件未正确初始化 (Plugin instance missing)"
 
         event = extract_event(context)
-        models, session_model, global_model = plugin.get_generation_models(
+        models, session_model, global_model = plugin.router.get_generation_models(
             event.unified_msg_origin if event else None
         )
         lines = [f"全局默认模型: {global_model or '未配置'}"]

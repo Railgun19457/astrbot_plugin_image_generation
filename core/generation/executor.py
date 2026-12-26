@@ -11,7 +11,7 @@ from ..adapters.runtime import AttemptRuntime
 from ..adapters.scheduling import Dispatch, Group, RequestLimit
 from ..audit.safety import SafetyAuditor
 from ..config.manager import ConfigManager
-from ..delivery.sender import DeliveryMixin
+from ..delivery.sender import ResultSender
 from ..formatting.result import (
     build_result_info_message,
 )
@@ -19,13 +19,13 @@ from ..routing.policy import failover
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
 )
 from ..tasks.manager import TaskManager
-from ..tasks.models import GenerationAttempt, GenerationTaskRecord
+from ..tasks.models import GenerationAttempt, GenerationTask
 from ..tasks.usage import UsageManager
 from .image_processor import ImageProcessor
 from .image_utils import validate_aspect_ratio, validate_resolution
@@ -33,7 +33,7 @@ from .image_utils import validate_aspect_ratio, validate_resolution
 LOG = log_prefix("GenerationExecutor")
 
 
-class GenerationExecutor(DeliveryMixin):
+class GenerationExecutor:
     """Execute image generation tasks and delivery side effects."""
 
     def __init__(
@@ -59,7 +59,7 @@ class GenerationExecutor(DeliveryMixin):
             generator_pool: Optional pooled generator registry used for
                 cross-channel retry and fallback model failover.
         """
-        self.context = context
+        self.sender = ResultSender(context, config_manager, task_manager.receipts)
         self.config_manager = config_manager
         self.image_processor = image_processor
         self.task_manager = task_manager
@@ -75,7 +75,7 @@ class GenerationExecutor(DeliveryMixin):
 
     async def execute(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         generator: ImageGenerator,
         images: list[ImageData],
     ) -> None:
@@ -88,7 +88,7 @@ class GenerationExecutor(DeliveryMixin):
 
     async def _execute(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         active_generator: ImageGenerator,
         images: list[ImageData],
     ) -> None:
@@ -174,7 +174,7 @@ class GenerationExecutor(DeliveryMixin):
 
     async def _do_generate_and_send(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         active_generator: ImageGenerator,
         images: list[ImageData],
         aspect_ratio: str | None,
@@ -290,7 +290,7 @@ class GenerationExecutor(DeliveryMixin):
         )
 
         record.runtime.approved = tuple(generated_file_paths)
-        sent_batches, send_errors = await self._send_generated_images(
+        sent_batches, send_errors = await self.sender.send_batches(
             record,
             generated_file_paths,
             info_message=info_message,
@@ -315,7 +315,7 @@ class GenerationExecutor(DeliveryMixin):
     async def _generate_image_requests_concurrently(
         self,
         *,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         task_log: str,
         images: list[ImageData],
         aspect_ratio: str | None,
@@ -362,7 +362,7 @@ class GenerationExecutor(DeliveryMixin):
             )
             task = asyncio.create_task(
                 self._generate_one_image_request(
-                    GenerationRequest(
+                    AdapterRequest(
                         prompt=record.prompt,
                         images=images,
                         aspect_ratio=aspect_ratio,
@@ -542,7 +542,7 @@ class GenerationExecutor(DeliveryMixin):
     async def _run_generator_request(
         self,
         active_generator: ImageGenerator,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> GenerationResult:
         """Provider waits precede the global HTTP permit."""
         cfg = active_generator.adapter_config
@@ -601,7 +601,7 @@ class GenerationExecutor(DeliveryMixin):
 
     async def _generate_one_image_request(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         *,
         generator: ImageGenerator,
     ) -> tuple[GenerationResult | None, str]:
@@ -699,7 +699,7 @@ class GenerationExecutor(DeliveryMixin):
                     message=f"主模型失败，正在尝试{reason_label}: {cand_key}",
                 )
 
-            cand_request = GenerationRequest(
+            cand_request = AdapterRequest(
                 prompt=request.prompt,
                 images=request.images,
                 native_size=native_size,

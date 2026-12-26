@@ -8,8 +8,8 @@ from ..generation.image_utils import convert_images_batch
 from ..shared.logging import format_cn_log_fields, log_prefix, safe_log_text
 from ..shared.types import (
     AdapterConfig,
+    AdapterRequest,
     AdapterType,
-    GenerationRequest,
     GenerationResult,
     ImageData,
 )
@@ -76,7 +76,7 @@ class ImageGenerator:
         self.adapter_config = adapter_config
         self.adapter = create_adapter(adapter_config, oauth_store=oauth_store)
 
-    async def generate(self, request: GenerationRequest) -> GenerationResult:
+    async def generate(self, request: AdapterRequest) -> GenerationResult:
         """Generate images for one request."""
         if not self.adapter:
             return GenerationResult(images=None, error="适配器未初始化")
@@ -94,10 +94,10 @@ class ImageGenerator:
 
     def build_generation_request(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         *,
         images: list[ImageData],
-    ) -> GenerationRequest:
+    ) -> AdapterRequest:
         """Build a request with already converted reference images."""
         from dataclasses import replace
 
@@ -105,7 +105,7 @@ class ImageGenerator:
 
     async def generate_preconverted(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         *,
         images: list[ImageData],
         runtime: AttemptRuntime | None = None,

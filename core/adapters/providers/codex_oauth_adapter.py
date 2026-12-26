@@ -25,7 +25,7 @@ from ...shared.constants import UNSPECIFIED_OPTION
 from ...shared.logging import safe_log_error_body
 from ...shared.types import (
     AdapterConfig,
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
 )
@@ -116,7 +116,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
         # User picked a Codex controller model directly; use default GPT Image tool model.
         return selected, "gpt-image-2.6-sunburst"
 
-    def _pre_generate(self, request: GenerationRequest) -> GenerationResult | None:
+    def _pre_generate(self, request: AdapterRequest) -> GenerationResult | None:
         """Validate standalone OAuth store and static options before retrying."""
         if request.gif_requested:
             return GenerationResult(
@@ -139,7 +139,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
 
         return None
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         store = self.oauth_store
         if store is None:
             return GenerationResult(error="Codex OAuth 凭据管理器未初始化")
@@ -154,7 +154,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
 
     async def _generate_authenticated(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         store: CodexOAuthStore,
     ) -> GenerationResult:
         creds = await store.get_valid_credentials(self.provider_id, proxy=self.proxy)
@@ -248,7 +248,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
 
     def _build_payload(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         *,
         controller_model: str,
         image_model: str | None,
@@ -295,7 +295,7 @@ class CodexOAuthAdapter(BaseImageAdapter):
         url: str,
         payload: dict[str, Any],
         creds: CodexOAuthCredentials,
-        request: GenerationRequest,
+        request: AdapterRequest,
         start_time: float,
         *,
         log_unauthorized: bool = True,

@@ -13,7 +13,7 @@ from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
 from ...shared.logging import safe_log_error_body
-from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
 
 
 class GeminiAdapter(BaseImageAdapter):
@@ -27,7 +27,7 @@ class GeminiAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         payload = self._build_payload(request)
         session = self._get_session()
@@ -45,7 +45,7 @@ class GeminiAdapter(BaseImageAdapter):
             return GenerationResult(images=images)
         return GenerationResult(error="响应中未找到图片数据")
 
-    def _build_payload(self, request: GenerationRequest) -> dict:
+    def _build_payload(self, request: AdapterRequest) -> dict:
         """Build the request payload."""
         generation_config: dict = {"responseModalities": ["IMAGE"]}
         image_config: dict = {}
@@ -97,7 +97,7 @@ class GeminiAdapter(BaseImageAdapter):
         self,
         session: aiohttp.ClientSession,
         payload: dict,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> dict | None:
         """Send the API request."""
         start_time = time.time()

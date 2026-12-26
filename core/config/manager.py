@@ -223,6 +223,14 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         else:
             self._config.save_config()
 
+    def normalize_image_count(self, value: Any) -> int:
+        """Normalize requested image count using configured bounds."""
+        try:
+            count = int(value)
+        except (TypeError, ValueError):
+            count = self.default_image_count
+        return max(1, min(count, self.max_image_count))
+
     def _parse_usage_settings(self, cfg: dict[str, Any]) -> UsageSettings:
         """Parse user limit settings from normalized config."""
         return UsageSettings(

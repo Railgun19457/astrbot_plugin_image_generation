@@ -16,7 +16,7 @@ from ...adapters.base import BaseImageAdapter
 from ...generation.image_utils import detect_mime_type
 from ...shared.constants import UNSPECIFIED_OPTION
 from ...shared.logging import safe_log_error_body, safe_log_url
-from ...shared.types import GenerationRequest, GenerationResult, ImageCapability
+from ...shared.types import AdapterRequest, GenerationResult, ImageCapability
 
 _COMPLETED_REQUEST_ERROR = "生成请求已完成，请勿自动重试"
 _MAX_IMAGE_URL_LENGTH = 20_971_520
@@ -102,7 +102,7 @@ class OpenAIAdapter(BaseImageAdapter):
         }.get((mime_type or "").lower(), ".png")
         return f"reference_{index}{extension}"
 
-    def _pre_generate(self, request: GenerationRequest) -> GenerationResult | None:
+    def _pre_generate(self, request: AdapterRequest) -> GenerationResult | None:
         """Reject invalid GIF settings before sending or retrying a request."""
         try:
             self._build_payload(request)
@@ -110,7 +110,7 @@ class OpenAIAdapter(BaseImageAdapter):
             return GenerationResult(error=str(exc))
         return None
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -323,7 +323,7 @@ class OpenAIAdapter(BaseImageAdapter):
             return "gif"
         return self._configured_output_format()
 
-    def _build_payload(self, request: GenerationRequest) -> dict:
+    def _build_payload(self, request: AdapterRequest) -> dict:
         """Build the request payload."""
         payload: dict[str, Any] = {
             "model": self.model or "gpt-image-2",

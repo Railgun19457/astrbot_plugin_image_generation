@@ -16,7 +16,7 @@ def select_auto(
     plugin, scope, prompt, count, gif, ratio, resolution, *, edit=False, pixels=""
 ):
     manager = plugin.config_manager
-    current, _ = plugin.resolve_session_model(scope)
+    current, _ = plugin.router.resolve_session_model(scope)
     ranked = rank_models(
         manager.catalog,
         prompt,
@@ -31,7 +31,7 @@ def select_auto(
     )
     for index, key in enumerate(ranked):
         try:
-            generator, model = plugin.prepare_generation_model(
+            generator, model = plugin.router.prepare_generation_model(
                 scope, requested_model=key
             )
         except GenerationTaskCreationError:

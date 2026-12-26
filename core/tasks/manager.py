@@ -22,11 +22,11 @@ from ..shared.logging import (
 from .history import TaskHistoryMixin
 from .models import (
     GenerationQueueItem,
+    GenerationTask,
     GenerationTaskCreationError,
-    GenerationTaskRecord,
     GenerationTaskStatus,
 )
-from .receipts import DeliveryReceiptMixin
+from .receipts import DeliveryReceipts
 from .runtime import (
     BackgroundTaskMixin,
     GenerationQueueRunnerMixin,
@@ -38,7 +38,7 @@ from .transitions import TaskTransitionMixin
 LOG = log_prefix("TaskManager")
 
 
-def _task_creation_summary(record: GenerationTaskRecord) -> str:
+def _task_creation_summary(record: GenerationTask) -> str:
     """Return a compact creation summary for generation task logs."""
     return (
         f"来源={safe_log_text(record.source)}，"
@@ -51,13 +51,12 @@ def _task_creation_summary(record: GenerationTaskRecord) -> str:
     )
 
 
-GenerationTaskCallback = Callable[[GenerationTaskRecord], Any]
+GenerationTaskCallback = Callable[[GenerationTask], Any]
 GenerationCoroutineFactory = Callable[[], Coroutine[Any, Any, Any]]
 
 
 class TaskManager(
     TaskTransitionMixin,
-    DeliveryReceiptMixin,
     TaskHistoryMixin,
     BackgroundTaskMixin,
     GenerationQueueRunnerMixin,
@@ -73,8 +72,11 @@ class TaskManager(
         max_queued_generation_tasks: int = 20,
         persistence_file: str | Path | None = None,
     ):
+        self.receipts = DeliveryReceipts(
+            self.get_generation_task, lambda record: self._save_generation_tasks(record)
+        )
         self.background_tasks: set[asyncio.Task] = set()
-        self._generation_tasks: dict[str, GenerationTaskRecord] = {}
+        self._generation_tasks: dict[str, GenerationTask] = {}
         self._generation_terminal_callbacks: dict[
             str, list[GenerationTaskCallback]
         ] = {}
@@ -141,7 +143,7 @@ class TaskManager(
 
     def enqueue(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         coro_factory: GenerationCoroutineFactory,
         *,
         terminal_callback: GenerationTaskCallback | None = None,
@@ -243,7 +245,7 @@ class TaskManager(
             if record.status == GenerationTaskStatus.QUEUED
         )
 
-    def get_generation_task(self, task_id: str) -> GenerationTaskRecord | None:
+    def get_generation_task(self, task_id: str) -> GenerationTask | None:
         """Return a tracked image generation task by id."""
         return self._generation_tasks.get(task_id)
 
@@ -253,7 +255,7 @@ class TaskManager(
         unified_msg_origin: str | None = None,
         include_finished: bool = True,
         limit: int = 10,
-    ) -> list[GenerationTaskRecord]:
+    ) -> list[GenerationTask]:
         """List tracked generation tasks from newest to oldest."""
         tasks = list(reversed(self._generation_tasks.values()))
         if unified_msg_origin is not None:

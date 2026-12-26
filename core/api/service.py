@@ -18,7 +18,7 @@ from ...service_protocol import (
     ReferenceImageSource,
 )
 from ..shared.logging import safe_log_text
-from ..tasks.models import GenerationTaskRecord
+from ..tasks.models import GenerationTask
 from .models import PublicAPIResultCode
 from .submission import submit_image_generation
 
@@ -253,7 +253,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         self, unified_msg_origin: str | None = None
     ) -> ImageGenerationModelList:
         """Read the configured options and the session and global model keys."""
-        available, current, global_default = self._plugin.get_generation_models(
+        available, current, global_default = self._plugin.router.get_generation_models(
             unified_msg_origin
         )
         return ImageGenerationModelList(
@@ -265,7 +265,7 @@ class ImageGenerationServiceImpl(ImageGenerationService):
 
     def _snapshot(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
     ) -> ImageGenerationTaskSnapshot:
         snapshot = record.snapshot()
         request_stats = dict(snapshot.stats)

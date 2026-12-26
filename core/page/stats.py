@@ -12,7 +12,7 @@ from typing import Any
 
 from ..tasks.models import (
     TERMINAL_GENERATION_STATUSES,
-    GenerationTaskRecord,
+    GenerationTask,
     GenerationTaskStatus,
 )
 
@@ -30,7 +30,7 @@ class PageStatsMixin:
             if name
         ]
 
-    def _record_stamp(self, record: GenerationTaskRecord) -> datetime | None:
+    def _record_stamp(self, record: GenerationTask) -> datetime | None:
         """Pick the best timestamp for statistics aggregation."""
         return record.finished_at or record.started_at or record.created_at
 

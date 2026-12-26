@@ -3,6 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config.manager import ConfigManager
+    from ..generation.completion import GenerationCompletion
+    from ..generation.executor import GenerationExecutor
+    from ..generation.staging import ReferenceStaging
+    from ..routing.session import SessionRouter
+    from ..tasks.manager import TaskManager
+    from ..tasks.usage import UsageManager
+
+
 from functools import partial
 from typing import Any
 
@@ -19,15 +31,15 @@ from ..routing.policy import scope_for
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.models import (
+    GenerationTask,
     GenerationTaskCreationError,
     GenerationTaskItem,
-    GenerationTaskRecord,
 )
 from ..templates.prompts import format_template_summary
 
 
 @dataclass(frozen=True, kw_only=True)
-class GenerationIntent:
+class GenerationRequest:
     """Normalized input shared by chat, tools, dashboard and public service."""
 
     task_id: str
@@ -58,8 +70,17 @@ class GenerationIntent:
     auto_candidates: tuple[str, ...] = ()
 
 
-class GenerationSubmissionMixin:
-    def submit_intent(self, intent: GenerationIntent) -> GenerationTaskRecord:
+@dataclass
+class GenerationSubmission:
+    config_manager: ConfigManager
+    router: SessionRouter
+    staging: ReferenceStaging
+    task_manager: TaskManager
+    generation_executor: GenerationExecutor
+    usage_manager: UsageManager
+    completion: GenerationCompletion
+
+    def submit(self, intent: GenerationRequest) -> GenerationTask:
         task_id = intent.task_id
         unified_msg_origin = intent.unified_msg_origin
         image_count = intent.image_count
@@ -81,7 +102,7 @@ class GenerationSubmissionMixin:
                 intent.presets or [],
                 intent.personas or [],
             )
-        image_count = self.normalize_image_count(image_count)
+        image_count = self.config_manager.normalize_image_count(image_count)
         message_type = None
         conversation_id = ""
         wakeup_meta: dict[str, Any] = {"agent_delivery": intent.agent_delivery}
@@ -129,7 +150,7 @@ class GenerationSubmissionMixin:
         if sender_id:
             caller_type = "user"
         if str(intent.requested_model or "").strip():
-            resolved_generator, current_model = self.prepare_generation_model(
+            resolved_generator, current_model = self.router.prepare_generation_model(
                 unified_msg_origin or None,
                 requested_model=intent.requested_model,
                 requirements=dict(
@@ -144,7 +165,7 @@ class GenerationSubmissionMixin:
                 else None,
             )
         else:
-            resolved_generator, current_model = self.get_generator_for_session(
+            resolved_generator, current_model = self.router.get_generator_for_session(
                 unified_msg_origin or None, explicit_model=intent.model
             )
         if (
@@ -210,8 +231,8 @@ class GenerationSubmissionMixin:
         )
 
         try:
-            staged_ref_paths = self._stage_task_reference_images(task_id, images)
-            record = GenerationTaskRecord(
+            staged_ref_paths = self.staging.stage(task_id, images)
+            record = GenerationTask(
                 prompt_summary=safe_log_text(intent.prompt, 80),
                 items={
                     i: GenerationTaskItem(index=i) for i in range(1, image_count + 1)
@@ -253,11 +274,11 @@ class GenerationSubmissionMixin:
                 partial(
                     self.generation_executor.execute, record, resolved_generator, images
                 ),
-                terminal_callback=self._handle_generation_task_terminal,
+                terminal_callback=self.completion.on_terminal,
             )
         except BaseException:
             self.usage_manager.rollback_task(task_id)
-            self._cleanup_task_reference_files(task_id)
+            self.staging.cleanup(task_id)
             raise
         # Start the cooldown window only after the task is actually accepted.
         self.usage_manager.record_request_timestamp(

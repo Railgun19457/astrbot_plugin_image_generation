@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..tasks.models import GenerationTaskRecord
+from ..tasks.models import GenerationTask
 
 PAGE_IMAGE_MIME_TYPES = {
     ".jpg": "image/jpeg",
@@ -143,7 +143,7 @@ class PagePayloadMixin:
 
     def _result_image_path(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         image_index: str | int,
     ) -> Path | None:
         """Resolve one generated image index to a safe result path."""
@@ -181,7 +181,7 @@ class PagePayloadMixin:
 
     def _page_image_payload(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         index: int,
         path_value: str,
     ) -> dict[str, Any]:
@@ -204,7 +204,7 @@ class PagePayloadMixin:
 
     def _page_task_payload(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         *,
         include_detail: bool = False,
     ) -> dict[str, Any]:
@@ -282,7 +282,7 @@ class PagePayloadMixin:
 
     def _gallery_items_for_record(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
     ) -> list[dict[str, Any]]:
         """Build gallery items from one generation task record."""
         generated_at = (

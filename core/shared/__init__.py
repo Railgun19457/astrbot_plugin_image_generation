@@ -13,8 +13,8 @@ from .logging import (
 )
 from .types import (
     AdapterConfig,
+    AdapterRequest,
     AdapterType,
-    GenerationRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -23,7 +23,7 @@ from .types import (
 __all__ = (
     "AdapterConfig",
     "AdapterType",
-    "GenerationRequest",
+    "AdapterRequest",
     "GenerationResult",
     "ImageCapability",
     "ImageData",

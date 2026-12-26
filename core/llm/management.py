@@ -82,7 +82,7 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
             if owns_task(r, event)
         ]
         if action == "list":
-            return plugin.format_task_list(active[:10])
+            return plugin.commands.format_task_list(active[:10])
         record = plugin.task_manager.get_generation_task(task_ref)
         if (
             not record
@@ -94,7 +94,7 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
         if not record or not owns_task(record, event):
             return "找不到当前用户的任务，请核对任务 ID"
         if action == "detail":
-            return plugin.format_task_detail(record)
+            return plugin.commands.format_task_detail(record)
         if action == "deliver":
             if (
                 record.source != "LLM工具"
@@ -105,7 +105,9 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
                 return "任务不允许工具投递"
             if not getattr(getattr(context, "context", None), "send_to_user", True):
                 return "此调用不允许发送"
-            sent, errors = await plugin.generation_executor.send_artifacts(record)
+            sent, errors = await plugin.generation_executor.sender.send_artifacts(
+                record
+            )
             if errors:
                 return "部分图片无法确认送达，请用户手动核对"
             return "已发送" if sent else "无待发送图片，请勿重复发送"

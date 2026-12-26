@@ -16,7 +16,7 @@ async def model_command(self, event: AstrMessageEvent):
     # Command replies must not fall through to the default LLM request.
     event.stop_event()
     origin = event.unified_msg_origin
-    models, effective_model, global_model = self.get_generation_models(origin)
+    models, effective_model, global_model = self.router.get_generation_models(origin)
     if not self.config_manager.adapter_config and not models:
         yield event.plain_result("❌ 适配器未初始化")
         return
@@ -91,7 +91,7 @@ async def model_command(self, event: AstrMessageEvent):
 
     first = tokens[0].lower()
     if first in {"重置", "默认", "恢复", "reset", "default"}:
-        removed = self.reset_session_model(origin)
+        removed = self.router.reset_session_model(origin)
         if removed:
             yield event.plain_result(
                 f"✅ 当前会话已恢复跟随全局默认模型: {global_model}"
@@ -103,7 +103,7 @@ async def model_command(self, event: AstrMessageEvent):
         return
 
     if first in {"全局", "global"}:
-        if not self.is_usage_limit_admin(event):
+        if not self.commands.is_usage_limit_admin(event):
             yield event.plain_result("❌ 仅管理员可切换全局默认模型")
             return
         if len(tokens) < 2:
@@ -140,11 +140,11 @@ async def model_command(self, event: AstrMessageEvent):
     raw_model = models[index]
     p = self.config_manager.catalog[raw_model]
     if not p["enabled"] or (
-        not p["selectable"] and not self.is_usage_limit_admin(event)
+        not p["selectable"] and not self.commands.is_usage_limit_admin(event)
     ):
         yield event.plain_result("❌ 该模型不允许手动切换")
         return
-    self.set_session_model(origin, raw_model)
+    self.router.set_session_model(origin, raw_model)
     yield event.plain_result(
         f"✅ 当前会话模型已切换: {raw_model}\n"
         f"（仅本会话生效；发送 /生图模型 重置 可恢复跟随全局默认）"

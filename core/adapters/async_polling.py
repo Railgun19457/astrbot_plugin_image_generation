@@ -18,7 +18,7 @@ from ..shared.logging import (
     safe_log_url,
     safe_user_error_detail,
 )
-from ..shared.types import GenerationRequest, GenerationResult
+from ..shared.types import AdapterRequest, GenerationResult
 from .base import BaseImageAdapter
 from .runtime import AttemptRuntime
 
@@ -78,14 +78,14 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
     """Base adapter for providers that submit, poll, and download images."""
 
     async def generate(
-        self, request: GenerationRequest, *, runtime: AttemptRuntime | None = None
+        self, request: AdapterRequest, *, runtime: AttemptRuntime | None = None
     ) -> GenerationResult:
         result = await super().generate(request, runtime=runtime)
         if result.error and result.error.startswith(ASYNC_TERMINAL_ERROR_PREFIXES):
             result.stop_failover = True
         return result
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Submit and resolve one provider-side asynchronous generation task.
 
         Args:
@@ -223,7 +223,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
     @abc.abstractmethod
     async def _submit_task(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         attempt: AsyncAttemptContext,
     ) -> AsyncSubmitResult | tuple[None, str]:
         """Submit one provider-side generation task.
@@ -240,7 +240,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
     @abc.abstractmethod
     async def _poll_task(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         attempt: AsyncAttemptContext,
         remote_task_id: str,
     ) -> AsyncPollResult | tuple[None, str]:
@@ -257,7 +257,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
 
     async def _fetch_result_images(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         _attempt: AsyncAttemptContext,
         poll: AsyncPollResult,
         deadline: float,
@@ -309,7 +309,7 @@ class AsyncPollingImageAdapter(BaseImageAdapter):
 
     async def _download_result_image(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         url: str,
     ) -> tuple[bytes | None, str | None, bool]:
         """Download one provider result image without forwarding provider credentials.

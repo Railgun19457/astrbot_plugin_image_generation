@@ -20,7 +20,7 @@ from ..tasks.models import GenerationTaskItemStatus, GenerationTaskStatus
 
 if TYPE_CHECKING:
     from ..config.manager import ConfigManager
-    from ..tasks.models import GenerationTaskRecord
+    from ..tasks.models import GenerationTask
     from ..tasks.usage import UsageManager
 
 
@@ -175,7 +175,7 @@ def format_generation_failure_message(error: object) -> str:
     return "\n".join(lines)
 
 
-def format_task_detail(record: GenerationTaskRecord) -> str:
+def format_task_detail(record: GenerationTask) -> str:
     """Format one task record for command output."""
     snapshot = record.snapshot()
     stats = dict(snapshot.stats)
@@ -286,7 +286,7 @@ def format_task_detail(record: GenerationTaskRecord) -> str:
     return "\n".join(lines)
 
 
-def format_task_list(records: list[GenerationTaskRecord]) -> str:
+def format_task_list(records: list[GenerationTask]) -> str:
     """Format a compact task list for command output."""
     if not records:
         return "📭 当前没有正在进行的生图任务"
@@ -349,7 +349,7 @@ def build_result_info_message(
     duration: float,
     result_count: int,
     task_id: str,
-    quota_record: GenerationTaskRecord | None = None,
+    quota_record: GenerationTask | None = None,
     model: str = "",
 ) -> str:
     """Build the optional metadata appended to generated image messages."""

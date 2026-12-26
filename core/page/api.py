@@ -21,7 +21,7 @@ from ..api.submission import submit_image_generation
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS, ensure_image_dir
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability
-from ..tasks.models import GenerationTaskRecord
+from ..tasks.models import GenerationTask
 from .config_api import PageConfigMixin
 from .payload import PagePayloadMixin
 from .stats import PageStatsMixin
@@ -193,7 +193,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         return json_response(
             {
                 "initialized": bool(plugin.generator and plugin.generator.adapter),
-                "has_api_key": plugin.has_required_api_key(),
+                "has_api_key": plugin.router.has_required_api_key(),
                 "current_model": current_model,
                 "available_models": plugin.config_manager.available_models,
                 "model_capabilities": self._model_capabilities(),
@@ -291,7 +291,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             limit=scan_limit,
         )
 
-        filtered: list[GenerationTaskRecord] = []
+        filtered: list[GenerationTask] = []
         model_names: set[str] = set()
         source_names: set[str] = set()
         for record in records:
@@ -595,7 +595,9 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
         prompt = str(payload.get("prompt") or "").strip()
-        image_count = plugin.normalize_image_count(payload.get("image_count"))
+        image_count = plugin.config_manager.normalize_image_count(
+            payload.get("image_count")
+        )
         aspect_ratio = str(payload.get("aspect_ratio") or "").strip() or None
         resolution = str(payload.get("resolution") or "").strip() or None
         model = str(payload.get("model") or "").strip()

@@ -73,7 +73,7 @@ class PresetQueryTool(FunctionTool[AstrAgentContext]):
             event
             and not plugin.usage_manager.is_limit_exempt(
                 event.unified_msg_origin,
-                is_admin=plugin.is_usage_limit_admin(event),
+                is_admin=plugin.commands.is_usage_limit_admin(event),
             )
             and plugin.usage_manager.is_session_blocked(event.unified_msg_origin)
         ):
@@ -186,7 +186,7 @@ class PresetEditTool(FunctionTool[AstrAgentContext]):
             event
             and not plugin.usage_manager.is_limit_exempt(
                 event.unified_msg_origin,
-                is_admin=plugin.is_usage_limit_admin(event),
+                is_admin=plugin.commands.is_usage_limit_admin(event),
             )
             and plugin.usage_manager.is_session_blocked(event.unified_msg_origin)
         ):

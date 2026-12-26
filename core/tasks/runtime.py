@@ -18,8 +18,8 @@ from ..shared.logging import (
 from .models import (
     TERMINAL_GENERATION_STATUSES,
     GenerationQueueItem,
+    GenerationTask,
     GenerationTaskItemStatus,
-    GenerationTaskRecord,
     GenerationTaskStatus,
 )
 
@@ -339,7 +339,7 @@ class GenerationQueueRunnerMixin:
             record.runtime.task = None
 
 
-GenerationTaskCallback = Callable[[GenerationTaskRecord], Any]
+GenerationTaskCallback = Callable[[GenerationTask], Any]
 
 
 class GenerationTaskNotifierMixin:
@@ -392,7 +392,7 @@ class GenerationTaskNotifierMixin:
         task_id: str,
         *,
         timeout_seconds: float | None = None,
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Wait for a generation task to reach terminal state.
 
         Args:
@@ -426,7 +426,7 @@ class GenerationTaskNotifierMixin:
     def _dispatch_generation_callback(
         self,
         callback: GenerationTaskCallback,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         label: str,
     ) -> None:
         """Run a generation callback and isolate callback failures."""
@@ -473,7 +473,7 @@ class GenerationTaskNotifierMixin:
     async def _run_generation_callback_ordered(
         self,
         callback: GenerationTaskCallback,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         label: str,
         *,
         timeout_seconds: float | None = None,
@@ -497,7 +497,7 @@ class GenerationTaskNotifierMixin:
     def _run_generation_callback_inline(
         self,
         callback: GenerationTaskCallback,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         label: str,
     ) -> Any | None:
         """Run one callback synchronously and return its awaitable part if any."""

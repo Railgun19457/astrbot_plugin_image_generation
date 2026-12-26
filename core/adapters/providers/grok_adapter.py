@@ -10,7 +10,7 @@ from ...adapters.base import BaseImageAdapter
 from ...shared.constants import UNSPECIFIED_OPTION
 from ...shared.logging import safe_log_error_body
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -53,7 +53,7 @@ class GrokAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation or edit request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -100,7 +100,7 @@ class GrokAdapter(BaseImageAdapter):
         # Config loading may strip a trailing /v1, so re-add it consistently.
         return f"{self.base_url.rstrip('/')}/v1{end_point}"
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the official xAI images generations/edits JSON payload."""
         payload: dict[str, Any] = {
             "model": self.model or "grok-imagine-image",
@@ -163,14 +163,14 @@ class GrokAdapter(BaseImageAdapter):
         b64_data = base64.b64encode(image.data).decode("utf-8")
         return f"data:{mime_type};base64,{b64_data}"
 
-    def _get_aspect_ratio(self, request: GenerationRequest) -> str | None:
+    def _get_aspect_ratio(self, request: AdapterRequest) -> str | None:
         """Validate and return the requested Grok aspect ratio."""
         value = (request.aspect_ratio or "").strip()
         if not value or value == UNSPECIFIED_OPTION:
             return None
         return value if value in ACCEPTED_ASPECT_RATIOS else None
 
-    def _get_resolution(self, request: GenerationRequest) -> str | None:
+    def _get_resolution(self, request: AdapterRequest) -> str | None:
         """Validate and return the requested Grok resolution."""
         value = (request.resolution or "").strip().lower()
         if not value or value == UNSPECIFIED_OPTION:

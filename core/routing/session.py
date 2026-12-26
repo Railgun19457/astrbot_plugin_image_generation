@@ -2,6 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config.manager import ConfigManager
+    from ..config.session_models import SessionModelStore
+
+
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
 from ..routing.catalog import (
     channels,
@@ -18,7 +26,12 @@ from ..tasks.models import (
 LOG = log_prefix("Routing")
 
 
-class SessionRoutingMixin:
+@dataclass
+class SessionRouter:
+    config_manager: ConfigManager
+    session_model_store: SessionModelStore
+    generator_pool: ImageGeneratorPool
+
     def resolve_session_model(
         self,
         unified_msg_origin: str | None = None,
@@ -128,7 +141,7 @@ class SessionRoutingMixin:
             if not generator or not generator.adapter:
                 code, reason = "generator_not_initialized", "生图生成器未初始化"
                 continue
-            if not self._generator_has_required_api_key(generator):
+            if not self.generator_has_required_api_key(generator):
                 code, reason = "api_key_missing", "未配置 API Key，无法生成图片"
                 continue
             return generator, model_key
@@ -174,10 +187,10 @@ class SessionRoutingMixin:
             unified_msg_origin,
             explicit_model=explicit_model,
         )
-        return self._generator_has_required_api_key(generator)
+        return self.generator_has_required_api_key(generator)
 
     @staticmethod
-    def _generator_has_required_api_key(generator: ImageGenerator | None) -> bool:
+    def generator_has_required_api_key(generator: ImageGenerator | None) -> bool:
         adapter = generator.adapter if generator else None
         if not bool(getattr(adapter, "requires_api_key", True)):
             return True

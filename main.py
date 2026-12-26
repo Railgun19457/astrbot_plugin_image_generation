@@ -18,7 +18,8 @@ from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 from .core.adapters.generator import ImageGenerator, ImageGeneratorPool
 from .core.api.service import ImageGenerationServiceImpl
 from .core.audit.safety import SafetyAuditor
-from .core.commands import CommandHandlerMixin, generate, models, presets, tasks
+from .core.commands import generate, models, presets, tasks
+from .core.commands.handlers import CommandHelpers
 from .core.config.manager import (
     LLM_TOOL_IMAGE_GENERATION,
     LLM_TOOL_PRESET_EDIT,
@@ -27,16 +28,16 @@ from .core.config.manager import (
     ConfigManager,
 )
 from .core.config.session_models import SessionModelStore
-from .core.generation.completion import GenerationCompletionMixin
+from .core.generation.completion import GenerationCompletion
 from .core.generation.context_image_cache import RecentContextImageCache
 from .core.generation.executor import GenerationExecutor
 from .core.generation.image_processor import (
     ImageProcessor,
     ensure_image_dir,
 )
-from .core.generation.recovery import GenerationRecoveryMixin
-from .core.generation.staging import ReferenceStagingMixin
-from .core.generation.submission import GenerationSubmissionMixin
+from .core.generation.recovery import GenerationRecovery
+from .core.generation.staging import ReferenceStaging
+from .core.generation.submission import GenerationSubmission
 from .core.llm.management import ImageTaskTool
 from .core.llm.templates import PresetEditTool, PresetQueryTool
 from .core.llm.tools import (
@@ -48,7 +49,7 @@ from .core.migrations.runner import migrate
 from .core.model_command import image_command
 from .core.oauth import CodexOAuthStore
 from .core.page import ImageGenerationPageAPI
-from .core.routing.session import SessionRoutingMixin
+from .core.routing.session import SessionRouter
 from .core.shared.logging import (
     log_prefix,
     mask_sensitive,
@@ -62,15 +63,7 @@ from .service_protocol import ImageGenerationService
 LOG = log_prefix("Plugin")
 
 
-class ImageGenerationPlugin(
-    SessionRoutingMixin,
-    ReferenceStagingMixin,
-    GenerationRecoveryMixin,
-    GenerationCompletionMixin,
-    GenerationSubmissionMixin,
-    CommandHandlerMixin,
-    Star,
-):
+class ImageGenerationPlugin(Star):
     """Main image generation plugin class."""
 
     def __init__(self, context: Context, config: AstrBotConfig):
@@ -148,6 +141,44 @@ class ImageGenerationPlugin(
             generator_pool=self.generator_pool,
         )
 
+        self.router = SessionRouter(
+            config_manager=self.config_manager,
+            session_model_store=self.session_model_store,
+            generator_pool=self.generator_pool,
+        )
+        self.commands = CommandHelpers(
+            config_manager=self.config_manager, task_manager=self.task_manager
+        )
+        self.staging = ReferenceStaging(
+            config_manager=self.config_manager,
+            image_processor=self.image_processor,
+            task_manager=self.task_manager,
+            pending_task_refs_dir=self.pending_task_refs_dir,
+        )
+        self.completion = GenerationCompletion(
+            staging=self.staging,
+            task_manager=self.task_manager,
+            generation_executor=self.generation_executor,
+            generator_pool=self.generator_pool,
+        )
+        self.submission = GenerationSubmission(
+            config_manager=self.config_manager,
+            router=self.router,
+            staging=self.staging,
+            task_manager=self.task_manager,
+            generation_executor=self.generation_executor,
+            usage_manager=self.usage_manager,
+            completion=self.completion,
+        )
+        self.recovery = GenerationRecovery(
+            config_manager=self.config_manager,
+            router=self.router,
+            staging=self.staging,
+            task_manager=self.task_manager,
+            generation_executor=self.generation_executor,
+            completion=self.completion,
+        )
+
         # Initialize the generator lazily after configuration is loaded.
         self.generator: ImageGenerator | None = None
 
@@ -191,8 +222,8 @@ class ImageGenerationPlugin(
         self.task_manager.start_generation_workers(
             self.config_manager.max_running_generation_tasks
         )
-        self._resume_persisted_tasks(resumable_records)
-        self._cleanup_orphan_reference_dirs()
+        self.recovery.resume(resumable_records)
+        self.staging.cleanup_orphans()
 
         # Register LLM tools.
         self._sync_llm_tools()
@@ -426,16 +457,8 @@ class ImageGenerationPlugin(
         if providers or changed & {"enable_llm_tool", "prompt_templates"}:
             self._sync_llm_tools()
         self._applied_settings = current
-        if self.retired_generators_idle():
+        if self.completion.retired_generators_idle():
             await self.generator_pool.close_retired()
-
-    def retired_generators_idle(self):
-        return (
-            self.generator_pool.has_retired
-            and not self.task_manager.list_generation_tasks(
-                include_finished=False, limit=1
-            )
-        )
 
     async def switch_generation_model(self, model: str) -> None:
         """Persist and activate the global default generation model.

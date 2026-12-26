@@ -14,8 +14,8 @@ from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from .models import (
     DeliveryReceipt,
     GenerationAttempt,
+    GenerationTask,
     GenerationTaskItem,
-    GenerationTaskRecord,
     GenerationTaskStatus,
     coerce_generation_item_status,
 )
@@ -63,7 +63,7 @@ class GenerationTaskStore:
             except OSError:
                 logger.warning("%s 清理生图额度恢复文件失败", LOG, exc_info=True)
 
-    def load(self) -> list[GenerationTaskRecord]:
+    def load(self) -> list[GenerationTask]:
         """Load persisted generation task history from disk.
 
         Returns:
@@ -81,7 +81,7 @@ class GenerationTaskStore:
         if payload.get("schema_version") != 1:
             raise ValueError("任务快照需要迁移或版本过高")
         raw_tasks = payload["tasks"]
-        records: list[GenerationTaskRecord] = []
+        records: list[GenerationTask] = []
         for raw_record in raw_tasks:
             if not isinstance(raw_record, dict):
                 continue
@@ -109,7 +109,7 @@ class GenerationTaskStore:
         return records
 
     def checkpoint(
-        self, record: GenerationTaskRecord, records: dict[str, GenerationTaskRecord]
+        self, record: GenerationTask, records: dict[str, GenerationTask]
     ) -> None:
         """Update an existing task. Insertions and removals always use save()."""
         if not self._persistence_file:
@@ -129,7 +129,7 @@ class GenerationTaskStore:
         )
         self._pending_ids = ids
 
-    def save(self, records: list[GenerationTaskRecord]) -> None:
+    def save(self, records: list[GenerationTask]) -> None:
         """Replace the full snapshot before invalidating previous checkpoints."""
         if not self._persistence_file:
             return
@@ -162,7 +162,7 @@ class GenerationTaskStore:
                 logger.warning(f"{LOG} 清理任务历史临时文件失败")
             raise
 
-    def record_to_dict(self, record: GenerationTaskRecord) -> dict[str, Any]:
+    def record_to_dict(self, record: GenerationTask) -> dict[str, Any]:
         """Convert a generation task record to JSON-safe metadata.
 
         Args:
@@ -256,7 +256,7 @@ class GenerationTaskStore:
     def record_from_dict(
         self,
         raw_record: dict[str, Any],
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Restore one generation task record from persisted metadata.
 
         Args:
@@ -274,7 +274,7 @@ class GenerationTaskStore:
         except ValueError:
             status = GenerationTaskStatus.FAILED
 
-        return GenerationTaskRecord(
+        return GenerationTask(
             task_id=task_id,
             source=str(raw_record.get("source") or "历史记录"),
             unified_msg_origin=str(raw_record.get("unified_msg_origin") or ""),

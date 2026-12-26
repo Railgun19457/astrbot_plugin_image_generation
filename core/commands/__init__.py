@@ -1,1 +1,1 @@
-from .handlers import CommandHandlerMixin as CommandHandlerMixin
+"""Chat command handlers."""

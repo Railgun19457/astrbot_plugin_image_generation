@@ -8,7 +8,7 @@ from astrbot.api.event import AstrMessageEvent
 from ..commands.parser import parse_command
 from ..generation.preparation import check_admission, prepare_prompt
 from ..generation.quoted_text import collect_quoted_text, has_quoted_text_source
-from ..generation.submission import GenerationIntent
+from ..generation.submission import GenerationRequest
 from ..references.collector import (
     collect_command_reference_images,
 )
@@ -37,7 +37,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
     # Command replies must not fall through to the default LLM request.
     event.stop_event()
     user_id = event.unified_msg_origin
-    is_usage_limit_admin = self.is_usage_limit_admin(event)
+    is_usage_limit_admin = self.commands.is_usage_limit_admin(event)
 
     user_input = (event.message_str or "").strip()
     masked_uid = mask_sensitive(user_id)
@@ -54,12 +54,12 @@ async def generate_image_command(self, event: AstrMessageEvent):
         if auto and not self.config_manager.auto_route:
             raise ValueError("自动选择模型未启用")
         if choice and not auto:
-            session_generator, session_model_key = self.prepare_generation_model(
+            session_generator, session_model_key = self.router.prepare_generation_model(
                 user_id, requested_model=choice
             )
         else:
-            session_generator, session_model_key = self.get_generator_for_session(
-                user_id
+            session_generator, session_model_key = (
+                self.router.get_generator_for_session(user_id)
             )
     except (ValueError, GenerationTaskCreationError) as exc:
         yield event.plain_result(f"❌ {getattr(exc, 'message', str(exc))}")
@@ -74,7 +74,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
         and not has_quoted_text_source(event)
     ):
         yield event.plain_result(
-            self.format_image_command_help(current_model=session_model_key)
+            self.commands.format_image_command_help(current_model=session_model_key)
         )
         return
 
@@ -85,7 +85,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
 
     gif_requested = parsed.gif
     pixels = parsed.pixels
-    image_count = self.normalize_image_count(parsed.count)
+    image_count = self.config_manager.normalize_image_count(parsed.count)
     (
         prompt,
         aspect_ratio,
@@ -118,13 +118,15 @@ async def generate_image_command(self, event: AstrMessageEvent):
         choice = self.config_manager.template_model(matched_presets, matched_personas)
         if choice:
             try:
-                session_generator, session_model_key = self.prepare_generation_model(
-                    user_id, requested_model=choice
+                session_generator, session_model_key = (
+                    self.router.prepare_generation_model(
+                        user_id, requested_model=choice
+                    )
                 )
             except GenerationTaskCreationError as exc:
                 yield event.plain_result(f"❌ 模板绑定模型不可用：{exc.message}")
                 return
-    if not auto and not self._generator_has_required_api_key(session_generator):
+    if not auto and not self.router.generator_has_required_api_key(session_generator):
         logger.debug(f"{LOG} 生图指令失败: 未配置 API Key，用户={masked_uid}")
         yield event.plain_result("❌ 未配置 API Key，无法生成图片")
         return
@@ -202,8 +204,8 @@ async def generate_image_command(self, event: AstrMessageEvent):
             raise GenerationTaskCreationError(
                 "rejected", "编辑需要参考图和支持编辑的模型"
             )
-        record = self.submit_intent(
-            GenerationIntent(
+        record = self.submission.submit(
+            GenerationRequest(
                 task_id=task_id,
                 source="指令",
                 prompt=prompt,
@@ -248,7 +250,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
         )
         return
 
-    msg = self.format_start_task_message(
+    msg = self.commands.format_start_task_message(
         prompt=prompt,
         reference_image_count=reference_image_count,
         image_count=image_count,

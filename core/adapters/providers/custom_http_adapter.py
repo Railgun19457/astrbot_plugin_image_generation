@@ -26,7 +26,7 @@ from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -444,7 +444,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                 continue
         return result or {200}
 
-    def _build_placeholder_context(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_placeholder_context(self, request: AdapterRequest) -> dict[str, Any]:
         image_base64 = [self._image_to_base64(image) for image in request.images]
         image_data_urls = [
             f"data:{image.mime_type};base64,{encoded}"

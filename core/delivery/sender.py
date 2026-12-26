@@ -5,13 +5,26 @@ from astrbot.api.event import MessageChain
 
 from ..formatting.result import format_generation_failure_message
 from ..shared.logging import log_prefix, safe_log_error_body
-from ..tasks.models import GenerationTaskRecord, GenerationTaskStatus
+from ..tasks.models import GenerationTask, GenerationTaskStatus
 
 LOG = log_prefix("Delivery")
 
 
-class DeliveryMixin:
-    async def notify_failure(self, record: GenerationTaskRecord) -> None:
+from dataclasses import dataclass
+
+from astrbot.api.star import Context
+
+from ..config.manager import ConfigManager
+from ..tasks.receipts import DeliveryReceipts
+
+
+@dataclass
+class ResultSender:
+    context: Context
+    config_manager: ConfigManager
+    receipts: DeliveryReceipts
+
+    async def notify_failure(self, record: GenerationTask) -> None:
         """Notify once even when the background agent produces no reply."""
         if (
             record.status != GenerationTaskStatus.FAILED
@@ -36,17 +49,17 @@ class DeliveryMixin:
             record.unified_msg_origin, MessageChain().message(message)
         )
         if sent:
-            self.task_manager.mark_generation_task_delivered(record.task_id, paths=[])
+            self.receipts.mark_generation_task_delivered(record.task_id, paths=[])
         else:
             logger.warning(f"{log_prefix('Task', record.task_id)} 平台未确认失败通知")
 
-    async def send_artifacts(self, record: GenerationTaskRecord):
+    async def send_artifacts(self, record: GenerationTask):
         paths = [a.path for a in record.artifacts if a.delivery == "pending"]
-        return await self._send_generated_images(record, paths)
+        return await self.send_batches(record, paths)
 
-    async def _send_generated_images(
+    async def send_batches(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         image_paths: list[str],
         *,
         info_message: str = "",
@@ -57,7 +70,7 @@ class DeliveryMixin:
         sent_batches = 0
         errors: list[str] = []
         for start in range(0, total, max_per_message):
-            batch_paths = self.task_manager.claim_delivery(
+            batch_paths = self.receipts.claim_delivery(
                 record, image_paths[start : start + max_per_message]
             )
             if not batch_paths:
@@ -70,7 +83,7 @@ class DeliveryMixin:
                 if start + max_per_message >= total and info_message:
                     chain.message("\n" + info_message)
                 sent = await self.context.send_message(record.unified_msg_origin, chain)
-                self.task_manager.confirm_delivery(record, batch_paths, sent=bool(sent))
+                self.receipts.confirm_delivery(record, batch_paths, sent=bool(sent))
                 if not sent:
                     raise RuntimeError("平台未确认发送")
                 sent_batches += 1

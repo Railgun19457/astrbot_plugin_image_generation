@@ -28,7 +28,7 @@ from ..shared.logging import (
 )
 from ..shared.types import (
     AdapterConfig,
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
 )
@@ -110,7 +110,7 @@ class BaseImageAdapter(abc.ABC):
         adapter_name = self.__class__.__name__.replace("Adapter", "")
         return log_prefix(adapter_name, task_id)
 
-    def _format_request_context(self, request: GenerationRequest) -> dict[str, str]:
+    def _format_request_context(self, request: AdapterRequest) -> dict[str, str]:
         """Build reusable context fields for adapter request logs.
 
         Args:
@@ -127,7 +127,7 @@ class BaseImageAdapter(abc.ABC):
 
     def _log_request_overview(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         url: str,
         *,
         method: str = "POST",
@@ -164,7 +164,7 @@ class BaseImageAdapter(abc.ABC):
 
     def _log_response_status(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         status: int,
         duration: float,
     ) -> None:
@@ -187,7 +187,7 @@ class BaseImageAdapter(abc.ABC):
 
     def _log_api_error(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         status: int,
         duration: float,
         error_body: object,
@@ -217,7 +217,7 @@ class BaseImageAdapter(abc.ABC):
 
     def _log_request_exception(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         duration: float,
         exc: object,
         *,
@@ -361,7 +361,7 @@ class BaseImageAdapter(abc.ABC):
             )
 
     async def generate(
-        self, request: GenerationRequest, *, runtime: AttemptRuntime | None = None
+        self, request: AdapterRequest, *, runtime: AttemptRuntime | None = None
     ) -> GenerationResult:
         """Run the image generation template method with retry logic.
 
@@ -502,7 +502,7 @@ class BaseImageAdapter(abc.ABC):
         except ValueError:
             return None
 
-    def _pre_generate(self, _request: GenerationRequest) -> GenerationResult | None:
+    def _pre_generate(self, _request: AdapterRequest) -> GenerationResult | None:
         """Run pre-generation validation.
 
         Returns:
@@ -511,7 +511,7 @@ class BaseImageAdapter(abc.ABC):
         return None
 
     @abc.abstractmethod
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one provider-specific generation request.
 
         Returns:

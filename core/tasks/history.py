@@ -14,8 +14,8 @@ from ..shared.logging import (
 from .models import (
     ACTIVE_GENERATION_STATUSES,
     TERMINAL_GENERATION_STATUSES,
+    GenerationTask,
     GenerationTaskItemStatus,
-    GenerationTaskRecord,
     GenerationTaskStatus,
 )
 
@@ -29,7 +29,7 @@ class TaskHistoryMixin:
         *,
         resume_tasks_on_reload: bool = False,
         resume_max_age_minutes: int = 60,
-    ) -> list[GenerationTaskRecord]:
+    ) -> list[GenerationTask]:
         """Load persisted generation task history from disk.
 
         Args:
@@ -45,8 +45,8 @@ class TaskHistoryMixin:
             Ordered list of active task records eligible for resuming.
         """
         self._resume_tasks_on_reload = bool(resume_tasks_on_reload)
-        restored_tasks: dict[str, GenerationTaskRecord] = {}
-        resumable_records: list[GenerationTaskRecord] = []
+        restored_tasks: dict[str, GenerationTask] = {}
+        resumable_records: list[GenerationTask] = []
         now = datetime.now()
         loaded = {r.task_id: r for r in self._generation_store.load()}
         recovery_records = self._quota_recovery_store.load()
@@ -165,7 +165,7 @@ class TaskHistoryMixin:
 
     def _cancel_interrupted_record(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         now: datetime,
         *,
         reason: str = "插件重启导致任务中断",
@@ -221,9 +221,7 @@ class TaskHistoryMixin:
         self._trim_generation_history()
         self._save_generation_tasks()
 
-    def _save_generation_tasks(
-        self, changed: GenerationTaskRecord | None = None
-    ) -> None:
+    def _save_generation_tasks(self, changed: GenerationTask | None = None) -> None:
         """Persist serializable generation task metadata to disk."""
         records = self._generation_tasks.values()
         if self._enable_generation_task_history:
@@ -240,7 +238,7 @@ class TaskHistoryMixin:
         # Keep quota recovery separate from the history that was saved before
         # disabling the setting. Preserve full active metadata only when
         # reload-resume is enabled; quota-only records stay stripped.
-        recovery_records: list[GenerationTaskRecord] = []
+        recovery_records: list[GenerationTask] = []
         for record in records:
             if self._resume_tasks_on_reload and record.status in {
                 GenerationTaskStatus.QUEUED,
@@ -283,7 +281,7 @@ class TaskHistoryMixin:
             self._save_generation_tasks(record)
 
     @staticmethod
-    def _needs_quota_recovery(record: GenerationTaskRecord) -> bool:
+    def _needs_quota_recovery(record: GenerationTask) -> bool:
         return bool(
             (
                 record.quota_scopes
@@ -294,7 +292,7 @@ class TaskHistoryMixin:
             and not record.quota_released
         )
 
-    def _must_keep_quota_record(self, record: GenerationTaskRecord) -> bool:
+    def _must_keep_quota_record(self, record: GenerationTask) -> bool:
         return record.is_active or self._needs_quota_recovery(record)
 
     def _trim_generation_history(self) -> bool:

@@ -14,7 +14,7 @@ from ...shared.logging import (
     safe_log_url,
 )
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -56,7 +56,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
         """Return adapter capabilities."""
         return self._get_configured_capabilities()
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -97,7 +97,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
             self._log_request_exception(request, duration, exc)
             return GenerationResult(error=safe_log_error_body(exc))
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the SiliconFlow image generation request payload."""
         payload: dict[str, Any] = {
             "model": self._model_name(),
@@ -135,7 +135,7 @@ class SiliconFlowAdapter(BaseImageAdapter):
         if guidance_scale is not None:
             payload["guidance_scale"] = guidance_scale
 
-    def _resolve_image_size(self, request: GenerationRequest) -> str | None:
+    def _resolve_image_size(self, request: AdapterRequest) -> str | None:
         """Resolve SiliconFlow image_size from model and aspect ratio."""
         if not request.aspect_ratio or request.aspect_ratio == UNSPECIFIED_OPTION:
             return None

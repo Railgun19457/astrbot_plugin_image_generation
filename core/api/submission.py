@@ -9,7 +9,7 @@ from astrbot.api import logger
 
 from ...service_protocol import DEFAULT_SOURCE
 from ..generation.options import is_explicit_size
-from ..generation.submission import GenerationIntent
+from ..generation.submission import GenerationRequest
 from ..references.collector import (
     collect_reference_images_from_templates,
     deduplicate_reference_images,
@@ -78,7 +78,7 @@ async def submit_image_generation(
     safe_is_admin = bool(is_admin) if use_usage_scope else False
     task_id = new_task_id()
 
-    requested_count = plugin.normalize_image_count(
+    requested_count = plugin.config_manager.normalize_image_count(
         image_count
         if image_count is not None
         else plugin.config_manager.default_image_count
@@ -126,7 +126,7 @@ async def submit_image_generation(
         generator, resolved_model = (
             (None, "")
             if auto
-            else plugin.prepare_generation_model(
+            else plugin.router.prepare_generation_model(
                 scope or None, requested_model=requested_model
             )
         )
@@ -176,8 +176,8 @@ async def submit_image_generation(
             matched_presets,
             matched_personas,
         )
-        record = plugin.submit_intent(
-            GenerationIntent(
+        record = plugin.submission.submit(
+            GenerationRequest(
                 task_id=task_id,
                 source=request_source,
                 prompt=final_prompt,
@@ -217,7 +217,7 @@ async def submit_image_generation(
             )
         )
     except GenerationTaskCreationError as exc:
-        # submit_intent() rolls back its own quota reservation.
+        # submit() rolls back its own quota reservation.
         return _submit_error(
             _TASK_CREATION_ERROR_CODES.get(exc.code, PublicAPIResultCode.REJECTED),
             exc.message,

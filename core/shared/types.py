@@ -65,7 +65,7 @@ class ImageData:
 
 
 @dataclass
-class GenerationRequest:
+class AdapterRequest:
     """User image generation request."""
 
     prompt: str

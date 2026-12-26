@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config.manager import ConfigManager
+    from ..generation.image_processor import ImageProcessor
+    from ..tasks.manager import TaskManager
+
+
 import shutil
 from pathlib import Path
 
@@ -21,8 +30,14 @@ from ..shared.logging import (
 from ..shared.types import ImageData
 
 
-class ReferenceStagingMixin:
-    def _stage_task_reference_images(
+@dataclass
+class ReferenceStaging:
+    config_manager: ConfigManager
+    image_processor: ImageProcessor
+    task_manager: TaskManager
+    pending_task_refs_dir: Path
+
+    def stage(
         self,
         task_id: str,
         images_data: list[ImageData | tuple[bytes, str]] | None,
@@ -46,7 +61,7 @@ class ReferenceStagingMixin:
                 raise
         return staged_paths
 
-    def _load_staged_reference_images(self, paths: list[str]) -> list[ImageData]:
+    def load(self, paths: list[str]) -> list[ImageData]:
         """Load staged reference images back from disk for a resumed task."""
         images: list[ImageData] = []
         for raw_path in paths:
@@ -65,13 +80,13 @@ class ReferenceStagingMixin:
                 images.append(validated)
         return images
 
-    def _cleanup_task_reference_files(self, task_id: str) -> None:
+    def cleanup(self, task_id: str) -> None:
         """Remove staged reference images once a task reaches terminal state."""
         target_dir = self.pending_task_refs_dir / task_id
         if target_dir.exists():
             shutil.rmtree(target_dir, ignore_errors=True)
 
-    def _cleanup_orphan_reference_dirs(self) -> None:
+    def cleanup_orphans(self) -> None:
         """Remove stale reference directories belonging to inactive tasks."""
         if not self.pending_task_refs_dir.is_dir():
             return

@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..config.manager import ConfigManager
+    from ..generation.completion import GenerationCompletion
+    from ..generation.executor import GenerationExecutor
+    from ..generation.staging import ReferenceStaging
+    from ..routing.session import SessionRouter
+    from ..tasks.manager import TaskManager
+
+
 from functools import partial
 
 from astrbot.api import logger
@@ -13,34 +25,42 @@ from ..shared.logging import (
     log_prefix,
 )
 from ..tasks.models import (
+    GenerationTask,
     GenerationTaskCreationError,
-    GenerationTaskRecord,
 )
 
 LOG = log_prefix("Submission")
 
 
-class GenerationRecoveryMixin:
-    def _resume_persisted_tasks(
+@dataclass
+class GenerationRecovery:
+    config_manager: ConfigManager
+    router: SessionRouter
+    staging: ReferenceStaging
+    task_manager: TaskManager
+    generation_executor: GenerationExecutor
+    completion: GenerationCompletion
+
+    def resume(
         self,
-        resumable_records: list[GenerationTaskRecord],
+        resumable_records: list[GenerationTask],
     ) -> None:
         """Re-enqueue persisted unfinished tasks after plugin reload."""
         if not resumable_records:
             return
-        global_model, _ = self.resolve_session_model()
+        global_model, _ = self.router.resolve_session_model()
         resumed_count = 0
         for record in resumable_records:
             # Recovery can fail before the task is re-enqueued.
             self.task_manager.add_generation_task_terminal_callback(
-                record.task_id, self._handle_generation_task_terminal
+                record.task_id, self.completion.on_terminal
             )
             model = record.model.strip()
             try:
                 if model and model == global_model:
-                    generator, resolved_model = self.prepare_generation_model()
+                    generator, resolved_model = self.router.prepare_generation_model()
                 else:
-                    generator, resolved_model = self.prepare_generation_model(
+                    generator, resolved_model = self.router.prepare_generation_model(
                         record.unified_msg_origin or None, requested_model=model
                     )
                 if record.remote_status():
@@ -72,9 +92,7 @@ class GenerationRecoveryMixin:
                 )
                 continue
             record.model = resolved_model
-            staged_images = self._load_staged_reference_images(
-                record.reference_image_paths
-            )
+            staged_images = self.staging.load(record.reference_image_paths)
             if (
                 len(staged_images) != record.reference_image_count
                 or record.sending_paths

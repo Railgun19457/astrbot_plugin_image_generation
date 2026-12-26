@@ -20,15 +20,15 @@ from ..shared.logging import (
 from .models import (
     ACTIVE_GENERATION_ITEM_STATUSES,
     TERMINAL_GENERATION_STATUSES,
+    GenerationTask,
     GenerationTaskItem,
     GenerationTaskItemStatus,
-    GenerationTaskRecord,
     GenerationTaskStatus,
     coerce_generation_item_status,
 )
 
 
-def _task_elapsed(record: GenerationTaskRecord) -> str:
+def _task_elapsed(record: GenerationTask) -> str:
     """Return a compact task timing summary for logs."""
     queued = record.queued_seconds
     duration = record.duration_seconds
@@ -37,7 +37,7 @@ def _task_elapsed(record: GenerationTaskRecord) -> str:
     return f"排队={format_seconds(queued)}，耗时={format_seconds(duration)}"
 
 
-def _task_failure_summary(record: GenerationTaskRecord) -> str:
+def _task_failure_summary(record: GenerationTask) -> str:
     """Return a compact failure summary for generation task logs."""
     return (
         f"来源={safe_log_text(record.source)}，"
@@ -52,7 +52,7 @@ def _task_failure_summary(record: GenerationTaskRecord) -> str:
 class TaskTransitionMixin:
     def _mark_unfinished_generation_items(
         self,
-        record: GenerationTaskRecord,
+        record: GenerationTask,
         *,
         status: GenerationTaskItemStatus,
         error: str = "",
@@ -83,7 +83,7 @@ class TaskTransitionMixin:
         error: str = "",
         result_count: int = 0,
         result_paths: list[str] | None = None,
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Move a task into terminal state exactly once."""
         record = self._generation_tasks.get(task_id)
         if not record or record.status in TERMINAL_GENERATION_STATUSES:

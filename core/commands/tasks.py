@@ -22,7 +22,7 @@ async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
     task_id = (task_id or "").strip()
 
     if task_id:
-        record = self.resolve_task_reference(
+        record = self.commands.resolve_task_reference(
             user_id,
             task_id,
             include_finished=True,
@@ -35,12 +35,13 @@ async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
                 return
             yield event.plain_result(f"❌ 任务不存在或已被清理: {task_id}")
             return
-        if record.unified_msg_origin != user_id and not self.is_usage_limit_admin(
-            event
+        if (
+            record.unified_msg_origin != user_id
+            and not self.commands.is_usage_limit_admin(event)
         ):
             yield event.plain_result("❌ 不能查看其他会话的生图任务")
             return
-        yield event.plain_result(self.format_task_detail(record))
+        yield event.plain_result(self.commands.format_task_detail(record))
         return
 
     records = self.task_manager.list_generation_tasks(
@@ -48,7 +49,7 @@ async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
         include_finished=False,
         limit=10,
     )
-    yield event.plain_result(self.format_task_list(records))
+    yield event.plain_result(self.commands.format_task_list(records))
 
 
 async def cancel_image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
@@ -65,13 +66,15 @@ async def cancel_image_task_command(self, event: AstrMessageEvent, task_id: str 
         if active_records:
             yield event.plain_result(
                 "❌ 请提供要取消的编号或任务ID\n"
-                + self.format_task_list(active_records)
+                + self.commands.format_task_list(active_records)
             )
         else:
             yield event.plain_result("📭 当前没有可取消的生图任务")
         return
 
-    record = self.resolve_active_task_reference(event.unified_msg_origin, task_id)
+    record = self.commands.resolve_active_task_reference(
+        event.unified_msg_origin, task_id
+    )
     if not record:
         yield event.plain_result(
             f"❌ 未找到对应的进行中任务，请检查编号或任务ID: {task_id}"

@@ -29,7 +29,7 @@ from ...shared.logging import (
 )
 from ...shared.types import (
     AdapterConfig,
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -82,7 +82,7 @@ class ComfyUIAdapter(BaseImageAdapter):
             capabilities = ImageCapability.TEXT_TO_IMAGE
         return capabilities
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Submit one ComfyUI workflow and wait for its output images.
 
         Args:
@@ -197,7 +197,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _apply_generation_options(
         self,
         workflow: dict[str, Any],
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> None:
         """Apply optional aspect-ratio and resolution settings to the workflow."""
         aspect_ratio = self._option_value(request.aspect_ratio)
@@ -543,7 +543,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _apply_reference_images(
         self,
         workflow: dict[str, Any],
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> str | None:
         """Upload reference images and point LoadImage nodes at them."""
         if not request.images:
@@ -577,7 +577,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _upload_image(
         self,
         image: ImageData,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> tuple[str, str | None]:
         """Upload one reference image to ComfyUI's input directory."""
         start_time = time.monotonic()
@@ -632,7 +632,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _submit_prompt(
         self,
         workflow: dict[str, Any],
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> tuple[str, str | None]:
         """Queue one workflow and return the ComfyUI prompt id."""
         start_time = time.monotonic()
@@ -721,7 +721,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _wait_for_result(
         self,
         prompt_id: str,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> GenerationResult:
         """Poll ComfyUI history until the queued workflow finishes."""
         deadline = time.monotonic() + max(1, self.timeout)
@@ -779,7 +779,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _handle_timeout(
         self,
         prompt_id: str,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> GenerationResult:
         """Build the timeout result and optionally cancel the prompt."""
         cancel_note = "，任务仍在 ComfyUI 中运行"
@@ -802,7 +802,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _cancel_prompt(
         self,
         prompt_id: str,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> bool:
         """Cancel a queued or running prompt without affecting other jobs."""
         url = f"{self.base_url}/api/jobs/{quote(prompt_id, safe='')}/cancel"
@@ -848,7 +848,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _dequeue_prompt(
         self,
         prompt_id: str,
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> bool:
         """Remove a pending prompt from the ComfyUI queue."""
         url = f"{self.base_url}/queue"
@@ -910,7 +910,7 @@ class ComfyUIAdapter(BaseImageAdapter):
     async def _download_outputs(
         self,
         outputs: dict[str, Any],
-        request: GenerationRequest,
+        request: AdapterRequest,
     ) -> GenerationResult:
         """Download every image produced by one finished workflow."""
         images: list[bytes] = []

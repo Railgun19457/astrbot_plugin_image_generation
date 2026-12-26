@@ -168,7 +168,7 @@ class TaskSnapshot:
 
 
 @dataclass
-class GenerationTaskRecord:
+class GenerationTask:
     """In-memory metadata for one image generation task."""
 
     task_id: str

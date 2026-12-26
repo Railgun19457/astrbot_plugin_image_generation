@@ -17,7 +17,7 @@ from ...shared.logging import (
     safe_log_mapping,
 )
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -75,7 +75,7 @@ class AgnesAIAdapter(BaseImageAdapter):
             return defaults
         return configured | ImageCapability.ASPECT_RATIO
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -130,7 +130,7 @@ class AgnesAIAdapter(BaseImageAdapter):
             return self.CHINA_BASE_URL
         return self.DEFAULT_BASE_URL
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the request payload."""
         payload: dict[str, Any] = {
             "model": self._model_name(),
@@ -178,7 +178,7 @@ class AgnesAIAdapter(BaseImageAdapter):
             return "url"
         return "base64"
 
-    def _resolve_size(self, request: GenerationRequest) -> tuple[str, str | None]:
+    def _resolve_size(self, request: AdapterRequest) -> tuple[str, str | None]:
         """Resolve the Agnes AI size and optional ratio parameters.
 
         Args:

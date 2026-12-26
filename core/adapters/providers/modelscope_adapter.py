@@ -24,7 +24,7 @@ from ...shared.constants import (
     UNSPECIFIED_OPTION,
 )
 from ...shared.logging import safe_log_error_body, safe_log_mapping
-from ...shared.types import GenerationRequest, ImageCapability, ImageData
+from ...shared.types import AdapterRequest, ImageCapability, ImageData
 
 SIZE_PATTERN = re.compile(r"^\d{2,5}x\d{2,5}$")
 
@@ -41,7 +41,7 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
 
     async def _submit_task(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         attempt: AsyncAttemptContext,
     ) -> AsyncSubmitResult | tuple[None, str]:
         """Submit an asynchronous ModelScope image generation task.
@@ -96,7 +96,7 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
 
     async def _poll_task(
         self,
-        request: GenerationRequest,
+        request: AdapterRequest,
         attempt: AsyncAttemptContext,
         remote_task_id: str,
     ) -> AsyncPollResult | tuple[None, str]:
@@ -184,7 +184,7 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
             image_urls=image_urls,
         )
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the documented ModelScope image generation payload.
 
         Args:
@@ -232,7 +232,7 @@ class ModelScopeAdapter(AsyncPollingImageAdapter):
                 return base[: -len(suffix)]
         return base
 
-    def _resolve_size(self, request: GenerationRequest) -> str | None:
+    def _resolve_size(self, request: AdapterRequest) -> str | None:
         """Resolve a documented explicit width-by-height ModelScope size.
 
         Args:

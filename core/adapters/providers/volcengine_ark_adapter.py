@@ -14,7 +14,7 @@ from ...shared.logging import (
     safe_log_url,
 )
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -70,7 +70,7 @@ class VolcengineArkAdapter(BaseImageAdapter):
         """Return adapter capabilities."""
         return self._get_configured_capabilities()
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one Volcengine Ark image generation request."""
         start_time = time.time()
         payload = self._build_payload(request)
@@ -110,7 +110,7 @@ class VolcengineArkAdapter(BaseImageAdapter):
             self._log_request_exception(request, duration, exc)
             return GenerationResult(error=safe_log_error_body(exc))
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the Volcengine Ark image generation request payload."""
         payload: dict[str, Any] = {
             "model": self._model_name(),
@@ -168,7 +168,7 @@ class VolcengineArkAdapter(BaseImageAdapter):
         model = self._model_name_lower()
         return "seedream-5-0-pro" in model or "seedream-5.0-pro" in model
 
-    def _resolve_size(self, request: GenerationRequest) -> str | None:
+    def _resolve_size(self, request: AdapterRequest) -> str | None:
         """Resolve the Ark size parameter from resolution and aspect ratio.
 
         Seedream accepts either a resolution tier (e.g. ``2K``) or exact

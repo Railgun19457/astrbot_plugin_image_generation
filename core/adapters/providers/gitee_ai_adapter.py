@@ -21,7 +21,7 @@ from ...shared.logging import (
     safe_log_url,
 )
 from ...shared.types import (
-    GenerationRequest,
+    AdapterRequest,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -73,7 +73,7 @@ class GiteeAIAdapter(BaseImageAdapter):
 
     # generate() is provided by the base class via the template method pattern.
 
-    def _pre_generate(self, request: GenerationRequest) -> GenerationResult | None:
+    def _pre_generate(self, request: AdapterRequest) -> GenerationResult | None:
         """Log a Gitee AI request overview."""
         prefix = self._get_log_prefix(request.task_id)
         mode = "图片编辑" if self._should_use_edits(request) else "文本生成图片"
@@ -82,7 +82,7 @@ class GiteeAIAdapter(BaseImageAdapter):
         )
         return None
 
-    async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
+    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
         """Execute one image generation request."""
         start_time = time.time()
         session = self._get_session()
@@ -142,7 +142,7 @@ class GiteeAIAdapter(BaseImageAdapter):
             return f"{base}/{path}"
         return f"{base}/v1/{path}"
 
-    def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
+    def _build_payload(self, request: AdapterRequest) -> dict[str, Any]:
         """Build the image generation request payload."""
         payload: dict[str, Any] = {
             "model": self._model_name(request),
@@ -158,7 +158,7 @@ class GiteeAIAdapter(BaseImageAdapter):
         return payload
 
     def _build_edit_form(
-        self, request: GenerationRequest
+        self, request: AdapterRequest
     ) -> tuple[aiohttp.FormData, list[str]]:
         """Build the image editing multipart/form-data request."""
         form = aiohttp.FormData()
@@ -186,7 +186,7 @@ class GiteeAIAdapter(BaseImageAdapter):
 
         return form, fields
 
-    def _resolve_size(self, request: GenerationRequest) -> str | None:
+    def _resolve_size(self, request: AdapterRequest) -> str | None:
         """Resolve the Gitee AI size parameter from aspect ratio and resolution."""
         if (
             not request.aspect_ratio
@@ -228,7 +228,7 @@ class GiteeAIAdapter(BaseImageAdapter):
             )
         payload["image"] = base64.b64encode(images[0].data).decode("ascii")
 
-    def _model_name(self, request: GenerationRequest | None = None) -> str:
+    def _model_name(self, request: AdapterRequest | None = None) -> str:
         """Return the active model name."""
         if request and self._should_use_edits(request):
             edit_model = str(self.config.extra.get("edit_model") or "").strip()
@@ -241,7 +241,7 @@ class GiteeAIAdapter(BaseImageAdapter):
             return self.model
         return self.DEFAULT_TEXT_MODEL
 
-    def _should_use_edits(self, request: GenerationRequest) -> bool:
+    def _should_use_edits(self, request: AdapterRequest) -> bool:
         """Return whether the request should use the image editing endpoint."""
         if not request.images:
             return False

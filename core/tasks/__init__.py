@@ -3,10 +3,10 @@
 from .ids import new_task_id
 from .manager import TaskManager
 from .models import (
+    GenerationTask,
     GenerationTaskCreationError,
     GenerationTaskItem,
     GenerationTaskItemStatus,
-    GenerationTaskRecord,
     GenerationTaskStatus,
 )
 from .store import GenerationTaskStore
@@ -16,7 +16,7 @@ __all__ = (
     "GenerationTaskCreationError",
     "GenerationTaskItem",
     "GenerationTaskItemStatus",
-    "GenerationTaskRecord",
+    "GenerationTask",
     "GenerationTaskStatus",
     "GenerationTaskStore",
     "TaskManager",

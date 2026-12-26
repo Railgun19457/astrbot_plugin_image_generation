@@ -1,17 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 from .models import (
     DeliveryReceipt,
-    GenerationTaskRecord,
+    GenerationTask,
 )
 
 
-class DeliveryReceiptMixin:
+@dataclass
+class DeliveryReceipts:
+    lookup: Callable[[str], GenerationTask | None]
+    persist: Callable[[GenerationTask], None]
+
     def claim_delivery(self, record, paths):
         """Single event loop, no await between testing and claiming."""
-        if self.get_generation_task(record.task_id) is not record:
+        if self.lookup(record.task_id) is not record:
             return []
         allowed = record.runtime.approved if record.is_active else record.result_paths
         claimed = [
@@ -36,7 +42,7 @@ class DeliveryReceiptMixin:
                 )
             )
             try:
-                self._save_generation_tasks(record)
+                self.persist(record)
             except Exception:
                 record.sending_paths = previous
                 record.runtime.in_flight.difference_update(claimed)
@@ -56,14 +62,14 @@ class DeliveryReceiptMixin:
         if sent:
             self.mark_generation_task_delivered(record.task_id, paths=paths)
         else:
-            self._save_generation_tasks(record)
+            self.persist(record)
 
     def mark_generation_task_delivered(
         self,
         task_id: str,
         *,
         paths: list[str] | None = None,
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Record that a finished task result has reached the user.
 
         Args:
@@ -75,7 +81,7 @@ class DeliveryReceiptMixin:
             The updated record, or ``None`` when the task is unknown.
 
         """
-        record = self._generation_tasks.get(task_id)
+        record = self.lookup(task_id)
         if not record:
             return None
         record.delivered = True
@@ -84,5 +90,5 @@ class DeliveryReceiptMixin:
         for path in delivered_paths:
             if path not in record.delivered_paths:
                 record.delivered_paths.append(path)
-        self._save_generation_tasks(record)
+        self.persist(record)
         return record

@@ -7,6 +7,7 @@ mixed into the plugin class.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from astrbot.api import logger
@@ -16,7 +17,7 @@ from ..formatting.result import format_start_task_message as render_start_task_m
 from ..formatting.result import format_task_detail as render_task_detail
 from ..formatting.result import format_task_list as render_task_list
 from ..shared.logging import log_prefix
-from ..tasks.models import GenerationTaskRecord
+from ..tasks.models import GenerationTask
 
 if TYPE_CHECKING:
     from ..config.manager import ConfigManager
@@ -25,12 +26,12 @@ if TYPE_CHECKING:
 LOG = log_prefix("Plugin")
 
 
-class CommandHandlerMixin:
-    """Prompt parsing, task lookup, and result formatting for commands."""
+@dataclass
+class CommandHelpers:
+    config_manager: ConfigManager
+    task_manager: TaskManager
 
-    if TYPE_CHECKING:
-        config_manager: ConfigManager
-        task_manager: TaskManager
+    """Prompt parsing, task lookup, and result formatting for commands."""
 
     def is_usage_limit_admin(self, event: Any) -> bool:
         """Return whether an event sender is an AstrBot admin for usage limits."""
@@ -39,14 +40,6 @@ class CommandHandlerMixin:
         except Exception:
             logger.exception(f"{LOG} 获取管理员状态失败，按普通用户处理")
             return False
-
-    def normalize_image_count(self, value: Any) -> int:
-        """Normalize requested image count using configured bounds."""
-        try:
-            count = int(value)
-        except (TypeError, ValueError):
-            count = self.config_manager.default_image_count
-        return max(1, min(count, self.config_manager.max_image_count))
 
     def format_start_task_message(
         self,
@@ -79,7 +72,7 @@ class CommandHandlerMixin:
             model=model,
         )
 
-    def format_task_detail(self, record: GenerationTaskRecord) -> str:
+    def format_task_detail(self, record: GenerationTask) -> str:
         """Format one task record for command output."""
         details = [render_task_detail(record)]
         if record.native_size:
@@ -96,7 +89,7 @@ class CommandHandlerMixin:
             details.append(" · ".join(parts))
         return "\n".join(details)
 
-    def format_task_list(self, records: list[GenerationTaskRecord]) -> str:
+    def format_task_list(self, records: list[GenerationTask]) -> str:
         """Format a compact task list for command output."""
         return render_task_list(records)
 
@@ -113,7 +106,7 @@ class CommandHandlerMixin:
         task_ref: str,
         *,
         include_finished: bool = False,
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Resolve a task id or active list number into a task for one session."""
         task_ref = task_ref.strip()
         if not task_ref:
@@ -140,7 +133,7 @@ class CommandHandlerMixin:
 
     def resolve_active_task_reference(
         self, unified_msg_origin: str, task_ref: str
-    ) -> GenerationTaskRecord | None:
+    ) -> GenerationTask | None:
         """Resolve a task id or list number into an active task for one session."""
         return self.resolve_task_reference(
             unified_msg_origin,
