@@ -646,7 +646,7 @@ class GenerationExecutor(DeliveryMixin):
                 request.remote = record.remote_jobs.setdefault(
                     str(request.batch_index), {}
                 )
-                request.checkpoint = self.task_manager.checkpoint_remote
+                request.checkpoint = lambda: self.task_manager.checkpoint_remote(record)
                 request.preserving = (
                     self.task_manager.is_preserving_active_tasks_for_reload
                 )

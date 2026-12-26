@@ -593,7 +593,7 @@ class GenerationTaskNotifierMixin:
             return
 
         # Terminal callbacks may update quota settlement flags.
-        self._save_generation_tasks_after_completion()
+        self._save_generation_tasks_after_completion(record)
 
         while done_callbacks := self._generation_done_callbacks.pop(task_id, []):
             for callback in done_callbacks:
@@ -604,8 +604,8 @@ class GenerationTaskNotifierMixin:
         if event := self._generation_done_events.get(task_id):
             event.set()
 
-        self._trim_generation_history()
-        self._save_generation_tasks_after_completion()
+        if self._trim_generation_history():
+            self._save_generation_tasks_after_completion()
 
     def _on_generation_notification_done(
         self,

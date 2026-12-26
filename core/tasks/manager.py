@@ -542,11 +542,19 @@ class TaskManager(
             if record.status == GenerationTaskStatus.QUEUED
         )
 
-    def _save_generation_tasks(self) -> None:
+    def _save_generation_tasks(
+        self, changed: GenerationTaskRecord | None = None
+    ) -> None:
         """Persist serializable generation task metadata to disk."""
-        records = list(self._generation_tasks.values())
+        records = self._generation_tasks.values()
         if self._enable_generation_task_history:
-            self._generation_store.save(records)
+            if (
+                changed is not None
+                and self._generation_tasks.get(changed.task_id) is changed
+            ):
+                self._generation_store.checkpoint(changed, self._generation_tasks)
+            else:
+                self._generation_store.save(list(records))
             self._quota_recovery_store.clear()
             return
 
@@ -587,13 +595,13 @@ class TaskManager(
         else:
             self._quota_recovery_store.clear()
 
-    def checkpoint_remote(self):
-        self._save_generation_tasks()
+    def checkpoint_remote(self, record=None):
+        self._save_generation_tasks(record)
 
-    def _save_generation_tasks_after_completion(self) -> None:
+    def _save_generation_tasks_after_completion(self, record=None) -> None:
         # The store logs write failures. Completion callbacks still need to run.
         with suppress(OSError):
-            self._save_generation_tasks()
+            self._save_generation_tasks(record)
 
     def _mark_unfinished_generation_items(
         self,
@@ -684,7 +692,7 @@ class TaskManager(
             f"{log_prefix('Task', task_id)} 生图任务开始运行: "
             f"排队={format_seconds(record.queued_seconds)}"
         )
-        self._save_generation_tasks()
+        self._save_generation_tasks(record)
 
     def update_generation_task_references(
         self,
@@ -765,7 +773,7 @@ class TaskManager(
             record.pending_paths.append(path)
             if counted:
                 record.result_count += 1
-            self._save_generation_tasks()
+            self._save_generation_tasks(record)
 
     def update_generation_task_progress(
         self,
@@ -834,7 +842,7 @@ class TaskManager(
                 )
             )
             try:
-                self._save_generation_tasks()
+                self._save_generation_tasks(record)
             except Exception:
                 record.sending_paths = previous
                 record.runtime.in_flight.difference_update(claimed)
@@ -854,7 +862,7 @@ class TaskManager(
         if sent:
             self.mark_generation_task_delivered(record.task_id, paths=paths)
         else:
-            self._save_generation_tasks()
+            self._save_generation_tasks(record)
 
     def mark_generation_task_delivered(
         self,
@@ -882,7 +890,7 @@ class TaskManager(
         for path in delivered_paths:
             if path not in record.delivered_paths:
                 record.delivered_paths.append(path)
-        self._save_generation_tasks()
+        self._save_generation_tasks(record)
         return record
 
     def mark_generation_task_succeeded(
@@ -912,7 +920,7 @@ class TaskManager(
                 结果=f"{record.result_count}张",
             )
         )
-        self._save_generation_tasks_after_completion()
+        self._save_generation_tasks_after_completion(record)
         self._notify_generation_task_terminal(task_id)
 
     def mark_generation_task_failed(self, task_id: str, error: str) -> None:
@@ -933,7 +941,7 @@ class TaskManager(
             # The summary line is capped for readability; log the retained error
             # separately so the log alone is enough to diagnose the failure.
             logger.warning(f"{log_prefix('Task', task_id)} 错误详情: {record.error}")
-        self._save_generation_tasks_after_completion()
+        self._save_generation_tasks_after_completion(record)
         self._notify_generation_task_terminal(task_id)
 
     def mark_generation_task_cancelled(
@@ -955,7 +963,7 @@ class TaskManager(
                 原因=format_optional(reason),
             )
         )
-        self._save_generation_tasks_after_completion()
+        self._save_generation_tasks_after_completion(record)
         self._notify_generation_task_terminal(task_id)
 
     def mark_generation_task_quota_settled(self, task_id: str) -> None:
@@ -963,7 +971,7 @@ class TaskManager(
         if record := self._generation_tasks.get(task_id):
             record.quota_settled = True
             record.quota_released = True
-            self._save_generation_tasks_after_completion()
+            self._save_generation_tasks_after_completion(record)
 
     def mark_unfinished_generation_task_items_cancelled(
         self,

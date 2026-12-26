@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from astrbot.api import logger
 
@@ -33,11 +34,32 @@ class GenerationTaskStore:
         """
         self._persistence_file = Path(persistence_file) if persistence_file else None
 
+        self._snapshot_id = None
+        self._pending_ids: set[str] = set()
+        self._snapshot_ids: set[str] = set()
+
+    @property
+    def _pending_file(self) -> Path:
+        assert self._persistence_file
+        return self._persistence_file.with_name(
+            self._persistence_file.name + ".pending"
+        )
+
+    def _clear_pending(self):
+        self._pending_ids.clear()
+        try:
+            self._pending_file.unlink(missing_ok=True)
+        except OSError:
+            # The next snapshot has a fresh ID. An obsolete overlay cannot reappear.
+            logger.warning("%s 无法清理旧任务增量文件", LOG, exc_info=True)
+
     def clear(self) -> None:
         """Remove a recovery file after its records have been saved or settled."""
         if self._persistence_file:
             try:
                 self._persistence_file.unlink(missing_ok=True)
+                self._snapshot_id = None
+                self._clear_pending()
             except OSError:
                 logger.warning("%s 清理生图额度恢复文件失败", LOG, exc_info=True)
 
@@ -49,6 +71,8 @@ class GenerationTaskStore:
         """
         if not self._persistence_file:
             return []
+        self._snapshot_id = None
+        self._pending_ids.clear()
         persistence_file = self._persistence_file
         if not persistence_file.exists():
             return []
@@ -80,33 +104,76 @@ class GenerationTaskStore:
             record = self.record_from_dict(raw_record)
             if record:
                 records.append(record)
+        self._snapshot_id = (
+            payload.get("snapshot_id") if isinstance(payload, dict) else None
+        )
+        self._snapshot_ids = {r.task_id for r in records}
+        if self._snapshot_id and self._pending_file.exists():
+            # Do not resume from stale state if the latest delivery or billing
+            # checkpoint cannot be read. Keep both files for recovery.
+            with self._pending_file.open(encoding="utf-8") as handle:
+                pending = json.load(handle)
+            if pending["snapshot_id"] == self._snapshot_id:
+                merged = {r.task_id: r for r in records}
+                for raw in pending["tasks"]:
+                    changed = self.record_from_dict(raw)
+                    if not changed or changed.task_id not in merged:
+                        raise ValueError("任务增量记录无效，请检查历史文件")
+                    merged[changed.task_id] = changed
+                    self._pending_ids.add(changed.task_id)
+                return list(merged.values())
         return records
 
-    def save(self, records: list[GenerationTaskRecord]) -> None:
-        """Persist generation task metadata to disk.
-
-        Args:
-            records: Task records to persist.
-        """
+    def checkpoint(
+        self, record: GenerationTaskRecord, records: dict[str, GenerationTaskRecord]
+    ) -> None:
+        """Update an existing task. Insertions and removals always use save()."""
         if not self._persistence_file:
             return
+        ids = self._pending_ids | {record.task_id}
+        if (
+            not self._snapshot_id
+            or len(ids) > 32
+            or not ids.issubset(self._snapshot_ids)
+            or not all(key in records for key in ids)
+            or not self._persistence_file.exists()
+        ):
+            self.save(list(records.values()))
+            return
+        self._write(
+            self._pending_file, self._snapshot_id, [records[key] for key in ids]
+        )
+        self._pending_ids = ids
+
+    def save(self, records: list[GenerationTaskRecord]) -> None:
+        """Replace the full snapshot before invalidating previous checkpoints."""
+        if not self._persistence_file:
+            return
+        snapshot_id = uuid4().hex
+        self._write(self._persistence_file, snapshot_id, records)
+        self._snapshot_id = snapshot_id
+        self._snapshot_ids = {r.task_id for r in records}
+        self._clear_pending()
+
+    def _write(self, target_file, snapshot_id, records):
         payload = {
             "version": 1,
+            "snapshot_id": snapshot_id,
             "updated_at": datetime.now().isoformat(),
             "tasks": [self.record_to_dict(record) for record in records],
         }
-        target_file = self._persistence_file
         temp_file = target_file.with_name(f"{target_file.name}.tmp")
         try:
             target_file.parent.mkdir(parents=True, exist_ok=True)
-            with temp_file.open("w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
+            temp_file.write_text(
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
             os.replace(temp_file, target_file)
         except Exception:
             logger.exception(f"{LOG} 保存生图任务历史失败")
             try:
-                if temp_file.exists():
-                    temp_file.unlink()
+                temp_file.unlink(missing_ok=True)
             except OSError:
                 logger.warning(f"{LOG} 清理任务历史临时文件失败")
             raise

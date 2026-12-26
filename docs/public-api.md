@@ -144,7 +144,7 @@ async def submit_generation_task(
 | `sender_id` | 可选真实发送者 ID；请直接传 `event.get_sender_id()`。与 UMO 一起用于个人额度，不接受昵称、提示词推断或群 UMO 冒充个人。 |
 | `group_id` | 可选实际群或频道 ID，取自 `event.get_group_id()`。用于标准群聊 UMO 的共享群额度。 |
 | `caller_type` | 默认 `"auto"`：根据是否提供 UMO / sender_id 区分用户、旧版会话和系统调用。可显式传 `"user"`、`"legacy"`、`"system"`，见下文。 |
-| `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识或已配置的别名。显式选择不会自动换模型。省略时使用会话模型或全局默认模型。 |
+| `model` | 该任务要使用的模型，填 `list_models()` 返回的完整 `供应商/模型` 标识或已配置的别名。启用自动选择后可传 `"auto"`。指定模型默认固定渠道，可配置同名跨渠道重试。省略时优先使用模板绑定，再使用会话模型或全局默认模型。 |
 
 ### 行为
 
