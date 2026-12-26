@@ -808,11 +808,16 @@ class TaskManager(
             p
             for p in dict.fromkeys(paths)
             if p in allowed
-            and p not in record.sending_paths
+            and p not in record.runtime.in_flight
+            and (resend or p not in record.sending_paths)
             and (resend or p not in record.delivered_paths)
         ]
         if claimed:
-            record.sending_paths.extend(claimed)
+            previous = list(record.sending_paths)
+            record.sending_paths.extend(
+                p for p in claimed if p not in record.sending_paths
+            )
+            record.runtime.in_flight.update(claimed)
             record.delivery_receipts.append(
                 dict(
                     paths=claimed,
@@ -821,10 +826,17 @@ class TaskManager(
                     at=datetime.now().isoformat(),
                 )
             )
-            self._save_generation_tasks()
+            try:
+                self._save_generation_tasks()
+            except Exception:
+                record.sending_paths = previous
+                record.runtime.in_flight.difference_update(claimed)
+                record.delivery_receipts.pop()
+                raise
         return claimed
 
     def confirm_delivery(self, record, paths, *, sent):
+        record.runtime.in_flight.difference_update(paths)
         for path in paths:
             record.sending_paths.remove(path)
         for receipt in reversed(record.delivery_receipts):

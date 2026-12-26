@@ -105,6 +105,7 @@ class GenerationQueueItem:
 class TaskRuntime:
     task: asyncio.Task | None = None
     approved: tuple[str, ...] = ()
+    in_flight: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)

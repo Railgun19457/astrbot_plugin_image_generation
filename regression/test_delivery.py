@@ -67,6 +67,10 @@ async def test_uncertain_delivery_is_not_retried(plugin):
     await plugin.generation_executor.send_artifacts(r)
     assert plugin.context.send_message.await_count == 1
     assert r.artifacts[0].delivery == "unknown"
+    plugin.context.send_message.side_effect = None
+    await plugin.generation_executor.send_artifacts(r, resend=True)
+    assert r.artifacts[0].delivery == "sent"
+    assert plugin.context.send_message.await_count == 2
 
 
 @pytest.mark.asyncio

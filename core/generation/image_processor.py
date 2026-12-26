@@ -552,6 +552,8 @@ class ImageProcessor:
         self,
         event: AstrMessageEvent,
         avatar_user_ids: set[str] | None = None,
+        *,
+        required: bool = False,
     ) -> list[ImageData]:
         """Extract direct, replied, and mentioned-user images from an event."""
         images_data: list[ImageData] = []
@@ -584,6 +586,10 @@ class ImageProcessor:
                         )
                     ):
                         images_data.append(data)
+                    elif required:
+                        raise GenerationTaskCreationError(
+                            "invalid_reference_image", "消息图片读取失败，请重新发送"
+                        )
                 elif isinstance(component, Comp.Reply):
                     # Handle images inside replied messages.
                     if component.chain:
@@ -598,6 +604,11 @@ class ImageProcessor:
                                     )
                                 ):
                                     images_data.append(data)
+                                elif required:
+                                    raise GenerationTaskCreationError(
+                                        "invalid_reference_image",
+                                        "引用图片读取失败，请重新发送",
+                                    )
                 elif isinstance(component, Comp.At):
                     # Handle mentioned-user avatars.
                     if hasattr(component, "qq") and component.qq != "all":
@@ -624,6 +635,10 @@ class ImageProcessor:
                     f"{LOG} 提取消息组件图片失败: {safe_log_error_body(e)}",
                     exc_info=True,
                 )
+                if required or isinstance(component, Comp.At):
+                    raise GenerationTaskCreationError(
+                        "invalid_reference_image", "参考图获取失败，请重新发送"
+                    ) from e
                 continue
         return images_data
 

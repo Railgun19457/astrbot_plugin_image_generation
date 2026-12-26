@@ -254,6 +254,7 @@ async def collect_command_reference_images(
     template_images: list[tuple[str, str]],
     *,
     task_id: str,
+    required: bool = False,
 ) -> list[ImageData]:
     """Collect command template and message reference images."""
     workspace_dir = image_processor.workspace_dir_for_origin(
@@ -266,7 +267,9 @@ async def collect_command_reference_images(
         log_context="Task",
         workspace_dir=workspace_dir,
     )
-    images_data.extend(await image_processor.fetch_images_from_event(event))
+    images_data.extend(
+        await image_processor.fetch_images_from_event(event, required=required)
+    )
     return deduplicate_reference_images(
         images_data,
         task_id=task_id,

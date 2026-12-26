@@ -182,6 +182,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
             event,
             template_images,
             task_id=task_id,
+            required=edit,
         )
         if (
             images_data
