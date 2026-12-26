@@ -309,6 +309,7 @@
               </div>
               <div v-if="entry.model" class="text-body-2 text-truncate" :title="entry.model">
                 <span v-if="!models.includes(entry.model)" class="text-warning">模型不可用 · </span>{{ entry.model }}
+                <div class="section-subtitle">{{ bindingPolicy }}</div>
               </div>
               <div v-if="entry.commands" class="text-primary text-body-2" style="overflow-wrap:anywhere">{{entry.commands}}</div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
@@ -412,7 +413,7 @@
                 :error-messages="shortcutError"
                 :hint="'示例：/' + (editor.commands[0] || editor.name || '模板名') + ' 森林夜景'" persistent-hint />
             </ConfigField>
-            <ConfigField label="绑定生图模型" description="本次指定优先，其次为预设、人设；留空继承。">
+            <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
               <v-autocomplete v-model="editor.model" :items="props.models" clearable
                 placeholder="跟随会话或默认模型" variant="outlined" density="comfortable" hide-details />
             </ConfigField>
@@ -559,6 +560,7 @@ const PAGE_SIZE_OPTIONS = [
 const props = defineProps({
   persist: { type: Function, required: true },
   busy: Boolean,
+  allowChannelSwitch: Boolean,
   kind: { type: String, required: true },
   models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
@@ -568,6 +570,7 @@ const emit = defineEmits(["generate"]);
 defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) });
 const notify = inject("notify", () => {});
 
+const bindingPolicy = computed(() => props.allowChannelSwitch ? "允许同名模型跨渠道重试" : "固定当前渠道");
 const activeKind = ref(props.kind);
 watch(() => props.kind, kind => switchKind(kind));
 const keyword = ref("");

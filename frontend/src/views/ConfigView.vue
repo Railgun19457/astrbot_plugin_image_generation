@@ -1,5 +1,6 @@
 <template>
   <div class="config-page">
+    <ConflictDialog ref="conflicts" />
     <div v-if="loading && !loaded" class="loading-wrap">
       <v-progress-circular indeterminate color="primary" />
     </div>
@@ -94,18 +95,21 @@
           :models="availableModels"
           :busy="saving"
           :persist="saveTemplates"
+          :allow-channel-switch="templateSwitch"
           @generate="emit('generate', $event)"
         />
         <div v-show="!library">
           <ProvidersPanel
             ref="providerPanel"
             @rename="rememberRename"
+            @models="openModels"
             v-if="activeSection === 'providers'"
             v-model="draft.api_providers"
             :schema="schema"
           />
 
           <ModelManagementPanel
+            :initial-provider="modelFilter"
             v-else-if="['models', 'routing'].includes(activeSection)"
             :section="activeSection"
             :config="draft"
@@ -139,6 +143,8 @@
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { apiGet, apiPost } from "../api";
 import { t } from "../i18n";
+import ConflictDialog from "../components/config/ConflictDialog.vue";
+import { review } from "../components/config/merge.mjs";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
 import ModelManagementPanel from "../components/config/ModelManagementPanel.vue";
 import ProvidersPanel from "../components/config/ProvidersPanel.vue";
@@ -313,6 +319,15 @@ const hasDraft = computed(() =>
   ),
 );
 
+const templateSwitch = computed(() => {
+  if (!savedSnapshot.value) return false;
+  const routing = JSON.parse(savedSnapshot.value).model_routing;
+  return Boolean(
+    routing.enable_cross_channel_retry &&
+      routing.same_model_sources?.includes("template"),
+  );
+});
+
 const draftAvailableModels = computed(() => {
   const natural = [];
   const seen = new Set();
@@ -457,7 +472,13 @@ async function loadConfig() {
   }
 }
 
+const modelFilter = ref("");
+function openModels(name) {
+  selectSection("models");
+  modelFilter.value = name;
+}
 function selectSection(section) {
+  modelFilter.value = "";
   if (section === activeSection.value) return;
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   activeSection.value = section;
@@ -483,12 +504,38 @@ function guardUnload(event) {
 onMounted(() => window.addEventListener("beforeunload", guardUnload));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", guardUnload));
 
+const conflicts = ref(null);
+async function saveSections(payload) {
+  let body = JSON.parse(
+    JSON.stringify({ ...payload, resolve_conflicts: true }),
+  );
+  while (true) {
+    const result = await apiPost("page/config/save", body);
+    if (!result.conflict) return result;
+    const latest = mergeConfig(result.config);
+    const base = Object.fromEntries(
+      Object.keys(body.base).map((key) => [key, latest[key]]),
+    );
+    const args = [body.base, body.config, base];
+    const choices = await conflicts.value.ask(review(...args).rows);
+    if (!choices) throw Error("未保存，已保留草稿");
+    const config = review(...args, choices).result;
+    const names = new Set(config.api_providers?.map((p) => p.name));
+    const provider_renames = Object.fromEntries(
+      Object.entries(body.provider_renames || {}).filter(
+        ([old, name]) => !names.has(old) && names.has(name),
+      ),
+    );
+    body = { ...body, base, config, provider_renames };
+  }
+}
+
 async function saveTemplates(value) {
   if (saving.value) return false;
   saving.value = true;
   try {
     const snapshot = JSON.parse(savedSnapshot.value);
-    const data = await apiPost("page/config/save", {
+    const data = await saveSections({
       base: { prompt_templates: snapshot.prompt_templates },
       config: { prompt_templates: value },
     });
@@ -532,7 +579,7 @@ async function saveConfig() {
     const keys = changes.value.filter(here);
     const pick = (obj) =>
       Object.fromEntries(keys.map((key) => [key, obj[key]]));
-    const data = await apiPost("page/config/save", {
+    const data = await saveSections({
       config: pick(draft.value),
       base: pick(snapshot),
       provider_renames: Object.fromEntries(

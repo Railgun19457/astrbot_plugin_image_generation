@@ -269,7 +269,7 @@ class PageConfigMixin:
             return error_response("配置对象格式无效", status_code=400)
 
         try:
-            from ..config.changes import save_changes
+            from ..config.changes import ConfigConflict, save_changes
 
             save_changes(
                 self.plugin.config_manager,
@@ -279,6 +279,12 @@ class PageConfigMixin:
                 payload.get("provider_renames"),
             )
             await self.plugin.apply_config_update()
+        except ConfigConflict as exc:
+            if payload.get("resolve_conflicts") is True:
+                return json_response(
+                    {"conflict": True, "config": self._raw_plugin_config()}
+                )
+            return error_response(str(exc), status_code=400)
         except ValueError as exc:
             return error_response(f"请检查配置: {exc}", status_code=400)
         except Exception as exc:
@@ -295,6 +301,29 @@ class PageConfigMixin:
         body = await request.json(default={})
         try:
             catalog = self.plugin.config_manager.draft_catalog(body["providers"])
+            if body.get("compare"):
+                # Return only the effective, non-credential fields for this model.
+                fields = (
+                    "enabled",
+                    "text_to_image",
+                    "references",
+                    "edit",
+                    "gif",
+                    "sizes",
+                    "max_refs",
+                    "priority",
+                    "auto_select",
+                    "capability_sources",
+                )
+                return json_response(
+                    {
+                        "channels": [
+                            {"model": key, **{k: p[k] for k in fields}}
+                            for key, p in catalog.items()
+                            if key.partition("/")[2] == body["compare"]
+                        ]
+                    }
+                )
             return json_response(
                 {"rows": preview(catalog, body["query"], body["routing"])}
             )

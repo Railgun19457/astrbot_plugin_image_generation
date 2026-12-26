@@ -85,11 +85,12 @@
           </div>
 
           <div class="provider-card__meta">
-            <span>
-              <v-icon icon="$layers" size="16" />
+            <v-btn v-if="item.available_models?.length" size="small" variant="tonal" color="primary" @click="emit('models',item.name)">
+              <v-icon icon="$layers" size="16" class="mr-1" />管理
               {{ (item.available_models || []).length }}
               {{ t("config.providers.modelsUnit", "个模型") }}
-            </span>
+            </v-btn>
+            <span v-else>暂未启用模型</span>
             <span v-if="item.__template_key === 'codex_oauth'">
               <v-icon icon="$shield" size="16" />
               OAuth 授权
@@ -1036,7 +1037,7 @@ const props = defineProps({
   schema: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue", "rename"]);
+const emit = defineEmits(["update:modelValue", "rename", "models"]);
 const notify = inject("notify", () => {});
 
 const pickerOpen = ref(false);

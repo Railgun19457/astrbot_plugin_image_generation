@@ -3,6 +3,10 @@
 from copy import deepcopy
 
 
+class ConfigConflict(ValueError):
+    """The submitted baseline has changed since this editor opened."""
+
+
 def merge_templates(base, draft, current):
     result = dict(current)
     for key in base.keys() | draft.keys():
@@ -16,7 +20,7 @@ def merge_templates(base, draft, current):
                 result.pop(key, None)
             continue
         if key not in ("preset_templates", "personas"):
-            raise ValueError("模板选项已被修改，请刷新后重试")
+            raise ConfigConflict("模板选项已被修改，请刷新后重试")
         field = "preset_name" if key == "preset_templates" else "persona_name"
 
         def index(rows):
@@ -31,7 +35,7 @@ def merge_templates(base, draft, current):
                 before.get(name),
                 after.get(name),
             ):
-                raise ValueError(f"模板 {name} 已被修改，请刷新核对")
+                raise ConfigConflict(f"模板 {name} 已被修改，请刷新核对")
         result[key] = [
             latest.get(n, row) if before.get(n) == row else row
             for n, row in after.items()
@@ -64,7 +68,7 @@ def merge_changes(base, draft, current):
                     if live.get(k) != base[key].get(k)
                 )
             detail = "（" + "、".join(changed) + "）" if changed else ""
-            raise ValueError(f"{key}{detail} 已被其他操作修改，请刷新后重试")
+            raise ConfigConflict(f"{key}{detail} 已被其他操作修改，请刷新后重试")
         else:
             patch[key] = value
     return patch

@@ -380,7 +380,7 @@
           clearable
           class="model-toolbar__search"
         />
-        <div v-if="providerFilterOptions.length > 2" class="range-switch">
+        <div v-if="providerFilterOptions.length > 2 || providerFilter !== 'all'" class="range-switch">
           <button
             v-for="opt in providerFilterOptions"
             :key="opt.value"
@@ -475,6 +475,7 @@
           </div>
 
           <div class="drag-row__actions">
+            <v-btn v-if="item.channelCount > 1" color="primary" variant="text" size="small" @click="compareModel=item.modelName">对比渠道</v-btn>
             <v-btn color="primary" variant="tonal" size="small" @click="selected = item; editing = true">模型设置</v-btn>
             <v-btn
               v-if="item.key !== effectiveDefaultModel"
@@ -525,6 +526,7 @@
     </section>
 
     </template>
+    <ChannelComparison v-if="compareModel" :model="compareModel" :providers="config.api_providers" @close="compareModel=''" />
     <v-dialog v-model="editing" max-width="820" scrollable>
       <v-card v-if="selected" class="ig-dialog-card">
         <div class="ig-dialog-head">
@@ -700,18 +702,21 @@ import { computed, reactive, ref } from "vue";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";
 
+import ChannelComparison from "./ChannelComparison.vue";
+const compareModel=ref("");
 import ModelProfile from "./ModelProfile.vue";
 import RoutePreview from "./RoutePreview.vue";
 const selected = ref(null);
 const editing = ref(false);
 const props = defineProps({
   section: String,
+  initialProvider: String,
   config: { type: Object, required: true },
   schema: { type: Object, default: () => ({}) },
 });
 
 const keyword = ref("");
-const providerFilter = ref("all");
+const providerFilter = ref(props.initialProvider || "all");
 const pendingFallbackModel = ref("");
 
 const listDrag = reactive({ from: -1, over: -1 });
@@ -854,11 +859,11 @@ const providerFilterOptions = computed(() => {
 });
 
 const isFiltered = computed(
-  () => Boolean(keyword.value.trim()) || providerFilter.value !== "all",
+  () => Boolean((keyword.value || "").trim()) || providerFilter.value !== "all",
 );
 
 const filteredModels = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
+  const q = (keyword.value || "").trim().toLowerCase();
   return orderedModels.value.filter((item) => {
     if (
       providerFilter.value !== "all" &&
