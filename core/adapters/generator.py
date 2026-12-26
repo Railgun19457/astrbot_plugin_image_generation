@@ -38,6 +38,7 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
         GiteeAIAdapter,
         GrokAdapter,
         ModelScopeAdapter,
+        NovelAIAdapter,
         OpenAIAdapter,
         OpenAIChatAdapter,
         SiliconFlowAdapter,
@@ -58,6 +59,7 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
         AdapterType.MODELSCOPE: ModelScopeAdapter,
         AdapterType.CUSTOM_HTTP: CustomHTTPAdapter,
         AdapterType.COMFYUI: ComfyUIAdapter,
+        AdapterType.NOVELAI: NovelAIAdapter,
     }
 
     adapter_cls = adapter_map.get(config.type)
@@ -100,9 +102,15 @@ class ImageGenerator:
         """Build a request with already converted reference images."""
         return GenerationRequest(
             prompt=request.prompt,
+            negative_prompt=request.negative_prompt,
+            reference_mode=request.reference_mode,
+            outfit_reference_count=request.outfit_reference_count,
+            outfit_reference_strength=request.outfit_reference_strength,
             images=images,
             aspect_ratio=request.aspect_ratio,
             resolution=request.resolution,
+            target_canvas=request.target_canvas,
+            size_sources=dict(request.size_sources or {}),
             task_id=request.task_id,
             batch_index=request.batch_index,
             batch_count=request.batch_count,

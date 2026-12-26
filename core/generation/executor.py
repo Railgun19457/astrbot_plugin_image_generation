@@ -17,6 +17,7 @@ from ..formatting.result import (
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
+    AdapterType,
     GenerationRequest,
     GenerationResult,
     ImageCapability,
@@ -716,6 +717,9 @@ class GenerationExecutor:
 
         if not self.generator_pool or not primary_key:
             return primary_result, primary_key
+        if getattr(active_generator.adapter_config, "type", None) == AdapterType.NOVELAI:
+            # The provider may have billed a request even if the response is lost.
+            return primary_result, primary_key
 
         candidates = self.config_manager.resolve_failover_candidates(primary_key)
         if not candidates:
@@ -730,6 +734,9 @@ class GenerationExecutor:
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
         for cand_key, reason, cand_cfg in candidates:
+            if getattr(cand_cfg, "type", None) == AdapterType.NOVELAI:
+                # Avoid initiating a paid NAI request as an automatic fallback.
+                continue
             cand_gen = self.generator_pool.get_or_create(cand_cfg)
             if not cand_gen.adapter:
                 continue
