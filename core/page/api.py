@@ -197,10 +197,10 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "current_model": current_model,
                 "available_models": plugin.config_manager.available_models,
                 "model_capabilities": self._model_capabilities(),
-                "default_image_count": plugin.config_manager.default_image_count,
-                "max_image_count": plugin.config_manager.max_image_count,
-                "default_aspect_ratio": plugin.config_manager.default_aspect_ratio,
-                "default_resolution": plugin.config_manager.default_resolution,
+                "default_image_count": plugin.config_manager.generation.default_image_count,
+                "max_image_count": plugin.config_manager.generation.max_image_count,
+                "default_aspect_ratio": plugin.config_manager.generation.default_aspect_ratio,
+                "default_resolution": plugin.config_manager.generation.default_resolution,
                 "supports_image_to_image": bool(
                     capabilities & ImageCapability.IMAGE_TO_IMAGE
                 ),
@@ -228,15 +228,15 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 ],
                 "queue": {
                     "can_accept": plugin.task_manager.can_accept_generation_task(),
-                    "max_running": plugin.config_manager.max_running_generation_tasks,
-                    "max_queued": plugin.config_manager.max_queued_generation_tasks,
+                    "max_running": plugin.config_manager.generation.max_running_generation_tasks,
+                    "max_queued": plugin.config_manager.generation.max_queued_generation_tasks,
                 },
                 "history": {
-                    "enabled": plugin.config_manager.enable_generation_task_history,
-                    "limit": plugin.config_manager.generation_task_history_limit,
-                    "retention_days": plugin.config_manager.generation_task_history_retention_days,
-                    "resume_tasks_on_reload": plugin.config_manager.resume_tasks_on_reload,
-                    "resume_task_max_age_minutes": plugin.config_manager.resume_task_max_age_minutes,
+                    "enabled": plugin.config_manager.generation.enable_generation_task_history,
+                    "limit": plugin.config_manager.generation.generation_task_history_limit,
+                    "retention_days": plugin.config_manager.generation.generation_task_history_retention_days,
+                    "resume_tasks_on_reload": plugin.config_manager.generation.resume_tasks_on_reload,
+                    "resume_task_max_age_minutes": plugin.config_manager.generation.resume_task_max_age_minutes,
                 },
                 "session_model_count": len(plugin.session_model_store.all()),
             }
@@ -281,7 +281,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         scan_limit = min(
             5000,
             max(
-                self.plugin.config_manager.generation_task_history_limit,
+                self.plugin.config_manager.generation.generation_task_history_limit,
                 limit + offset,
                 200,
             ),

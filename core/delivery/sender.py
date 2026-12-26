@@ -65,7 +65,7 @@ class ResultSender:
         info_message: str = "",
     ) -> tuple[int, list[str]]:
         """Send generated images in configured batches."""
-        max_per_message = max(1, self.config_manager.max_images_per_message)
+        max_per_message = max(1, self.config_manager.generation.max_images_per_message)
         total = len(image_paths)
         sent_batches = 0
         errors: list[str] = []

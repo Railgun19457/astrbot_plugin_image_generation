@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 
 from astrbot.api import logger
 from astrbot.api.star import Context
@@ -67,11 +68,37 @@ class GenerationExecutor:
         self.safety_auditor = safety_auditor
         self.generator_pool = generator_pool
         self.groups: dict[str, Group] = {}
-        self.request_semaphore = RequestLimit(self.config_manager.max_concurrent_tasks)
+        self.request_semaphore = RequestLimit(
+            self.config_manager.generation.max_concurrent_tasks
+        )
 
     def refresh_request_semaphore(self) -> None:
         """Refresh request-level concurrency limit from current configuration."""
-        self.request_semaphore.resize(self.config_manager.max_concurrent_tasks)
+        self.request_semaphore.resize(
+            self.config_manager.generation.max_concurrent_tasks
+        )
+
+    def bind(
+        self, record: GenerationTask, generator: ImageGenerator, images: list[ImageData]
+    ):
+        """Resolve the complete route before enqueue, including recovered jobs."""
+        from functools import partial
+
+        record.runtime.fallback_channels = self._fallback_channels(record.model, record)
+        return partial(self.execute, record, generator, images)
+
+    def _fallback_channels(self, key, record):
+        if not self.generator_pool or not key:
+            return ()
+        return tuple(
+            (
+                candidate,
+                reason,
+                self.generator_pool.get_or_create(config),
+                self.config_manager.catalog.get(candidate, {}),
+            )
+            for candidate, reason, config in failover(self.config_manager, key, record)
+        )
 
     async def execute(
         self,
@@ -337,7 +364,7 @@ class GenerationExecutor:
         remaining_requests = max(0, image_count - next_index + 1)
         max_pending_requests = min(
             remaining_requests,
-            max(1, self.config_manager.max_concurrent_tasks),
+            max(1, self.config_manager.generation.max_concurrent_tasks),
         )
 
         async def schedule_next_request() -> None:
@@ -630,7 +657,9 @@ class GenerationExecutor:
         ):
             return primary_result, primary_key
 
-        candidates = failover(self.config_manager, primary_key, record)
+        candidates = record.runtime.fallback_channels if record else None
+        if candidates is None:
+            candidates = self._fallback_channels(primary_key, record)
         if not candidates:
             return primary_result, primary_key
 
@@ -646,8 +675,7 @@ class GenerationExecutor:
 
         strict_edit = bool(record and record.strict_edit)
         pixels = record.requested_pixels if record else ""
-        for cand_key, reason, cand_cfg in candidates:
-            profile = self.config_manager.catalog.get(cand_key)
+        for cand_key, reason, cand_gen, profile in candidates:
             if (strict_edit or pixels) and not profile:
                 continue
             native_size = ""
@@ -665,7 +693,7 @@ class GenerationExecutor:
                 native_size = select_size(
                     profile, request.aspect_ratio, request.resolution, pixels
                 )
-            cand_gen = self.generator_pool.get_or_create(cand_cfg)
+            cand_cfg = cand_gen.adapter_config
             if not cand_gen.adapter:
                 continue
             if (
@@ -699,9 +727,8 @@ class GenerationExecutor:
                     message=f"主模型失败，正在尝试{reason_label}: {cand_key}",
                 )
 
-            cand_request = AdapterRequest(
-                prompt=request.prompt,
-                images=request.images,
+            cand_request = replace(
+                request,
                 native_size=native_size,
                 aspect_ratio=(
                     request.aspect_ratio
@@ -713,10 +740,6 @@ class GenerationExecutor:
                     if (cand_caps & ImageCapability.RESOLUTION)
                     else None
                 ),
-                task_id=request.task_id,
-                batch_index=request.batch_index,
-                batch_count=request.batch_count,
-                gif_requested=request.gif_requested,
             )
             cand_result = await self._run_generator_request(cand_gen, cand_request)
             if cand_result and cand_result.stop_failover:

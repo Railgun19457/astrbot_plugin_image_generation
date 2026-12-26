@@ -43,7 +43,7 @@ class ReferenceStaging:
         images_data: list[ImageData | tuple[bytes, str]] | None,
     ) -> list[str]:
         """Persist task reference images so a reload can resume image-to-image tasks."""
-        if not images_data or not self.config_manager.resume_tasks_on_reload:
+        if not images_data or not self.config_manager.generation.resume_tasks_on_reload:
             return []
         target_dir = ensure_image_dir(self.pending_task_refs_dir / task_id)
         staged_paths: list[str] = []

@@ -70,7 +70,7 @@ def format_start_task_message(
     model: str = "",
 ) -> str:
     """Render start-task message from configured template."""
-    template = config_manager.start_task_message_template
+    template = config_manager.generation.start_task_message_template
     if not template.strip():
         return ""
 

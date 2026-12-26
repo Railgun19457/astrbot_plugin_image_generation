@@ -5,7 +5,10 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..adapters.generator import ImageGenerator
 
 
 class GenerationTaskStatus(str, Enum):
@@ -103,6 +106,8 @@ class GenerationQueueItem:
 
 @dataclass
 class TaskRuntime:
+    # Bound only while queued/running. Never serialize provider credentials.
+    fallback_channels: tuple[tuple[str, str, ImageGenerator, dict], ...] | None = None
     task: asyncio.Task | None = None
     failure_notice_started: bool = False
     approved: tuple[str, ...] = ()

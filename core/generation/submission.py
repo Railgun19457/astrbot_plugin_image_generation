@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from ..tasks.usage import UsageManager
 
 
-from functools import partial
 from typing import Any
 
 from astrbot.api.event import AstrMessageEvent
@@ -271,9 +270,7 @@ class GenerationSubmission:
             )
             self.task_manager.enqueue(
                 record,
-                partial(
-                    self.generation_executor.execute, record, resolved_generator, images
-                ),
+                self.generation_executor.bind(record, resolved_generator, images),
                 terminal_callback=self.completion.on_terminal,
             )
         except BaseException:

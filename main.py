@@ -112,18 +112,18 @@ class ImageGenerationPlugin(Star):
             allowed_local_base_dirs=[str(self.astrbot_temp_dir)],
         )
         self.image_processor.configure_generated_output(
-            enabled=self.config_manager.persist_generated_images,
+            enabled=self.config_manager.generation.persist_generated_images,
             persist_dir=self.persisted_image_dir,
-            limit=self.config_manager.persisted_image_limit,
+            limit=self.config_manager.generation.persisted_image_limit,
         )
         self.recent_context_image_cache = RecentContextImageCache()
 
         # Initialize task management.
         self.task_manager = TaskManager(
-            generation_history_limit=self.config_manager.generation_task_history_limit,
-            generation_history_retention_days=self.config_manager.generation_task_history_retention_days,
-            enable_generation_task_history=self.config_manager.enable_generation_task_history,
-            max_queued_generation_tasks=self.config_manager.max_queued_generation_tasks,
+            generation_history_limit=self.config_manager.generation.generation_task_history_limit,
+            generation_history_retention_days=self.config_manager.generation.generation_task_history_retention_days,
+            enable_generation_task_history=self.config_manager.generation.enable_generation_task_history,
+            max_queued_generation_tasks=self.config_manager.generation.max_queued_generation_tasks,
             persistence_file=self.data_dir / "generation_tasks.json",
         )
 
@@ -200,27 +200,27 @@ class ImageGenerationPlugin(Star):
                 f"{LOG} 初始化生图生成器: "
                 f"供应商={safe_log_text(self.config_manager.adapter_config.name)}，"
                 f"模型={safe_log_text(self.config_manager.adapter_config.model)}，"
-                f"最大并发生图请求={self.config_manager.max_concurrent_tasks}，"
-                f"最大并发完整任务={self.config_manager.max_running_generation_tasks}，"
-                f"最大排队任务={self.config_manager.max_queued_generation_tasks}"
+                f"最大并发生图请求={self.config_manager.generation.max_concurrent_tasks}，"
+                f"最大并发完整任务={self.config_manager.generation.max_running_generation_tasks}，"
+                f"最大排队任务={self.config_manager.generation.max_queued_generation_tasks}"
             )
         else:
             logger.error(f"{LOG} 适配器配置加载失败，插件未初始化")
 
         resumable_records = self.task_manager.load_generation_history(
             self.usage_manager,
-            resume_tasks_on_reload=self.config_manager.resume_tasks_on_reload,
-            resume_max_age_minutes=self.config_manager.resume_task_max_age_minutes,
+            resume_tasks_on_reload=self.config_manager.generation.resume_tasks_on_reload,
+            resume_max_age_minutes=self.config_manager.generation.resume_task_max_age_minutes,
         )
         self.task_manager.create_task(
             self.generation_executor.retry_quota_settlements(),
             name="image_generation_quota_retry",
         )
         self.task_manager.configure_generation_queue(
-            max_queued_generation_tasks=self.config_manager.max_queued_generation_tasks
+            max_queued_generation_tasks=self.config_manager.generation.max_queued_generation_tasks
         )
         self.task_manager.start_generation_workers(
-            self.config_manager.max_running_generation_tasks
+            self.config_manager.generation.max_running_generation_tasks
         )
         self.recovery.resume(resumable_records)
         self.staging.cleanup_orphans()
@@ -240,7 +240,7 @@ class ImageGenerationPlugin(Star):
         try:
             self.recent_context_image_cache.clear()
             await self.task_manager.cancel_all(
-                preserve_active_tasks=self.config_manager.resume_tasks_on_reload
+                preserve_active_tasks=self.config_manager.generation.resume_tasks_on_reload
             )
             await self.generator_pool.close_all()
             self.generator = None
@@ -423,23 +423,23 @@ class ImageGenerationPlugin(Star):
             self.image_processor.update_settings(cfg.usage_settings.max_image_size_mb)
         if "generation_task_history" in changed:
             self.image_processor.configure_generated_output(
-                enabled=cfg.persist_generated_images,
+                enabled=cfg.generation.persist_generated_images,
                 persist_dir=self.persisted_image_dir,
-                limit=cfg.persisted_image_limit,
+                limit=cfg.generation.persisted_image_limit,
             )
             self.task_manager.configure_generation_history(
-                generation_history_limit=cfg.generation_task_history_limit,
-                generation_history_retention_days=cfg.generation_task_history_retention_days,
-                enable_generation_task_history=cfg.enable_generation_task_history,
-                resume_tasks_on_reload=cfg.resume_tasks_on_reload,
+                generation_history_limit=cfg.generation.generation_task_history_limit,
+                generation_history_retention_days=cfg.generation.generation_task_history_retention_days,
+                enable_generation_task_history=cfg.generation.enable_generation_task_history,
+                resume_tasks_on_reload=cfg.generation.resume_tasks_on_reload,
             )
         if "generation_runtime" in changed:
             self.generation_executor.refresh_request_semaphore()
             self.task_manager.configure_generation_queue(
-                max_queued_generation_tasks=cfg.max_queued_generation_tasks
+                max_queued_generation_tasks=cfg.generation.max_queued_generation_tasks
             )
             self.task_manager.update_generation_worker_count(
-                cfg.max_running_generation_tasks
+                cfg.generation.max_running_generation_tasks
             )
         providers = changed & {
             "api_providers",

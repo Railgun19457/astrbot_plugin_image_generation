@@ -14,8 +14,6 @@ if TYPE_CHECKING:
     from ..tasks.manager import TaskManager
 
 
-from functools import partial
-
 from astrbot.api import logger
 
 from ..routing.catalog import (
@@ -125,9 +123,7 @@ class GenerationRecovery:
 
             if self.task_manager.enqueue_resumed_generation_task(
                 record.task_id,
-                partial(
-                    self.generation_executor.execute, record, generator, staged_images
-                ),
+                self.generation_executor.bind(record, generator, staged_images),
             ):
                 resumed_count += 1
         if resumed_count:

@@ -293,8 +293,12 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         prompt = prompt.strip()
         raw_aspect_ratio = kwargs.get("aspect_ratio")
         raw_resolution = kwargs.get("resolution")
-        aspect_ratio = raw_aspect_ratio or plugin.config_manager.default_aspect_ratio
-        resolution = raw_resolution or plugin.config_manager.default_resolution
+        aspect_ratio = (
+            raw_aspect_ratio or plugin.config_manager.generation.default_aspect_ratio
+        )
+        resolution = (
+            raw_resolution or plugin.config_manager.generation.default_resolution
+        )
 
         (
             prompt,
@@ -397,7 +401,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
             presets=matched_presets,
             personas=matched_personas,
             image_count=kwargs.get("image_count")
-            or plugin.config_manager.default_image_count,
+            or plugin.config_manager.generation.default_image_count,
             model=kwargs.get("model"),
         )
 

@@ -39,6 +39,7 @@ class GenerationCompletion:
         Args:
             record: Terminal generation task record.
         """
+        record.runtime.fallback_channels = None
         self.staging.cleanup(record.task_id)
         self.generation_executor.settle_generation_task_quota_once(record.task_id)
         if self.retired_generators_idle():

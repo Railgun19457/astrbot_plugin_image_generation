@@ -168,15 +168,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         api_providers_raw = self._page_settings.get("api_providers", [])
 
         fallback_runtime_cfg = generation_runtime_cfg or gen_cfg
-        all_provider_configs = self._load_provider_configs(
-            api_providers_raw,
-            fallback_runtime_cfg,
-        )
-        self.catalog = profiles(all_provider_configs)
+        inputs = (api_providers_raw, fallback_runtime_cfg)
+        if getattr(self, "_provider_inputs", None) != inputs:
+            providers = self._load_provider_configs(*inputs)
+            catalog = profiles(providers)
+            self._provider_inputs = copy.deepcopy(inputs)
+            self._all_provider_configs = providers
+            self.catalog = catalog
+        all_provider_configs = self._all_provider_configs
         self.show_route = model_routing_cfg.get("show_route") is True
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
-        self._all_provider_configs = all_provider_configs
         model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
 
         self._plugin_config = PluginConfig(
@@ -200,6 +202,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             enabled_llm_tools=set(self._page_settings["enable_llm_tool"]),
         )
 
+        self.generation.default_image_count = min(
+            self.generation.default_image_count, self.generation.max_image_count
+        )
         self.command_index, self.shortcuts = self._compile_commands(
             self._page_settings, self.catalog, self.presets, self.personas
         )
@@ -228,8 +233,8 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         try:
             count = int(value)
         except (TypeError, ValueError):
-            count = self.default_image_count
-        return max(1, min(count, self.max_image_count))
+            count = self.generation.default_image_count
+        return max(1, min(count, self.generation.max_image_count))
 
     def _parse_usage_settings(self, cfg: dict[str, Any]) -> UsageSettings:
         """Parse user limit settings from normalized config."""
@@ -828,101 +833,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         return tool_name in self._plugin_config.enabled_llm_tools
 
     @property
-    def default_aspect_ratio(self) -> str:
-        """Return the default aspect ratio."""
-        return self._plugin_config.generation_settings.default_aspect_ratio
-
-    @property
-    def default_resolution(self) -> str:
-        """Return the default resolution."""
-        return self._plugin_config.generation_settings.default_resolution
-
-    @property
-    def default_image_count(self) -> int:
-        """Return the default image count per request."""
-        return min(
-            self._plugin_config.generation_settings.default_image_count,
-            self.max_image_count,
-        )
-
-    @property
-    def max_image_count(self) -> int:
-        """Return the maximum image count per request."""
-        return self._plugin_config.generation_settings.max_image_count
-
-    @property
-    def max_images_per_message(self) -> int:
-        """Return the maximum number of images sent per message."""
-        return self._plugin_config.generation_settings.max_images_per_message
-
-    @property
-    def max_concurrent_tasks(self) -> int:
-        """Return the maximum concurrent adapter requests."""
-        return self._plugin_config.generation_settings.max_concurrent_tasks
-
-    @property
-    def max_running_generation_tasks(self) -> int:
-        """Return the maximum number of concurrently running generation tasks."""
-        return self._plugin_config.generation_settings.max_running_generation_tasks
-
-    @property
-    def max_queued_generation_tasks(self) -> int:
-        """Return the maximum number of queued generation tasks."""
-        return self._plugin_config.generation_settings.max_queued_generation_tasks
-
-    @property
-    def enable_generation_task_history(self) -> bool:
-        """Return whether generation task history persistence is enabled."""
-        return self._plugin_config.generation_settings.enable_generation_task_history
-
-    @property
-    def generation_task_history_limit(self) -> int:
-        """Return the generation task history item limit."""
-        return self._plugin_config.generation_settings.generation_task_history_limit
-
-    @property
-    def generation_task_history_retention_days(self) -> int:
-        """Return generation task history retention days."""
-        return self._plugin_config.generation_settings.generation_task_history_retention_days
-
-    @property
-    def persist_generated_images(self) -> bool:
-        """Return whether generated images are persisted in the plugin data dir."""
-        return self._plugin_config.generation_settings.persist_generated_images
-
-    @property
-    def persisted_image_limit(self) -> int:
-        """Return the persisted image count limit; 0 means unlimited."""
-        return self._plugin_config.generation_settings.persisted_image_limit
-
-    @property
-    def resume_tasks_on_reload(self) -> bool:
-        """Return whether unfinished tasks should resume after plugin reload."""
-        return self._plugin_config.generation_settings.resume_tasks_on_reload
-
-    @property
-    def resume_task_max_age_minutes(self) -> int:
-        """Return max age in minutes for resuming tasks; 0 disables expiry."""
-        return self._plugin_config.generation_settings.resume_task_max_age_minutes
-
-    @property
-    def result_info_items(self) -> set[str]:
-        """Return result metadata items shown after successful generation."""
-        return self._plugin_config.generation_settings.result_info_items
+    def generation(self) -> GenerationSettings:
+        return self._plugin_config.generation_settings
 
     def should_show_result_info(self, item: str) -> bool:
-        """Return whether one result metadata item is enabled."""
-        return item in self.result_info_items
-
-    @property
-    def start_task_message_template(self) -> str:
-        """Return the start-task message template."""
-        return self._plugin_config.generation_settings.start_task_message_template
-
-    @property
-    def show_user_error_details(self) -> bool:
-        """Return whether detailed user-facing errors are enabled."""
-        return self._plugin_config.generation_settings.show_user_error_details
+        return item in self.generation.result_info_items
 
     @property
     def usage_settings(self) -> UsageSettings:

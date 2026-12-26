@@ -81,10 +81,12 @@ async def submit_image_generation(
     requested_count = plugin.config_manager.normalize_image_count(
         image_count
         if image_count is not None
-        else plugin.config_manager.default_image_count
+        else plugin.config_manager.generation.default_image_count
     )
-    final_aspect_ratio = aspect_ratio or plugin.config_manager.default_aspect_ratio
-    final_resolution = resolution or plugin.config_manager.default_resolution
+    final_aspect_ratio = (
+        aspect_ratio or plugin.config_manager.generation.default_aspect_ratio
+    )
+    final_resolution = resolution or plugin.config_manager.generation.default_resolution
 
     (
         final_prompt,

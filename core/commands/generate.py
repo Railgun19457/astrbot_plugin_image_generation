@@ -99,8 +99,8 @@ async def generate_image_command(self, event: AstrMessageEvent):
         prompt=raw_prompt,
         presets=list(parsed.presets),
         personas=list(parsed.personas),
-        aspect_ratio=self.config_manager.default_aspect_ratio,
-        resolution=self.config_manager.default_resolution,
+        aspect_ratio=self.config_manager.generation.default_aspect_ratio,
+        resolution=self.config_manager.generation.default_resolution,
         fixed_aspect_ratio=parsed.ratio,
         fixed_resolution=parsed.resolution,
     )
