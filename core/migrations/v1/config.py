@@ -48,6 +48,18 @@ def validate(data):
     for field, default in defaults.items():
         if field in data and not isinstance(data[field], type(default)):
             raise TypeError(f"{field} 配置格式无效")
+    rules = data.get("model_routing", {}).get("model_fallbacks", {})
+    if data.get("schema_version") == 1 and (
+        not isinstance(rules, dict)
+        or not all(
+            isinstance(k, str)
+            and k.strip()
+            and isinstance(v, list)
+            and all(isinstance(t, str) and t.strip() for t in v)
+            for k, v in rules.items()
+        )
+    ):
+        raise ValueError("模型回退规则无效")
     for rows in [
         data.get("api_providers", []),
         *(
@@ -82,14 +94,28 @@ def upgrade(data, panel):
             == DEFAULT_DAILY_LIMIT_COUNT
         ):
             limits["group_daily_limit_count"] = max(1, int(count))
+    routing = data.get("model_routing", {})
+    rules = routing.get("model_fallbacks")
+    if isinstance(rules, list):
+        mapped = {}
+        for rule in rules:
+            source, sep, targets = rule.partition("=>")
+            if not sep or not source.strip():
+                raise ValueError("旧模型回退规则格式无效")
+            mapped[source.strip()] = [
+                t.strip() for t in targets.split(",") if t.strip()
+            ]
+        routing["model_fallbacks"] = mapped
     templates = data.get("prompt_templates", {})
+    templates.pop("prompt_body_template_match", None)
     for group, kind in (("preset_templates", "preset"), ("personas", "persona")):
         for item in templates.get(group, []):
             for field in ("name", "prompt", "image", "aspect_ratio", "resolution"):
                 target = f"{kind}_{field}"
                 value = item.pop(field, None)
                 if field == "image":
-                    value = value or item.pop("reference_image", None)
+                    reference = item.pop("reference_image", None)
+                    value = value or reference
                 if value and not item.get(target):
                     item[target] = value
     old = templates.pop("presets", [])

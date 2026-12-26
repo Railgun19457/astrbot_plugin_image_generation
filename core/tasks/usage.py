@@ -350,6 +350,7 @@ class UsageManager:
             scopes = self._record_scopes(record)
             if (
                 record.task_id in self._receipts
+                or record.quota_state_unknown
                 or record.quota_settled
                 or record.quota_released
                 or not scopes
@@ -397,7 +398,11 @@ class UsageManager:
                     record.quota_settled = record.quota_released = True
                     changed = True
                     continue
-                if record.quota_settled or record.quota_released:
+                if (
+                    record.quota_state_unknown
+                    or record.quota_settled
+                    or record.quota_released
+                ):
                     continue
                 if not record.quota_date:
                     record.quota_date = record.created_at.date().isoformat()

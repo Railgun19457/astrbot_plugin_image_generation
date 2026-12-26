@@ -734,7 +734,7 @@ const routing = computed(() => {
       enable_fallback_models: false,
       fallback_models: [],
       model_order: [],
-      model_fallbacks: [],
+      model_fallbacks: {},
     };
   }
   return props.config.model_routing;
@@ -877,30 +877,12 @@ const filteredModels = computed(() => {
   });
 });
 
-const perModelFallbackMap = computed(() => {
-  const map = {};
-  if (routing.value.model_fallbacks && !Array.isArray(routing.value.model_fallbacks)) return { ...routing.value.model_fallbacks };
-  for (const raw of routing.value.model_fallbacks || []) {
-    if (typeof raw !== "string" || !raw.includes("=>")) {
-      continue;
-    }
-    const [srcRaw, targetsRaw] = raw.split("=>", 2);
-    const src = srcRaw.trim();
-    const targets = targetsRaw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (src && targets.length) {
-      map[src] = targets;
-    }
-  }
-  return map;
-});
+const perModelFallbackMap = computed(() => routing.value.model_fallbacks || {});
 
 function writePerModelFallbackMap(map) {
-  routing.value.model_fallbacks = Object.entries(map)
-    .filter(([src, targets]) => src && Array.isArray(targets) && targets.length)
-    .map(([src, targets]) => `${src} => ${targets.join(", ")}`);
+  routing.value.model_fallbacks = Object.fromEntries(
+    Object.entries(map).filter(([src, targets]) => src && Array.isArray(targets) && targets.length),
+  );
 }
 
 function reorderArray(items, fromIdx, toIdx) {

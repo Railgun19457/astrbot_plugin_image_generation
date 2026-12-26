@@ -124,6 +124,7 @@ class TaskHistoryMixin:
                     if (
                         usage_manager is not None
                         and record.usage_scope
+                        and not record.quota_state_unknown
                         and not record.quota_settled
                         and not record.quota_released
                     ):
@@ -288,6 +289,7 @@ class TaskHistoryMixin:
                 or record.reserved_count
                 or (record.quota_version == 1 and record.usage_scope)
             )
+            and not record.quota_state_unknown
             and not record.quota_settled
             and not record.quota_released
         )

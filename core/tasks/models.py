@@ -224,6 +224,7 @@ class GenerationTask:
     quota_date: str = ""
     is_usage_limit_admin: bool = False
     quota_released: bool = False
+    quota_state_unknown: bool = False
     quota_settled: bool = False
     auto_send: bool = True
     gif_requested: bool = False

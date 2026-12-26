@@ -116,21 +116,11 @@ def migrate_bindings(current, patch, renames, sessions):
     for field in ("model_order", "fallback_models"):
         if field in routing:
             routing[field] = list(map(move, routing[field]))
-    rules = routing.get("model_fallbacks", [])
-    if isinstance(rules, dict):
-        mapped = {move(k): list(map(move, v)) for k, v in rules.items()}
-        if len(mapped) != len(rules):
-            raise ValueError("改名后专属回退规则冲突")
-        routing["model_fallbacks"] = mapped
-    else:
-        for i, rule in enumerate(rules):
-            if isinstance(rule, str) and "=>" in rule:
-                source, targets = rule.split("=>", 1)
-                rules[i] = (
-                    move(source.strip())
-                    + " => "
-                    + ", ".join(move(target.strip()) for target in targets.split(","))
-                )
+    rules = routing.get("model_fallbacks", {})
+    mapped = {move(k): list(map(move, v)) for k, v in rules.items()}
+    if len(mapped) != len(rules):
+        raise ValueError("改名后专属回退规则冲突")
+    routing["model_fallbacks"] = mapped
     return merged, {umo: move(model) for umo, model in sessions.items()}
 
 

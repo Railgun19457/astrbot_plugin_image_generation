@@ -30,6 +30,7 @@ def upgrade(directory, settings, backup):
     if not providers and not path.exists():
         return
     profiles = {}
+    content = None
     if path.exists():
         content = path.read_bytes()
         profiles = json.loads(content.decode("utf-8-sig"))["profiles"]
@@ -73,5 +74,7 @@ def upgrade(directory, settings, backup):
                 install(store._copy(source, target))
         item[PROVIDER_ID_FIELD] = target
         occupied.add(target)
-    if path.exists() and path.read_bytes() == content:
+    if content is not None:
+        if path.read_bytes() != content:
+            raise RuntimeError("凭据在迁移期间被修改")
         path.unlink()

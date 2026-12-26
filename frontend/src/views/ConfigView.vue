@@ -252,7 +252,7 @@ function createEmptyConfig() {
       enable_fallback_models: false,
       fallback_models: [],
       model_order: [],
-      model_fallbacks: [],
+      model_fallbacks: {},
     },
   };
 }

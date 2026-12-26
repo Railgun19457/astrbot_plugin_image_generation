@@ -409,23 +409,15 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         self, cfg: dict[str, Any]
     ) -> ModelRoutingSettings:
         """Parse model ordering, cross-channel retry, and fallback settings."""
-        raw_fallbacks = cfg.get("model_fallbacks", [])
-        model_fallbacks: dict[str, list[str]] = {}
-        if isinstance(raw_fallbacks, dict):
-            for source, targets in raw_fallbacks.items():
-                src = str(source or "").strip()
-                target_list = self._parse_string_list(targets)
-                if src and target_list:
-                    model_fallbacks[src] = target_list
-        elif isinstance(raw_fallbacks, list):
-            for item in raw_fallbacks:
-                if not isinstance(item, str) or "=>" not in item:
-                    continue
-                src_raw, targets_raw = item.split("=>", 1)
-                src = src_raw.strip()
-                targets = [t.strip() for t in targets_raw.split(",") if t.strip()]
-                if src and targets:
-                    model_fallbacks[src] = targets
+        model_fallbacks = cfg.get("model_fallbacks", {})
+        if not isinstance(model_fallbacks, dict) or not all(
+            isinstance(k, str)
+            and k.strip()
+            and isinstance(v, list)
+            and all(isinstance(target, str) and target.strip() for target in v)
+            for k, v in model_fallbacks.items()
+        ):
+            raise ValueError("模型专属回退应为模型到候选模型列表的映射")
 
         return ModelRoutingSettings(
             enable_cross_channel_retry=self._get_bool(
@@ -655,13 +647,15 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 validate_http(item)
         self._validate_page_settings(next_page)
         catalog = self.draft_catalog(next_page["api_providers"])
+        routing = self._parse_model_routing_settings(next_page["model_routing"])
         if sessions is not None:
             from ..routing.preview import check_removed
 
             check_removed(
-                self.catalog.keys() - catalog.keys(),
+                (self.catalog.keys() | {p["logical_id"] for p in self.catalog.values()})
+                - (catalog.keys() | {p["logical_id"] for p in catalog.values()}),
                 next_page,
-                self._parse_model_routing_settings(next_page["model_routing"]),
+                routing,
                 sessions,
             )
         templates = next_page.get("prompt_templates", {})

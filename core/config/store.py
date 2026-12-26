@@ -168,7 +168,7 @@ def default_page_settings() -> dict[str, Any]:
             "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
             "fallback_models": [],
             "model_order": [],
-            "model_fallbacks": [],
+            "model_fallbacks": {},
         },
     }
 

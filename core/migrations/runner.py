@@ -52,6 +52,8 @@ def migrate(directory: Path, panel=None):
         if not isinstance(data, dict):
             raise TypeError(f"{name} 格式无效")
         version = data.get("schema_version", 0)
+        if "schema_version" in data and version == 0:
+            raise ValueError(f"{name} 版本无效")
         if type(version) is not int or version not in (0, 1):
             raise ValueError(f"{name} 版本不受支持")
         if version == 0:

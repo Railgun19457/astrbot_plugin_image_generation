@@ -97,6 +97,8 @@ class GenerationTaskStore:
             # checkpoint cannot be read. Keep both files for recovery.
             with self._pending_file.open(encoding="utf-8") as handle:
                 pending = json.load(handle)
+            if pending.get("schema_version") != 1:
+                raise ValueError("任务增量版本不受支持")
             if pending["snapshot_id"] == self._snapshot_id:
                 merged = {r.task_id: r for r in records}
                 for raw in pending["tasks"]:
@@ -227,6 +229,7 @@ class GenerationTaskStore:
             "quota_date": record.quota_date,
             "is_usage_limit_admin": record.is_usage_limit_admin,
             "quota_released": record.quota_released,
+            "quota_state_unknown": record.quota_state_unknown,
             "quota_settled": record.quota_settled,
             "auto_send": record.auto_send,
             "gif_requested": record.gif_requested,
@@ -377,6 +380,7 @@ class GenerationTaskStore:
             quota_date=str(raw_record.get("quota_date") or "").strip(),
             is_usage_limit_admin=bool(raw_record.get("is_usage_limit_admin", False)),
             quota_released=bool(raw_record.get("quota_released", False)),
+            quota_state_unknown=bool(raw_record.get("quota_state_unknown")),
             quota_settled=bool(raw_record.get("quota_settled", False)),
             auto_send=bool(raw_record.get("auto_send", True)),
             gif_requested=bool(raw_record.get("gif_requested", False)),

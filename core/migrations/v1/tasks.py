@@ -12,7 +12,11 @@ def rows(value):
 
 
 def upgrade(data):
-    if data.get("version", 1) != 1 or "snapshot_id" in data:
+    if (
+        type(data.get("version", 1)) is not int
+        or data.get("version", 1) != 1
+        or "snapshot_id" in data
+    ):
         raise ValueError("不支持的生图记录版本")
     tasks = rows(data["tasks"])
     for task in tasks:
@@ -53,7 +57,13 @@ def validate(data):
     seen = set()
     for task in rows(tasks):
         key = task.get("task_id")
-        if not isinstance(key, str) or not key.strip() or key.strip() in seen:
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or key.strip() in seen
+            or key in (".", "..")
+            or any(c in key for c in ("/", "\\", ":"))
+        ):
             raise ValueError("生图任务 ID 缺失或重复")
         seen.add(key.strip())
         if not isinstance(task.get("items", []), list):

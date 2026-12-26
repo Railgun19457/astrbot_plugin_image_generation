@@ -179,7 +179,12 @@ class GenerationExecutor:
     ) -> None:
         """Persist usage and its receipt before marking task history settled."""
         record = self.task_manager.get_generation_task(task_id)
-        if not record or record.quota_settled or record.quota_released:
+        if (
+            not record
+            or record.quota_state_unknown
+            or record.quota_settled
+            or record.quota_released
+        ):
             return
         if actual_count is None:
             if not record.usage_scope:
