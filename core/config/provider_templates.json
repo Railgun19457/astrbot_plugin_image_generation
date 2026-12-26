@@ -1516,9 +1516,19 @@
         ],
         "default": "standard"
       },
+      "reference_mode": {
+        "description": "NAI 默认参考模式",
+        "hint": "precise 保留人物精准参考；img2img 使用唯一参考图作为重绘底图。无参考图时仍为文生图。",
+        "type": "string",
+        "options": [
+          "precise",
+          "img2img"
+        ],
+        "default": "precise"
+      },
       "img2img_strength": {
         "description": "NAI 参考图重绘强度",
-        "hint": "0.05–0.95；带参考图时作为 img2img 的 strength（越大越偏离参考图）。默认 0.55。",
+        "hint": "仅在 img2img 重绘模式下生效，0.05–0.95，越大越偏离底图；精准参考不受影响。默认 0.55。",
         "type": "float",
         "slider": {
           "min": 0.05,

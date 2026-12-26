@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import math
+import re
 import time
 import zipfile
 from urllib.parse import urlsplit
@@ -32,6 +33,8 @@ from ..core.shared.types import (
 )
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+NAI_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+NAI_MAX_PNG_BYTES = 32 * 1024 * 1024
 
 # NovelAI V5 reference canvas buckets.  The V5 client center-crops/scales
 # references to the closest aspect bucket instead of accepting arbitrary sizes.
@@ -136,6 +139,8 @@ class NovelAIAdapter(BaseImageAdapter):
                 self.config.extra.get("img2img_strength", self.DEFAULT_IMG2IMG_STRENGTH)
             )
         except (TypeError, ValueError):
+            value = self.DEFAULT_IMG2IMG_STRENGTH
+        if not math.isfinite(value):
             value = self.DEFAULT_IMG2IMG_STRENGTH
         return max(0.05, min(0.95, value))
 
@@ -254,11 +259,45 @@ class NovelAIAdapter(BaseImageAdapter):
                 + safe_log_error_body(exc, 160)
             ) from exc
 
+    def _quality_prompt(self, prompt: str) -> str:
+        """Apply the selected V5 quality preset without rewriting raw tags."""
+        preset = str(self.config.extra.get("quality_preset") or "standard").strip().lower()
+        if preset == "none":
+            return prompt
+        if preset not in {"standard", "light"}:
+            raise ValueError("NovelAI 画质预设无效")
+        tags = ["very aesthetic", "masterpiece" if preset == "standard" else "amazing quality"]
+        # Official V5 Text: syntax must be the final literal suffix. Do not
+        # insert 'no text' when the caller explicitly asks for rendered text.
+        text_suffix = re.search(r"(?i)(?<![\w])text\s*:", prompt)
+        if text_suffix:
+            base = prompt[:text_suffix.start()].rstrip(" ,")
+            return ", ".join([base, *tags] if base else tags) + " " + prompt[text_suffix.start():]
+        return prompt.rstrip(" ,") + ", " + ", ".join([*tags, "no text"])
+
+    def _reference_mode(self, request: GenerationRequest) -> str:
+        """Per-request explicit mode wins; old entry points use provider default."""
+        mode = str(request.reference_mode or "").strip().lower()
+        explicit = mode not in {"", "auto"}
+        if not explicit:
+            mode = str(self.config.extra.get("reference_mode") or "precise").strip().lower()
+        if mode in {"precise", "nai_precise"}:
+            return "nai_precise"
+        if mode in {"img2img", "nai_img2img"}:
+            if not request.images and not explicit:
+                return "nai_precise"  # provider default must not affect text-to-image
+            if len(request.images) != 1:
+                raise ValueError("NovelAI 图生图需要且仅允许一张参考底图")
+            return "nai_img2img"
+        raise ValueError("NovelAI 参考模式无效")
+
     def _build_payload(self, request: GenerationRequest) -> dict[str, Any]:
         """Build the NAI V5 JSON body."""
         prompt = str(request.prompt or "").strip()
         if not prompt:
             raise ValueError("NovelAI 提示词不能为空")
+        prompt = self._quality_prompt(prompt)
+        reference_mode = self._reference_mode(request)
         negative = request.negative_prompt
         if negative is None:
             negative = str(self.config.extra.get("negative_prompt") or "")
@@ -273,13 +312,12 @@ class NovelAIAdapter(BaseImageAdapter):
             "noise_schedule": self.NOISE_SCHEDULE,
             "n_samples": self.N_SAMPLES,
             "negative_prompt": str(negative or ""),
-            # The positive prompt already carries the selected quality preset
-            # (when the cleaner is enabled) or is an explicit raw pass-through.
-            # Keep the server from appending a second set of quality tags.
+            # Apply the V5 preset locally exactly once; do not ask the server
+            # to append an additional automatic quality preset.
             "qualityToggle": False,
         }
         action = self.ACTION
-        if request.images and request.reference_mode == "nai_img2img":
+        if request.images and reference_mode == "nai_img2img":
             try:
                 requested_outfit = int(request.outfit_reference_count or 0)
             except (TypeError, ValueError):
@@ -288,7 +326,7 @@ class NovelAIAdapter(BaseImageAdapter):
                 raise ValueError(
                     "Outfit Reference 仅支持精准参考模式，不能与图生图同时使用"
                 )
-        if request.images and request.reference_mode != "nai_img2img":
+        if request.images and reference_mode != "nai_img2img":
             # NAI defaults to Precise Reference; explicit img2img is opt-in.
             # Every explicit extra reference is retained in precise mode.
             if len(request.images) > NAI_V5_MAX_REFERENCES:
@@ -403,30 +441,62 @@ class NovelAIAdapter(BaseImageAdapter):
 
     def _extract_png_images(self, data: bytes, task_id: str | None = None) -> list[bytes]:
         """Extract PNG images from the NAI ZIP response."""
-        if not data:
+        if not data or len(data) > NAI_MAX_RESPONSE_BYTES:
             return []
+
+        def valid_png(payload: bytes) -> bool:
+            if not payload.startswith(PNG_SIGNATURE) or len(payload) > NAI_MAX_PNG_BYTES:
+                return False
+            try:
+                with Image.open(io.BytesIO(payload)) as image:
+                    # A paid result must be a decodable normal-size PNG. Keep
+                    # modest slack for provider variants, not unbounded pixels.
+                    if image.format != "PNG" or image.width * image.height > 4 * 1024 * 1024:
+                        return False
+                    image.verify()
+                with Image.open(io.BytesIO(payload)) as image:
+                    image.load()
+                return True
+            except Exception:
+                return False
+
         if data.startswith(PNG_SIGNATURE):
-            return [data]
+            return [data] if valid_png(data) else []
         if zipfile.is_zipfile(io.BytesIO(data)):
             images: list[bytes] = []
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for info in sorted(archive.infolist(), key=lambda item: item.filename):
-                    if info.is_dir():
-                        continue
-                    try:
-                        payload = archive.read(info)
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning(
-                            f"{self._get_log_prefix(task_id)} 读取 NAI ZIP 条目失败: "
-                            f"{safe_log_error_body(exc, 160)}"
-                        )
-                        continue
-                    if info.filename.lower().endswith(".png") and payload.startswith(
-                        PNG_SIGNATURE
-                    ):
-                        images.append(payload)
+            total = 0
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    for info in sorted(archive.infolist(), key=lambda item: item.filename):
+                        if info.is_dir() or not info.filename.lower().endswith(".png"):
+                            continue
+                        if info.file_size > NAI_MAX_PNG_BYTES or total + info.file_size > NAI_MAX_RESPONSE_BYTES:
+                            continue
+                        total += info.file_size
+                        try:
+                            payload = archive.read(info)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning(
+                                f"{self._get_log_prefix(task_id)} 读取 NAI ZIP 条目失败: "
+                                f"{safe_log_error_body(exc, 160)}"
+                            )
+                            continue
+                        if valid_png(payload):
+                            images.append(payload)
+            except (zipfile.BadZipFile, OSError, ValueError):
+                return []
             return images
         return []
+
+    @staticmethod
+    async def _read_limited_response(response: Any) -> bytes:
+        """Read the paid response once, with a cap before ZIP/PNG parsing."""
+        data = bytearray()
+        async for chunk in response.content.iter_chunked(64 * 1024):
+            if len(data) + len(chunk) > NAI_MAX_RESPONSE_BYTES:
+                raise ValueError("NovelAI 响应体超过安全大小限制")
+            data.extend(chunk)
+        return bytes(data)
 
     async def _generate_once(self, request: GenerationRequest) -> GenerationResult:
         """Send one NAI V5 generation request and extract returned PNG data."""
@@ -437,7 +507,7 @@ class NovelAIAdapter(BaseImageAdapter):
         except ValueError as exc:
             return GenerationResult(error=str(exc))
         request_params = payload.get("parameters") or {}
-        if request.images and request.reference_mode != "nai_img2img":
+        if request.images and payload.get("action") != "img2img":
             try:
                 outfit_count = int(request.outfit_reference_count or 0)
             except (TypeError, ValueError):
@@ -465,15 +535,6 @@ class NovelAIAdapter(BaseImageAdapter):
             f"模式={request_mode}，steps={request_params.get('steps')}，"
             f"CFG={request_params.get('scale')}"
         )
-        if (
-            request.images
-            and request.reference_mode == "nai_img2img"
-            and len(request.images) > 1
-        ):
-            logger.info(
-                f"{self._get_log_prefix(request.task_id)} "
-                f"NovelAI img2img 使用第一张参考图作为基准（共 {len(request.images)} 张）"
-            )
         headers = {
             "Authorization": f"Bearer {self._get_current_api_key()}",
             "Content-Type": "application/json",
@@ -491,7 +552,7 @@ class NovelAIAdapter(BaseImageAdapter):
             ) as response:
                 duration = time.time() - start_time
                 self._log_response_status(request, response.status, duration)
-                data = await response.read()
+                data = await self._read_limited_response(response)
                 if response.status != 200:
                     error_text = data.decode("utf-8", "replace")
                     self._log_api_error(request, response.status, duration, error_text)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 import io
+import zipfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -8,6 +9,7 @@ from PIL import Image
 from astrbot_plugin_image_generation.adapter.novelai_adapter import (
     NAI_V5_MAX_REFERENCES, NAI_V5_REFERENCE_BUCKETS, NovelAIAdapter,
 )
+from astrbot_plugin_image_generation.core.adapters.generator import ImageGenerator
 from astrbot_plugin_image_generation.core.config.manager import ConfigManager
 from astrbot_plugin_image_generation.core.generation.executor import GenerationExecutor
 from astrbot_plugin_image_generation.core.shared.types import (
@@ -58,6 +60,123 @@ class AdapterPayloadTests(unittest.TestCase):
         self.assertNotIn("director_reference_images", params)
         self.assertEqual(params["width"], 1024)
         self.assertEqual(params["height"], 1024)
+
+    def test_quality_preset_controls_actual_post_payload(self):
+        posted = []
+        png = _png()
+        class Response:
+            status = 200
+            class content:
+                @staticmethod
+                async def iter_chunked(size):
+                    yield png
+        class Context:
+            async def __aenter__(self): return Response()
+            async def __aexit__(self, *args): return False
+        class Session:
+            def post(self, url, **kwargs):
+                posted.append(kwargs["json"])
+                return Context()
+        self.adapter._get_session = lambda: Session()
+        for preset in ("standard", "light", "none"):
+            self.cfg.extra["quality_preset"] = preset
+            result = asyncio.run(self.adapter.generate(GenerationRequest(prompt="mountain")))
+            self.assertEqual(result.images, [png])
+        self.assertEqual([p["input"] for p in posted], [
+            "mountain, very aesthetic, masterpiece, no text",
+            "mountain, very aesthetic, amazing quality, no text",
+            "mountain",
+        ])
+        self.assertTrue(all(not p["parameters"]["qualityToggle"] for p in posted))
+        self.cfg.extra["quality_preset"] = "standard"
+        prompt = self.adapter._build_payload(GenerationRequest(prompt="sign, Text: Hello, world"))["input"]
+        self.assertEqual(prompt, "sign, very aesthetic, masterpiece Text: Hello, world")
+        self.cfg.extra["quality_preset"] = "none"
+        raw = "1.25::landscape::, Text: Hello"
+        self.assertEqual(self.adapter._build_payload(GenerationRequest(prompt=raw))["input"], raw)
+
+    def test_provider_reference_mode_and_strength_from_existing_entry(self):
+        parser = object.__new__(ConfigManager)
+        provider = {
+            "__template_key": "novelai", "name": "NAI", "base_url": "https://nai.invalid",
+            "api_keys": ["x"], "available_models": ["nai-diffusion-5-full"],
+            "reference_mode": "img2img", "img2img_strength": 0.2,
+        }
+        image = ImageData(data=_png(), mime_type="image/png")
+        posted = []
+        class Response:
+            status = 200
+            class content:
+                @staticmethod
+                async def iter_chunked(size):
+                    yield image.data
+        class Context:
+            async def __aenter__(self): return Response()
+            async def __aexit__(self, *args): return False
+        class Session:
+            def post(self, url, **kwargs):
+                posted.append(kwargs["json"])
+                return Context()
+        for strength in (0.2, 0.8):
+            provider["img2img_strength"] = strength
+            cfg = parser._parse_provider_config(provider, {})
+            generator = ImageGenerator(cfg)
+            adapter = generator.adapter
+            adapter._get_session = lambda: Session()
+            # The existing upper-level entry point creates this request
+            # without a per-request reference mode.
+            req = GenerationRequest(prompt="forest", images=[image], resolution="1024×1024")
+            result = asyncio.run(generator.generate_preconverted(req, images=[image]))
+            self.assertEqual(result.images, [image.data])
+            payload = posted[-1]
+            self.assertEqual(payload["action"], "img2img")
+            self.assertEqual(payload["parameters"]["strength"], strength)
+            self.assertEqual(payload["parameters"]["img2img"]["strength"], strength)
+            self.assertNotIn("director_reference_images", payload["parameters"])
+            self.assertEqual(adapter._build_payload(GenerationRequest(prompt="forest"))["action"], "generate")
+            with self.assertRaisesRegex(ValueError, "仅允许一张"):
+                adapter._build_payload(GenerationRequest(prompt="forest", images=[image, image]))
+            req.reference_mode = "nai_precise"
+            payload = adapter._build_payload(req)
+            self.assertEqual(payload["action"], "generate")
+            self.assertNotIn("strength", payload["parameters"])
+            self.assertEqual(payload["parameters"]["director_reference_strength_values"], [1.5])
+        self.assertEqual(len(posted), 2)
+        cfg.extra["img2img_strength"] = float("nan")
+        self.assertEqual(adapter._img2img_strength(), 0.55)
+
+    def test_http_and_zip_limits(self):
+        from astrbot_plugin_image_generation.adapter import novelai_adapter as module
+        async def chunks(size):
+            yield b"abc"
+            yield b"def"
+        response = SimpleNamespace(content=SimpleNamespace(iter_chunked=chunks))
+        self.assertEqual(asyncio.run(self.adapter._read_limited_response(response)), b"abcdef")
+        with patch.object(module, "NAI_MAX_RESPONSE_BYTES", 5):
+            with self.assertRaisesRegex(ValueError, "大小限制"):
+                asyncio.run(self.adapter._read_limited_response(response))
+        good = _png((32, 32))
+        self.assertEqual(self.adapter._extract_png_images(good), [good])
+        self.assertEqual(self.adapter._extract_png_images(module.PNG_SIGNATURE+b"broken"), [])
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("large.png", b"x"*200000)
+            z.writestr("metadata.txt", b"x"*200000)
+            z.writestr("valid.png", good)
+        with patch.object(module, "NAI_MAX_PNG_BYTES", 10000):
+            self.assertEqual(self.adapter._extract_png_images(archive.getvalue()), [good])
+        with patch.object(module, "NAI_MAX_RESPONSE_BYTES", 1):
+            self.assertEqual(self.adapter._extract_png_images(archive.getvalue()), [])
+        # Ensure aggregate uncompressed PNG data is bounded even when the ZIP
+        # itself remains below the cap, with each file independently valid.
+        buf = io.BytesIO()
+        big = _png((512, 512))
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("1.png", big)
+            z.writestr("2.png", big)
+        self.assertLess(len(buf.getvalue()), len(big) + 20)
+        with patch.object(module, "NAI_MAX_RESPONSE_BYTES", len(big) + 20):
+            self.assertEqual(self.adapter._extract_png_images(buf.getvalue()), [big])
 
     def test_precise_payload_five_arrays_and_outfit_strength(self):
         images = [
@@ -204,8 +323,10 @@ class AdapterPayloadTests(unittest.TestCase):
         class Response:
             status = 200
 
-            async def read(self):
-                return png
+            class content:
+                @staticmethod
+                async def iter_chunked(size):
+                    yield png
 
         class PostContext:
             async def __aenter__(self):
