@@ -86,7 +86,6 @@ class GenerationPlan:
             image_count=rec.requested_count,
             task_id=rec.task_id,
             is_usage_limit_admin=rec.is_usage_limit_admin,
-            deliver_via_ai=False,
             auto_send=rec.auto_send,
             gif_requested=rec.gif_requested,
             generator=self.generator,
@@ -325,6 +324,13 @@ class GenerationSubmissionMixin:
             raise GenerationTaskCreationError(
                 "model_not_found", "模型配置已变化，请重试"
             )
+        if images_data and not (
+            resolved_generator.adapter.get_capabilities()
+            & ImageCapability.IMAGE_TO_IMAGE
+        ):
+            raise GenerationTaskCreationError(
+                "invalid_reference_image", "当前模型不支持参考图"
+            )
         profile = self.config_manager.catalog.get(current_model)
         native_size = ""
         if profile:
@@ -347,13 +353,6 @@ class GenerationSubmissionMixin:
                 )
                 or cfg.extra.get("model_profiles", {}).get(cfg.model)
             ):
-                if images_data and not (
-                    resolved_generator.adapter.get_capabilities()
-                    & ImageCapability.IMAGE_TO_IMAGE
-                ):
-                    raise GenerationTaskCreationError(
-                        "rejected", "适配器不支持本次参考图请求"
-                    )
                 reason = incompatible(
                     profile,
                     len(images_data or []),

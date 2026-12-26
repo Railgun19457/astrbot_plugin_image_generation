@@ -265,9 +265,15 @@ class TaskManager(
             del self._generation_tasks[task_id]
             self._discard_generation_task_bookkeeping(task_id)
             raise
-        self._generation_queue.put_nowait(
-            GenerationQueueItem(task_id=task_id, coro_factory=coro_factory)
-        )
+        try:
+            self._generation_queue.put_nowait(
+                GenerationQueueItem(task_id=task_id, coro_factory=coro_factory)
+            )
+        except Exception:
+            del self._generation_tasks[task_id]
+            self._discard_generation_task_bookkeeping(task_id)
+            self._save_generation_tasks()
+            raise
         logger.info(
             f"{log_prefix('Task', task_id)} "
             + format_log_event("任务提交", 摘要=_task_creation_summary(record))
@@ -463,6 +469,7 @@ class TaskManager(
         reason: str = "插件重启导致任务中断",
     ) -> None:
         record.status = GenerationTaskStatus.CANCELLED
+        record.pending_paths.clear()
         record.message = record.error = reason
         record.finished_at = record.finished_at or now
         self._mark_unfinished_generation_items(
@@ -633,6 +640,7 @@ class TaskManager(
             else ""
         )
         record.pending_paths.clear()
+        record.runtime.approved = ()
         record.result_paths = (
             list(result_paths or []) if status == GenerationTaskStatus.SUCCEEDED else []
         )
@@ -820,7 +828,7 @@ class TaskManager(
         for path in paths:
             record.sending_paths.remove(path)
         for receipt in reversed(record.delivery_receipts):
-            if receipt["paths"] == paths and receipt["state"] == "sending":
+            if receipt.get("paths") == paths and receipt.get("state") == "sending":
                 receipt.update(
                     state="sent" if sent else "failed", at=datetime.now().isoformat()
                 )

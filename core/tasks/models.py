@@ -72,6 +72,15 @@ GENERATION_TASK_STATUS_LABELS = {
 
 
 @dataclass
+class GenerationAttempt:
+    """One model invocation, including any adapter-internal retries."""
+
+    model: str
+    native_size: str
+    state: str = "running"
+
+
+@dataclass
 class GenerationTaskItem:
     """Per-request generation result metadata."""
 
@@ -79,6 +88,7 @@ class GenerationTaskItem:
     status: GenerationTaskItemStatus = GenerationTaskItemStatus.PENDING
     result_count: int = 0
     error: str = ""
+    attempts: list[GenerationAttempt] = field(default_factory=list)
     retry_attempts: int = 0
     max_retry_attempts: int = 0
 

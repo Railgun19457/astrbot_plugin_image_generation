@@ -160,6 +160,7 @@ async def _start_generation_task(
             task_id=task_id,
             source="LLM工具",
             agent_delivery=agent_delivery,
+            strict_edit=bool(use_context_images or reference_images),
             auto_send=allow_send and not agent_delivery,
             prompt=prompt,
             images_data=images_data,

@@ -11,6 +11,7 @@ from astrbot.api import logger
 from ..shared.constants import TASK_ERROR_MAX_CHARS, TASK_ITEM_ERROR_MAX_CHARS
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from .models import (
+    GenerationAttempt,
     GenerationTaskItem,
     GenerationTaskRecord,
     GenerationTaskStatus,
@@ -188,6 +189,7 @@ class GenerationTaskStore:
         """
         return {
             "index": item.index,
+            "attempts": [vars(a).copy() for a in item.attempts],
             "status": item.status.value,
             "result_count": item.result_count,
             "error": item.error,
@@ -348,6 +350,17 @@ class GenerationTaskStore:
                 continue
             items[index] = GenerationTaskItem(
                 index=index,
+                attempts=[
+                    GenerationAttempt(
+                        str(a.get("model", "")),
+                        str(a.get("native_size", "")),
+                        "interrupted"
+                        if a.get("state") == "running"
+                        else str(a.get("state", "unknown")),
+                    )
+                    for a in raw_item.get("attempts") or []
+                    if isinstance(a, dict)
+                ],
                 status=coerce_generation_item_status(raw_item.get("status")),
                 result_count=self._safe_int(raw_item.get("result_count"), 0, 0),
                 error=safe_log_error_body(

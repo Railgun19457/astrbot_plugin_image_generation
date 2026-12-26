@@ -26,6 +26,7 @@ from ..shared.types import (
 )
 from ..tasks.ids import new_task_id
 from ..tasks.manager import TaskManager
+from ..tasks.models import GenerationAttempt
 from ..tasks.usage import UsageManager
 from .image_processor import ImageProcessor
 from .image_utils import validate_aspect_ratio, validate_resolution
@@ -94,7 +95,6 @@ class GenerationExecutor:
         image_count: int = 1,
         task_id: str | None = None,
         is_usage_limit_admin: bool = False,
-        deliver_via_ai: bool = False,
         auto_send: bool = True,
         gif_requested: bool = False,
         generator: ImageGenerator | None = None,
@@ -112,7 +112,6 @@ class GenerationExecutor:
             image_count: Requested sub-request count.
             task_id: Existing task ID, or ``None`` for a fallback task ID.
             is_usage_limit_admin: Whether usage limits are bypassed for display.
-            deliver_via_ai: Whether results are handed back to the AI tool flow.
             auto_send: Whether to send generated images to the user directly.
             gif_requested: Whether the original input explicitly requested GIF.
             generator: Optional per-task generator; defaults to the executor's
@@ -148,10 +147,10 @@ class GenerationExecutor:
             image_count = self.config_manager.default_image_count
         image_count = max(1, min(image_count, self.config_manager.max_image_count))
         if not (capabilities & ImageCapability.IMAGE_TO_IMAGE) and images_data:
-            logger.warning(
-                f"{task_log} 当前适配器不支持参考图，已忽略 {len(images_data)} 张图片"
+            self.task_manager.mark_generation_task_failed(
+                task_id, "当前适配器不支持参考图，已取消任务"
             )
-            images_data = None
+            return
 
         if (
             not (capabilities & ImageCapability.ASPECT_RATIO)
@@ -203,7 +202,6 @@ class GenerationExecutor:
                 image_count,
                 task_id,
                 is_usage_limit_admin,
-                deliver_via_ai,
                 auto_send,
                 gif_requested=gif_requested,
                 generator=active_generator,
@@ -249,7 +247,6 @@ class GenerationExecutor:
         image_count: int,
         task_id: str,
         is_usage_limit_admin: bool,
-        deliver_via_ai: bool = False,
         auto_send: bool = True,
         *,
         gif_requested: bool = False,
@@ -260,7 +257,7 @@ class GenerationExecutor:
         """Execute generation logic and deliver results."""
         start_time = time.time()
         task_log = log_prefix("Task", task_id)
-        skip_direct_delivery = deliver_via_ai or not auto_send or not unified_msg_origin
+        skip_direct_delivery = not auto_send or not unified_msg_origin
         active_generator = generator or self.generator
         if not active_generator:
             logger.warning(f"{task_log} 生成器未初始化，跳过生成请求")
@@ -365,7 +362,7 @@ class GenerationExecutor:
             model_label = f"{cfg.name}/{cfg.model}" if cfg.name else cfg.model
 
         task_record = self.task_manager.get_generation_task(task_id)
-        if task_record and model_label and model_label != task_record.model:
+        if task_record and model_label:
             task_record.used_models = list(used_models) or [model_label]
 
         if skip_direct_delivery:
@@ -697,6 +694,7 @@ class GenerationExecutor:
     ) -> GenerationResult:
         """Provider waits precede the global HTTP permit."""
         cfg = active_generator.adapter_config
+        record = None
         if cfg:
             name = (
                 ("group:" + cfg.extra["schedule_group"])
@@ -708,20 +706,40 @@ class GenerationExecutor:
                 record = self.task_manager.get_generation_task(request.task_id)
                 if record and record.model == ImageGeneratorPool.model_key(cfg):
                     request.native_size = record.native_size
-            if cfg.type.value == "custom_http" and request.task_id:
-                record = self.task_manager.get_generation_task(request.task_id)
-                if record:
-                    request.remote = record.remote_jobs.setdefault(
-                        str(request.batch_index), {}
-                    )
-                    request.checkpoint = self.task_manager.checkpoint_remote
-                    request.preserving = (
-                        self.task_manager.is_preserving_active_tasks_for_reload
-                    )
+            if cfg.type.value == "custom_http" and request.task_id and record:
+                request.remote = record.remote_jobs.setdefault(
+                    str(request.batch_index), {}
+                )
+                request.checkpoint = self.task_manager.checkpoint_remote
+                request.preserving = (
+                    self.task_manager.is_preserving_active_tasks_for_reload
+                )
             request.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
-        return await active_generator.generate_preconverted(
-            request, images=request.images
-        )
+        attempt = None
+        if cfg and request.task_id and record and request.batch_index in record.items:
+            attempt = GenerationAttempt(
+                ImageGeneratorPool.model_key(cfg), request.native_size or ""
+            )
+            record.items[request.batch_index].attempts.append(attempt)
+        try:
+            result = await active_generator.generate_preconverted(
+                request, images=request.images
+            )
+        except asyncio.CancelledError:
+            if attempt:
+                attempt.state = "cancelled"
+            raise
+        except Exception:
+            if attempt:
+                attempt.state = "failed"
+            raise
+        if attempt:
+            attempt.state = (
+                "succeeded"
+                if result and result.images and not result.error
+                else "failed"
+            )
+        return result
 
     async def _generate_one_image_request(
         self,

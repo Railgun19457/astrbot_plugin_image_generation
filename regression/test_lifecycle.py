@@ -19,12 +19,17 @@ def test_legacy_visibility(status):
     assert restored.pending_paths == record.pending_paths
 
 
-def test_stage_failure(plugin, monkeypatch):
+@pytest.mark.parametrize("stage", ["files", "queue"])
+def test_stage_failure(plugin, monkeypatch, stage):
     def fail(*args):
         assert plugin.usage_manager._reservations
         raise OSError("disk full")
 
-    monkeypatch.setattr(plugin, "_stage_task_reference_images", fail)
+    if stage == "files":
+        monkeypatch.setattr(plugin, "_stage_task_reference_images", fail)
+    else:
+        monkeypatch.setattr(plugin.task_manager, "_accepting_generation_tasks", True)
+        monkeypatch.setattr(plugin.task_manager._generation_queue, "put_nowait", fail)
     with pytest.raises(OSError):
         plugin.create_generation_task(
             task_id="test",
@@ -40,3 +45,4 @@ def test_stage_failure(plugin, monkeypatch):
             is_usage_limit_admin=False,
         )
     assert not plugin.usage_manager._reservations
+    assert plugin.task_manager.get_generation_task("test") is None

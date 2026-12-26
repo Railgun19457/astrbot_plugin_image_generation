@@ -256,9 +256,14 @@ class PagePayloadMixin:
         }
         if include_detail:
             payload["prompt"] = record.prompt or record.prompt_summary or ""
+            payload["used_models"] = record.used_models
+            payload["artifacts"] = [
+                {"id": a.artifact_id, "delivery": a.delivery} for a in record.artifacts
+            ]
             payload["items"] = [
                 {
                     "index": item.index,
+                    "attempts": [vars(a).copy() for a in item.attempts],
                     "status": item.status.value,
                     "result_count": item.result_count,
                     "error": item.error,
