@@ -16,7 +16,6 @@ from astrbot.core.star.star_tools import StarTools
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 
 from .core.adapters.generator import ImageGenerator, ImageGeneratorPool
-from .core.adapters.generator import create_adapter as create_adapter
 from .core.api.service import ImageGenerationServiceImpl
 from .core.audit.safety import SafetyAuditor
 from .core.commands import CommandHandlerMixin, generate, models, presets, tasks
@@ -38,12 +37,11 @@ from .core.generation.image_processor import (
 from .core.generation.recovery import GenerationRecoveryMixin
 from .core.generation.staging import ReferenceStagingMixin
 from .core.generation.submission import GenerationSubmissionMixin
+from .core.llm.management import ImageTaskTool
+from .core.llm.templates import PresetEditTool, PresetQueryTool
 from .core.llm.tools import (
     ImageGenerationTool,
     ImageModelListTool,
-    ImageTaskTool,
-    PresetEditTool,
-    PresetQueryTool,
     adjust_tool_parameters,
 )
 from .core.model_command import image_command

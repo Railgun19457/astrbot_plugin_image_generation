@@ -8,15 +8,8 @@ from astrbot.api import logger
 
 from ..shared.logging import log_prefix
 from ..templates.prompts import (
-    build_generation_prompt,
-    extract_templates_from_prompt,
-    find_named_entry,
-    format_template_summary,
-    normalize_name_items,
     normalize_preset_size,
     parse_legacy_preset_content,
-    resolve_named_templates,
-    template_image_label,
 )
 from .models import PersonaTemplate, PresetTemplate
 from .validator import TEMPLATE_KEY_FIELD
@@ -336,13 +329,4 @@ class ConfigTemplateStoreMixin:
 __all__ = (
     "PRESETS_MIGRATED_FIELD",
     "ConfigTemplateStoreMixin",
-    "build_generation_prompt",
-    "extract_templates_from_prompt",
-    "find_named_entry",
-    "format_template_summary",
-    "normalize_name_items",
-    "normalize_preset_size",
-    "parse_legacy_preset_content",
-    "resolve_named_templates",
-    "template_image_label",
 )

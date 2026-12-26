@@ -32,12 +32,10 @@ from ..templates.prompts import (
     format_template_summary,
 )
 from .context import extract_event
-from .management import ImageTaskTool
 from .preset_text import (
     ASPECT_RATIO_OPTIONS,
     RESOLUTION_OPTIONS,
 )
-from .templates import PresetEditTool, PresetQueryTool
 
 LOG = log_prefix("LLMTool")
 
@@ -471,8 +469,5 @@ def adjust_tool_parameters(
 __all__ = (
     "ImageGenerationTool",
     "ImageModelListTool",
-    "ImageTaskTool",
-    "PresetEditTool",
-    "PresetQueryTool",
     "adjust_tool_parameters",
 )
