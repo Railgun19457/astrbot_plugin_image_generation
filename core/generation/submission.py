@@ -23,6 +23,7 @@ from ..routing.catalog import (
     incompatible,
     select_size,
 )
+from ..routing.policy import scope_for
 from ..shared.logging import (
     log_prefix,
     safe_log_text,
@@ -66,6 +67,8 @@ class GenerationIntent:
     pixels: str = ""
     strict_edit: bool = False
     requested_model: str | None = None
+    selection_source: str = ""
+    auto_candidates: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -223,6 +226,22 @@ class GenerationSubmissionMixin:
                     record.task_id, "重载时参考图不完整或已开始投递，已停止自动恢复"
                 )
                 continue
+            profile = self.config_manager.catalog.get(resolved_model)
+            if profile:
+                mismatch = incompatible(
+                    profile,
+                    len(staged_images),
+                    record.gif_requested,
+                    record.aspect_ratio,
+                    record.resolution,
+                    edit=record.strict_edit,
+                    pixels=record.requested_pixels,
+                )
+                if mismatch and not record.remote_status():
+                    self.task_manager.mark_generation_task_failed(
+                        record.task_id, "重载后模型不再兼容: " + mismatch
+                    )
+                    continue
             if record.wakeup_meta.get("agent_delivery"):
                 # A reloaded plugin has no surviving framework tool waiter.
                 record.auto_send = True
@@ -264,6 +283,11 @@ class GenerationSubmissionMixin:
         pixels = intent.pixels
         strict_edit = intent.strict_edit
         requested_model = intent.requested_model
+        route_scope = scope_for(
+            self.config_manager,
+            intent.selection_source or ("explicit" if requested_model else "default"),
+            pixels,
+        )
         if preset is None:
             preset, preset_label = format_template_summary(
                 presets or [],
@@ -400,7 +424,10 @@ class GenerationSubmissionMixin:
                 resolution=resolution,
                 model=current_model,
                 native_size=native_size,
-                model_locked=bool(requested_model or pixels),
+                model_locked=route_scope == "pinned",
+                route_scope=route_scope,
+                auto_candidates=intent.auto_candidates,
+                requested_pixels=pixels,
                 strict_edit=strict_edit,
                 preset=preset,
                 preset_label=preset_label,

@@ -14,6 +14,7 @@ from ..references.collector import (
     deduplicate_reference_images,
     download_reference_images,
 )
+from ..routing.policy import automatic, select_auto
 from ..shared.logging import (
     format_log_event,
     log_prefix,
@@ -116,12 +117,18 @@ async def submit_image_generation(
             "请提供图片生成提示词、预设或人设",
         )
 
+    selection_source = "explicit" if requested_model else "template"
     requested_model = requested_model or plugin.config_manager.template_model(
         matched_presets, matched_personas
     )
     try:
-        generator, resolved_model = plugin.prepare_generation_model(
-            scope or None, requested_model=requested_model
+        auto = automatic(plugin.config_manager, requested_model)
+        generator, resolved_model = (
+            (None, "")
+            if auto
+            else plugin.prepare_generation_model(
+                scope or None, requested_model=requested_model
+            )
         )
     except GenerationTaskCreationError as exc:
         return _submit_error(
@@ -151,6 +158,18 @@ async def submit_image_generation(
             generator=generator,
         )
 
+        candidates = ()
+        if auto:
+            resolved_model, candidates = select_auto(
+                plugin,
+                scope,
+                final_prompt,
+                len(references),
+                gif_requested,
+                final_aspect_ratio,
+                final_resolution,
+            )
+            requested_model = resolved_model
         preset_summary, preset_label = format_template_summary(
             matched_presets,
             matched_personas,
@@ -174,6 +193,12 @@ async def submit_image_generation(
             presets=matched_presets,
             personas=matched_personas,
             auto_send=False,
+            selection_source="auto"
+            if auto
+            else selection_source
+            if requested_model
+            else "default",
+            auto_candidates=candidates,
             model=resolved_model,
             requested_model=requested_model,
         )
@@ -238,13 +263,13 @@ async def _collect_reference_images(
     task_id: str,
     unified_msg_origin: str,
     request_source: str,
-    generator: ImageGenerator,
+    generator: ImageGenerator | None,
 ) -> list[ImageData]:
-    capabilities = generator.adapter.get_capabilities()
+    capabilities = generator.adapter.get_capabilities() if generator else None
     has_references = bool(
         template_images or reference_image_sources or reference_image_data
     )
-    if not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
+    if capabilities is not None and not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
         if has_references:
             raise GenerationTaskCreationError(
                 "invalid_reference_image", "当前模型不支持参考图"

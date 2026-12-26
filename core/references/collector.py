@@ -285,7 +285,7 @@ async def collect_tool_reference_images(
     image_processor: ImageProcessor,
     event: Any,
     *,
-    capabilities: ImageCapability,
+    capabilities: ImageCapability | None,
     reference_images: Any = None,
     context_images: Any = None,
     cached_context_images: list[ImageData] | None = None,
@@ -295,7 +295,7 @@ async def collect_tool_reference_images(
     task_id: str | None = None,
 ) -> list[ImageData]:
     """Collect LLM tool message, template, URL/path, and avatar reference images."""
-    if not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
+    if capabilities is not None and not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
         if (
             reference_images
             or use_context_images

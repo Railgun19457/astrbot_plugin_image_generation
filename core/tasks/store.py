@@ -135,6 +135,9 @@ class GenerationTaskStore:
             "model": record.model,
             "native_size": record.native_size,
             "model_locked": record.model_locked,
+            "route_scope": record.route_scope,
+            "auto_candidates": list(record.auto_candidates),
+            "requested_pixels": record.requested_pixels,
             "strict_edit": record.strict_edit,
             "remote_jobs": record.remote_jobs,
             "preset": record.preset,
@@ -239,6 +242,14 @@ class GenerationTaskStore:
             remote_jobs=raw_record.get("remote_jobs") or {},
             native_size=str(raw_record.get("native_size") or ""),
             model_locked=bool(raw_record.get("model_locked")),
+            route_scope=str(
+                raw_record.get("route_scope")
+                or ("pinned" if raw_record.get("model_locked") else "configured")
+            ),
+            auto_candidates=tuple(
+                self._safe_str_list(raw_record.get("auto_candidates"))
+            ),
+            requested_pixels=str(raw_record.get("requested_pixels") or ""),
             strict_edit=bool(raw_record.get("strict_edit")),
             model=str(raw_record.get("model") or ""),
             preset=(

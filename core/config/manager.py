@@ -201,6 +201,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
         self.command_aliases = command_aliases(model_routing_cfg, self.shortcuts)
         self.show_route = model_routing_cfg.get("show_route") is True
+        self.same_model_sources = {
+            s
+            for s in ("explicit", "template")
+            if s in (model_routing_cfg.get("same_model_sources") or [])
+        }
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         self._all_provider_configs = all_provider_configs
@@ -745,6 +750,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             template_commands,
         )
 
+        sources = next_page["model_routing"].get("same_model_sources", [])
+        if not isinstance(sources, list) or any(
+            v not in ("explicit", "template") for v in sources
+        ):
+            raise ValueError("同名模型切换范围无效")
         taken = occupied_commands()
         shortcuts = {
             name.casefold() for p in catalog.values() for name in p["shortcut_commands"]

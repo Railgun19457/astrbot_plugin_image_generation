@@ -15,7 +15,8 @@ from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.core.star.star_tools import StarTools
 from astrbot.core.utils.astrbot_path import get_astrbot_temp_path
 
-from .core.adapters.generator import ImageGenerator, ImageGeneratorPool, create_adapter
+from .core.adapters.generator import ImageGenerator, ImageGeneratorPool
+from .core.adapters.generator import create_adapter as create_adapter
 from .core.api.service import ImageGenerationServiceImpl
 from .core.audit.safety import SafetyAuditor
 from .core.commands import CommandHandlerMixin, generate, models, presets, tasks
@@ -306,32 +307,36 @@ class ImageGenerationPlugin(
                 + ", ".join(tool.name for tool in tools_to_add)
             )
 
-    def _combined_provider_capabilities(self) -> ImageCapability:
-        """Return the union of capabilities across all configured providers."""
-        combined = ImageCapability.NONE
-        for provider_cfg in self.config_manager.all_provider_configs:
+    def model_capabilities(self):
+        """Use resolved model overrides for both the console and tool schemas."""
+        for key, profile in self.config_manager.catalog.items():
+            cfg = self.config_manager.resolve_adapter_config(
+                key, fallback_to_default=False
+            )
+            if not cfg:
+                continue
             try:
-                combined |= create_adapter(
-                    provider_cfg, oauth_store=self.codex_oauth_store
-                ).get_capabilities()
+                caps = self.generator_pool.get_or_create(cfg).adapter.get_capabilities()
             except ValueError:
                 continue
-        for p in self.config_manager.catalog.values():
-            if p["enabled"] and p["supports_ratio"]:
-                combined |= ImageCapability.ASPECT_RATIO
-            if p["enabled"] and p["supports_resolution"]:
-                combined |= ImageCapability.RESOLUTION
-        if any(
-            p["references"] != "none" and p["enabled"]
-            for p in self.config_manager.catalog.values()
-        ):
-            combined |= ImageCapability.IMAGE_TO_IMAGE
+            if profile["references"] == "none":
+                caps &= ~ImageCapability.IMAGE_TO_IMAGE
+            if not profile["supports_ratio"]:
+                caps &= ~ImageCapability.ASPECT_RATIO
+            if not profile["supports_resolution"]:
+                caps &= ~ImageCapability.RESOLUTION
+            yield key, caps if profile["enabled"] else ImageCapability.NONE
+
+    def _combined_provider_capabilities(self) -> ImageCapability:
+        combined = ImageCapability.NONE
+        for _, caps in self.model_capabilities():
+            combined |= caps
         if (
-            combined == ImageCapability.NONE
+            not self.config_manager.catalog
             and self.generator
             and self.generator.adapter
         ):
-            combined = self.generator.adapter.get_capabilities()
+            return self.generator.adapter.get_capabilities()
         return combined
 
     def _adjust_tool_parameters(self, tool: ImageGenerationTool) -> None:

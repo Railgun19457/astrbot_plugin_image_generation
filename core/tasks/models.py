@@ -157,6 +157,10 @@ class GenerationTaskRecord:
     model: str = ""
     native_size: str = ""
     model_locked: bool = False
+    route_scope: str = "configured"
+    auto_candidates: tuple[str, ...] = ()
+    requested_pixels: str = ""
+
     strict_edit: bool = False
     remote_jobs: dict[str, dict] = field(default_factory=dict)
 

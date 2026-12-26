@@ -20,6 +20,7 @@ from ..references.collector import (
     extract_latest_user_context_images,
     normalize_string_items,
 )
+from ..routing.policy import automatic, select_auto
 from ..shared.logging import (
     log_prefix,
     safe_log_error_body,
@@ -67,20 +68,30 @@ async def _start_generation_task(
 ) -> ToolExecResult:
     """Validate request, collect references, and schedule image generation."""
     try:
+        selection_source = "explicit" if model else "template"
         model = model or plugin.config_manager.template_model(presets, personas)
-        generator, model_key = plugin.prepare_generation_model(
-            event.unified_msg_origin, requested_model=model
+        auto = automatic(plugin.config_manager, model)
+        generator, model_key = (
+            (None, "")
+            if auto
+            else plugin.prepare_generation_model(
+                event.unified_msg_origin, requested_model=model
+            )
         )
     except GenerationTaskCreationError as exc:
         if exc.code == "model_not_found":
             return f"❌ {exc.message}。请用 list_image_models 查询可用模型。"
         return f"❌ {exc.message}"
 
-    capabilities = generator.adapter.get_capabilities()
+    capabilities = generator.adapter.get_capabilities() if generator else None
     profile = plugin.config_manager.catalog.get(model_key, {})
-    if (use_context_images or reference_images) and (
-        not (capabilities & ImageCapability.IMAGE_TO_IMAGE)
-        or profile.get("edit") is False
+    if (
+        not auto
+        and (use_context_images or reference_images)
+        and (
+            not (capabilities & ImageCapability.IMAGE_TO_IMAGE)
+            or profile.get("edit") is False
+        )
     ):
         return "❌ 当前模型不支持图生图，无法按要求修改图片"
 
@@ -120,7 +131,26 @@ async def _start_generation_task(
         if (use_context_images or reference_images) and not images_data:
             raise ContextReferenceImageNotFoundError
 
+        candidates = ()
+        if auto:
+            model_key, candidates = select_auto(
+                plugin,
+                event.unified_msg_origin,
+                prompt,
+                len(images_data),
+                gif_requested,
+                aspect_ratio,
+                resolution,
+                edit=bool(use_context_images or reference_images),
+            )
+            model = model_key
         record = plugin.create_generation_task(
+            selection_source="auto"
+            if auto
+            else selection_source
+            if model
+            else "default",
+            auto_candidates=candidates,
             task_id=task_id,
             source="LLM工具",
             agent_delivery=agent_delivery,

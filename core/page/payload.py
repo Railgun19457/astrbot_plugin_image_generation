@@ -258,6 +258,7 @@ class PagePayloadMixin:
         }
         if include_detail:
             payload["prompt"] = record.prompt or record.prompt_summary or ""
+            payload["route_scope"] = record.route_scope
             payload["used_models"] = record.used_models
             payload["artifacts"] = [
                 {"id": a.artifact_id, "delivery": a.delivery}

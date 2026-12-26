@@ -17,7 +17,6 @@ from astrbot.api.web import (
     request,
 )
 
-from ..adapters.generator import create_adapter
 from ..api.submission import submit_image_generation
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS, ensure_image_dir
 from ..shared.logging import safe_log_text
@@ -166,40 +165,14 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             A mapping of `provider/model` to the capability flags the Page uses
             to enable or disable the per-model form controls.
         """
-        capabilities: dict[str, dict[str, bool]] = {}
-        for provider in self.plugin.config_manager.all_provider_configs:
-            try:
-                provider_capabilities = create_adapter(
-                    provider, oauth_store=self.plugin.codex_oauth_store
-                ).get_capabilities()
-            except ValueError:
-                # Unknown adapter types fail on submit; the Page falls back to
-                # the capability flags of the active model in that case.
-                continue
-            flags = {
-                "supports_image_to_image": bool(
-                    provider_capabilities & ImageCapability.IMAGE_TO_IMAGE
-                ),
-                "supports_aspect_ratio": bool(
-                    provider_capabilities & ImageCapability.ASPECT_RATIO
-                ),
-                "supports_resolution": bool(
-                    provider_capabilities & ImageCapability.RESOLUTION
-                ),
+        return {
+            key: {
+                "supports_image_to_image": bool(caps & ImageCapability.IMAGE_TO_IMAGE),
+                "supports_aspect_ratio": bool(caps & ImageCapability.ASPECT_RATIO),
+                "supports_resolution": bool(caps & ImageCapability.RESOLUTION),
             }
-            provider_name = provider.name.strip()
-            for model in provider.available_models:
-                model_key = f"{provider_name}/{model}" if provider_name else model
-                profile = self.plugin.config_manager.catalog.get(model_key)
-                if profile:
-                    capabilities[model_key] = {
-                        "supports_image_to_image": profile["references"] != "none",
-                        "supports_aspect_ratio": profile["supports_ratio"],
-                        "supports_resolution": profile["supports_resolution"],
-                    }
-                else:
-                    capabilities[model_key] = flags
-        return capabilities
+            for key, caps in self.plugin.model_capabilities()
+        }
 
     async def page_state(self):
         """Return plugin state used to initialize the Dashboard Page.

@@ -15,6 +15,7 @@ from ..formatting.result import (
     build_result_info_message,
 )
 from ..references.collector import ensure_image_data
+from ..routing.policy import failover
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
@@ -712,7 +713,7 @@ class GenerationExecutor(DeliveryMixin):
         ):
             return primary_result, primary_key
 
-        candidates = self.config_manager.resolve_failover_candidates(primary_key)
+        candidates = failover(self.config_manager, primary_key, record)
         if not candidates:
             return primary_result, primary_key
 
@@ -727,9 +728,10 @@ class GenerationExecutor(DeliveryMixin):
         from ..routing.catalog import incompatible, select_size
 
         strict_edit = bool(record and record.strict_edit)
+        pixels = record.requested_pixels if record else ""
         for cand_key, reason, cand_cfg in candidates:
             profile = self.config_manager.catalog.get(cand_key)
-            if strict_edit and not profile:
+            if (strict_edit or pixels) and not profile:
                 continue
             native_size = ""
             if profile:
@@ -740,10 +742,11 @@ class GenerationExecutor(DeliveryMixin):
                     request.aspect_ratio,
                     request.resolution,
                     edit=strict_edit,
+                    pixels=pixels,
                 ):
                     continue
                 native_size = select_size(
-                    profile, request.aspect_ratio, request.resolution
+                    profile, request.aspect_ratio, request.resolution, pixels
                 )
             cand_gen = self.generator_pool.get_or_create(cand_cfg)
             if not cand_gen.adapter:

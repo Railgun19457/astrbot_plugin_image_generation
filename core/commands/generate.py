@@ -16,8 +16,9 @@ from ..references.collector import (
 )
 from ..routing.catalog import (
     AUTO,
-    rank_models,
+    matched_terms,
 )
+from ..routing.policy import select_auto
 from ..shared.logging import (
     log_prefix,
     mask_sensitive,
@@ -175,32 +176,19 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 "invalid_reference_image", "当前模型不支持参考图"
             )
         reference_image_count = len(images_data or [])
+        candidates = ()
         if auto:
-            for candidate in rank_models(
-                self.config_manager.catalog,
+            session_model_key, candidates = select_auto(
+                self,
+                user_id,
                 prompt,
-                session_model_key,
                 reference_image_count,
-                gif_requested or options.gif_requested,
+                gif_requested,
                 aspect_ratio,
                 resolution,
-                prefer_session=self.config_manager.prefer_session,
                 edit=edit,
                 pixels=pixels,
-            ):
-                try:
-                    session_generator, session_model_key = (
-                        self.prepare_generation_model(
-                            user_id, requested_model=candidate
-                        )
-                    )
-                    break
-                except GenerationTaskCreationError:
-                    continue
-            else:
-                raise GenerationTaskCreationError(
-                    "model_not_found", "没有满足能力要求的可用自动路由模型"
-                )
+            )
 
         if edit and (
             not reference_image_count
@@ -227,6 +215,14 @@ async def generate_image_command(self, event: AstrMessageEvent):
             gif_requested=gif_requested or options.gif_requested,
             model=session_model_key,
             requested_model=session_model_key if choice else None,
+            selection_source="auto"
+            if auto
+            else "explicit"
+            if parsed.choice
+            else "template"
+            if choice
+            else "default",
+            auto_candidates=candidates,
             strict_edit=edit,
             pixels=pixels,
         )
@@ -259,9 +255,7 @@ async def generate_image_command(self, event: AstrMessageEvent):
     )
     if auto and self.config_manager.show_route:
         p = self.config_manager.catalog[session_model_key]
-        hits = [
-            v for v in p["tags"] + p["aliases"] if v.casefold() in prompt.casefold()
-        ]
+        hits = matched_terms(p, prompt)
         reason = "匹配 " + "、".join(hits) if hits else "满足能力要求"
         msg = f"{msg or ''}\n自动选择：{session_model_key}（{reason}，优先级 {p['priority']}）".strip()
     if msg:

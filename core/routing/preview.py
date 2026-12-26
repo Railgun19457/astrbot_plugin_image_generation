@@ -1,6 +1,6 @@
 """Dry-run only: no generator, remote discovery, quota or network calls."""
 
-from .catalog import incompatible, rank_models, select_size
+from .catalog import incompatible, matched_terms, rank_models, select_size
 
 
 def preview(catalog, query, routing):
@@ -34,6 +34,8 @@ def preview(catalog, query, routing):
             dict(
                 model=key,
                 reason=reason,
+                matches=matched_terms(p, str(query.get("prompt", ""))),
+                priority=p["priority"],
                 rank=ranked.index(key) + 1 if key in ranked else 0,
                 size="" if reason else select_size(p, args[2], args[3], opts["pixels"]),
             )

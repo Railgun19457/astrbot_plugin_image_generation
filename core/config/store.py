@@ -163,6 +163,7 @@ def default_page_settings() -> dict[str, Any]:
         "model_routing": {
             "command_aliases": [],
             "auto_route": False,
+            "same_model_sources": [],
             "prefer_session": True,
             "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,

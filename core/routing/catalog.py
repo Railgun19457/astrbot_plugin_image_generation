@@ -197,6 +197,25 @@ def profiles(providers):
                     ),
                 ),
             )
+            manual = rows.get(model, {})
+            data["capability_sources"] = {
+                field: (
+                    "本地覆盖"
+                    if field in manual
+                    else "远端发现"
+                    if field in row
+                    else "供应商默认"
+                )
+                for field in (
+                    "references",
+                    "text_to_image",
+                    "edit",
+                    "gif",
+                    "aspect_ratios",
+                    "resolutions",
+                    "sizes",
+                )
+            }
             result[key] = data
     return result
 
@@ -288,6 +307,25 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
     return ""
 
 
+def matched_terms(profile, prompt):
+    """ASCII words match tokens, CJK labels can occur within a sentence."""
+    hits = {}
+    text = prompt.casefold()
+    for term in profile["tags"] + profile["aliases"]:
+        word = term.strip().casefold()
+        if not word:
+            continue
+        if word.isascii():
+            found = re.search(
+                r"(?<![a-z0-9_])" + re.escape(word) + r"(?![a-z0-9_])", text
+            )
+        else:
+            found = word in text
+        if found:
+            hits.setdefault(word, term)
+    return list(hits.values())
+
+
 def rank_models(
     catalog,
     prompt,
@@ -303,9 +341,7 @@ def rank_models(
 ):
     def score(key):
         p = catalog[key]
-        matches = sum(
-            tag.casefold() in prompt.casefold() for tag in p["tags"] + p["aliases"]
-        )
+        matches = len(matched_terms(p, prompt))
         return matches, p["priority"], prefer_session and key == current
 
     return sorted(
