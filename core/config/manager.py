@@ -948,6 +948,10 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             return {}
         return self._plugin_config.personas
 
+    @property
+    def agent_delivery(self) -> bool:
+        return self._page_settings["generation"].get("agent_delivery") is True
+
     def is_llm_tool_enabled(self, tool_name: str) -> bool:
         """Return whether an LLM tool is enabled."""
         return tool_name in self._plugin_config.enabled_llm_tools

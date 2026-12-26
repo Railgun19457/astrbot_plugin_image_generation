@@ -389,8 +389,9 @@ class GenerationExecutor:
             model=model_label,
         )
 
+        task_record.runtime.approved = tuple(generated_file_paths)
         sent_batches, send_errors = await self._send_generated_images(
-            unified_msg_origin,
+            task_record,
             generated_file_paths,
             info_message=info_message,
         )
@@ -410,17 +411,17 @@ class GenerationExecutor:
             result_paths=generated_file_paths,
             message=delivery_message,
         )
-        if sent_batches:
-            self.task_manager.mark_generation_task_delivered(
-                task_id,
-                paths=[] if send_errors else generated_file_paths,
-            )
+
+    async def send_artifacts(self, record, *, resend=False):
+        paths = [a.path for a in record.artifacts if resend or a.delivery == "pending"]
+        return await self._send_generated_images(record, paths, resend=resend)
 
     async def _send_generated_images(
         self,
-        unified_msg_origin: str,
+        record,
         image_paths: list[str],
         *,
+        resend: bool = False,
         info_message: str = "",
     ) -> tuple[int, list[str]]:
         """Send generated images in configured batches."""
@@ -429,7 +430,11 @@ class GenerationExecutor:
         sent_batches = 0
         errors: list[str] = []
         for start in range(0, total, max_per_message):
-            batch_paths = image_paths[start : start + max_per_message]
+            batch_paths = self.task_manager.claim_delivery(
+                record, image_paths[start : start + max_per_message], resend=resend
+            )
+            if not batch_paths:
+                continue
             chain = MessageChain()
             for file_path in batch_paths:
                 chain.file_image(file_path)
@@ -440,7 +445,10 @@ class GenerationExecutor:
 
             batch_index = start // max_per_message + 1
             try:
-                await self.context.send_message(unified_msg_origin, chain)
+                sent = await self.context.send_message(record.unified_msg_origin, chain)
+                self.task_manager.confirm_delivery(record, batch_paths, sent=bool(sent))
+                if not sent:
+                    raise RuntimeError("平台未确认发送")
                 sent_batches += 1
             except Exception as exc:
                 error_message = (

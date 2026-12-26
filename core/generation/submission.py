@@ -58,6 +58,7 @@ class GenerationIntent:
     sender_id: str | None = None
     group_id: str | None = None
     caller_type: str = "auto"
+    agent_delivery: bool = False
     auto_send: bool = True
     gif_requested: bool = False
     model: str | None = None
@@ -85,7 +86,7 @@ class GenerationPlan:
             image_count=rec.requested_count,
             task_id=rec.task_id,
             is_usage_limit_admin=rec.is_usage_limit_admin,
-            deliver_via_ai=rec.source == "LLM工具",
+            deliver_via_ai=False,
             auto_send=rec.auto_send,
             gif_requested=rec.gif_requested,
             generator=self.generator,
@@ -218,6 +219,10 @@ class GenerationSubmissionMixin:
                 )
                 self._handle_generation_task_terminal(record)
                 continue
+            if record.wakeup_meta.get("agent_delivery"):
+                # A reloaded plugin has no surviving framework tool waiter.
+                record.auto_send = True
+                record.wakeup_meta.pop("agent_delivery")
             plan = GenerationPlan(record, generator, tuple(staged_images))
 
             if self.task_manager.enqueue_resumed_generation_task(
@@ -226,16 +231,6 @@ class GenerationSubmissionMixin:
                 terminal_callback=self._handle_generation_task_terminal,
             ):
                 resumed_count += 1
-                if record.source == "LLM工具":
-                    try:
-                        self.llm_result_handler.attach_task_wakeup(
-                            record,
-                            source_event=None,
-                        )
-                    except Exception:
-                        logger.exception(
-                            f"{log_prefix('Task', record.task_id)} 重载恢复任务注册唤醒失败"
-                        )
         if resumed_count:
             logger.info(f"{LOG} 已恢复插件重载前未完成的生图任务: {resumed_count} 个")
 
@@ -274,7 +269,7 @@ class GenerationSubmissionMixin:
         image_count = self.normalize_image_count(image_count)
         message_type = None
         conversation_id = ""
-        wakeup_meta: dict[str, Any] = {}
+        wakeup_meta: dict[str, Any] = {"agent_delivery": intent.agent_delivery}
         if source_event is not None:
             if source_event.unified_msg_origin != unified_msg_origin:
                 raise GenerationTaskCreationError(
@@ -291,25 +286,6 @@ class GenerationSubmissionMixin:
                 or getattr(getattr(source_request, "conversation", None), "cid", None)
                 or ""
             ).strip()
-            if source == "LLM工具":
-                wakeup_meta = {
-                    "role": str(getattr(source_event, "role", "member") or "member"),
-                    "sender_id": str(sender_id or ""),
-                    "sender_name": str(
-                        source_event.get_sender_name()
-                        if hasattr(source_event, "get_sender_name")
-                        else ""
-                    ),
-                    "self_id": str(
-                        source_event.get_self_id()
-                        if hasattr(source_event, "get_self_id")
-                        else ""
-                    ),
-                    "group_id": str(group_id or ""),
-                    "allow_admin_role": source_event.get_extra(
-                        "_api_key_allow_admin_role"
-                    ),
-                }
             caller_type = (
                 "user"
                 if sender_id
@@ -449,13 +425,6 @@ class GenerationSubmissionMixin:
             unified_msg_origin,
             is_admin=is_usage_limit_admin,
         )
-        if source == "LLM工具":
-            try:
-                self.llm_result_handler.attach_task_wakeup(
-                    record, source_event=source_event
-                )
-            except Exception:
-                logger.exception(f"{LOG} 注册生图结果唤醒失败")
         return record
 
     def _handle_generation_task_terminal(self, record: GenerationTaskRecord) -> None:

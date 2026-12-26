@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
-import os
+import asyncio
 from typing import Any
-from urllib.parse import urlsplit
-from urllib.request import url2pathname
 
 from astrbot.api import logger
 from astrbot.core.agent.run_context import ContextWrapper
@@ -14,19 +11,6 @@ from astrbot.core.agent.tool import FunctionTool, ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-
-try:
-    from astrbot.core.astr_agent_runtime.tools.message_tools import (
-        SendMessageToUserTool,
-    )
-except ModuleNotFoundError as exc:
-    if exc.name not in {
-        "astrbot.core.astr_agent_runtime",
-        "astrbot.core.astr_agent_runtime.tools",
-        "astrbot.core.astr_agent_runtime.tools.message_tools",
-    }:
-        raise
-    from astrbot.core.tools.message_tools import SendMessageToUserTool
 
 from ..config.templates import (
     build_generation_prompt,
@@ -47,7 +31,6 @@ from ..shared.logging import (
     log_prefix,
     mask_sensitive,
     safe_log_error_body,
-    safe_log_text,
 )
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.ids import new_task_id
@@ -82,6 +65,8 @@ async def _start_generation_task(
     plugin: Any,
     event: Any,
     *,
+    agent_delivery: bool = False,
+    allow_send: bool = True,
     gif_requested: bool = False,
     prompt: str,
     aspect_ratio: str,
@@ -170,11 +155,12 @@ async def _start_generation_task(
 
         if (use_context_images or reference_images) and not images_data:
             raise ContextReferenceImageNotFoundError
-        reference_image_count = len(images_data)
 
         record = plugin.create_generation_task(
             task_id=task_id,
             source="LLM工具",
+            agent_delivery=agent_delivery,
+            auto_send=allow_send and not agent_delivery,
             prompt=prompt,
             images_data=images_data,
             unified_msg_origin=event.unified_msg_origin,
@@ -199,19 +185,21 @@ async def _start_generation_task(
         logger.exception(f"{log_prefix('LLMTool', task_id)} 生图任务提交前处理失败")
         return f"❌ 生图任务提交失败: {safe_log_error_body(exc, 160)}"
 
-    return plugin.llm_result_handler.format_tool_start_result(
-        prompt=prompt,
-        reference_image_count=reference_image_count,
-        preset=preset_or_persona,
-        preset_label=preset_label,
-        presets=presets,
-        personas=personas,
-        aspect_ratio=aspect_ratio,
-        resolution=resolution,
-        image_count=image_count,
-        task_id=task_id,
-        model=record.model,
-    )
+    if not agent_delivery:
+        return f"生图任务 {task_id} 已提交。" + (
+            "插件将自动发送，请勿重复发送。" if allow_send else "此调用未启用自动投递。"
+        )
+    try:
+        final = await plugin.task_manager.wait_generation_task_done(task_id)
+    except asyncio.CancelledError:
+        if record.is_active:
+            plugin.task_manager.cancel_generation_task(
+                task_id, unified_msg_origin=event.unified_msg_origin
+            )
+        raise
+    if not final or not final.artifacts:
+        return f"任务 {task_id} 未生成可发送的图片。"
+    return f"任务 {task_id} 已完成。请调用 manage_image_tasks(action='deliver',task='{task_id}') 发送本次结果。"
 
 
 @pydantic_dataclass
@@ -418,6 +406,9 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
         return await _start_generation_task(
             plugin,
             event,
+            agent_delivery=self.is_background_task
+            and getattr(getattr(context, "context", None), "send_to_user", True),
+            allow_send=getattr(getattr(context, "context", None), "send_to_user", True),
             prompt=prompt,
             gif_requested=gif_requested,
             aspect_ratio=str(aspect_ratio),
@@ -692,7 +683,7 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
     description: str = (
         "管理当前会话的生图任务。list 列出正在进行的任务；"
         "detail 查看进行中或已结束任务的详情；cancel 取消仍在排队或运行中的任务。"
-        "已发送给用户的结果不要重复发送。"
+        "deliver 只用于后台生图工具明确要求投递的本次任务。已发送的结果不要重复发送。"
     )
     parameters: dict = Field(
         default_factory=lambda: {
@@ -701,7 +692,7 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
                 "action": {
                     "type": "string",
                     "description": "操作类型。list 查看任务列表；detail 查看任务详情；cancel 取消任务。默认 list。",
-                    "enum": ["list", "detail", "cancel"],
+                    "enum": ["list", "detail", "cancel", "deliver"],
                     "default": "list",
                 },
                 "task": {
@@ -734,190 +725,48 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
         action = normalize_task_action(str(kwargs.get("action", "list") or "list"))
         task_ref = str(kwargs.get("task", "") or "").strip()
 
+        from ..delivery.access import owns_task
+
+        active = [
+            r
+            for r in plugin.task_manager.list_generation_tasks(
+                unified_msg_origin=unified_msg_origin, include_finished=False, limit=500
+            )
+            if owns_task(r, event)
+        ]
         if action == "list":
-            records = plugin.task_manager.list_generation_tasks(
-                unified_msg_origin=unified_msg_origin,
-                include_finished=False,
-                limit=10,
-            )
-            output = plugin.format_task_list(records)
-            unsent_lines: list[str] = []
-            for finished in plugin.task_manager.list_generation_tasks(
-                unified_msg_origin=unified_msg_origin,
-                include_finished=True,
-                limit=20,
-            ):
-                if finished.is_active or not finished.result_paths:
-                    continue
-                unsent_paths = plugin.llm_result_handler.get_unsent_delivery_paths(
-                    finished
-                )
-                if not unsent_paths:
-                    continue
-                unsent_lines.append(
-                    f"- {finished.task_id}（未发送 {len(unsent_paths)}/{len(finished.result_paths)} 张，可用 detail 获取路径）"
-                )
-                if len(unsent_lines) >= 5:
-                    break
-            if unsent_lines:
-                output += "\n\n📦 有未发送图片的近期任务:\n" + "\n".join(unsent_lines)
-            return output
-
+            return plugin.format_task_list(active[:10])
+        record = plugin.task_manager.get_generation_task(task_ref)
+        if (
+            not record
+            and task_ref.isdigit()
+            and len(task_ref) < 5
+            and 1 <= int(task_ref) <= len(active)
+        ):
+            record = active[int(task_ref) - 1]
+        if not record or not owns_task(record, event):
+            return "找不到当前用户的任务，请核对任务 ID"
         if action == "detail":
-            if not task_ref:
-                return "❌ 请提供要查看的任务编号或任务ID"
-            record = plugin.resolve_task_reference(
-                unified_msg_origin,
-                task_ref,
-                include_finished=True,
-            )
-            if not record:
-                if task_ref.isdigit():
-                    return (
-                        "❌ 未找到编号对应的进行中任务；已结束任务请使用完整任务ID查看"
-                    )
-                return f"❌ 任务不存在或已被清理: {task_ref}"
-            detail = plugin.format_task_detail(record)
-            if not record.is_active and record.result_paths:
-                unsent_paths = plugin.llm_result_handler.get_unsent_delivery_paths(
-                    record
-                )
-                if unsent_paths:
-                    detail += (
-                        "\n\n📎 未发送图片路径（仅在需要发送给用户时通过 send_message_to_user 发送）:\n"
-                        + "\n".join(f"- {path}" for path in unsent_paths)
-                    )
-            return detail
-
-        if action == "cancel":
-            if not task_ref:
-                active_records = plugin.task_manager.list_generation_tasks(
-                    unified_msg_origin=unified_msg_origin,
-                    include_finished=False,
-                    limit=5,
-                )
-                if active_records:
-                    return "❌ 请提供要取消的编号或任务ID\n" + plugin.format_task_list(
-                        active_records
-                    )
-                return "📭 当前没有可取消的生图任务"
-
-            record = plugin.resolve_active_task_reference(unified_msg_origin, task_ref)
-            if not record:
-                return f"❌ 未找到对应的进行中任务，请检查编号或任务ID: {task_ref}"
-            _, message = plugin.task_manager.cancel_generation_task(
-                record.task_id,
-                unified_msg_origin=unified_msg_origin,
-            )
-            logger.debug(
-                f"{log_prefix('Task', record.task_id)} LLM 工具请求取消任务: "
-                f"用户={mask_sensitive(unified_msg_origin)}，结果={safe_log_text(message)}"
-            )
-            return message
-
-        return "❌ 不支持的操作，请使用 list、detail 或 cancel"
-
-
-def delivery_reference_key(reference: str) -> str:
-    """Compare local image references without changing remote URLs."""
-    if reference.lower().startswith("file:"):
-        uri = urlsplit(reference)
-        path = uri.path
-        if uri.netloc and uri.netloc.lower() != "localhost":
-            path = f"//{uri.netloc}{path}"
-        reference = url2pathname(path)
-    if "://" in reference or reference.startswith("data:"):
-        return reference
-    return os.path.normcase(os.path.realpath(reference))
-
-
-@pydantic_dataclass
-class DeliverySendMessageToUserTool(SendMessageToUserTool):
-    """Proactive-delivery variant of `send_message_to_user`.
-
-    Whether a proactive turn reports its result is the AI's own decision, so this
-    variant only records what the AI actually delivered (for task bookkeeping)
-    and refuses to deliver the same content twice within one run.
-    """
-
-    delivered: bool = False
-    failed_notification: bool = False
-    failed_task_paths: set[str] = Field(default_factory=set)
-    result_paths_by_reference: dict[str, str] = Field(default_factory=dict)
-    delivered_paths: list[str] = Field(default_factory=list)
-    delivered_texts: list[str] = Field(default_factory=list)
-    sent_signatures: set[str] = Field(default_factory=set)
-    sent_image_keys: set[str] = Field(default_factory=set)
-
-    @property
-    def delivery_failed(self) -> bool:
-        """Whether a delivery failure remained after the agent could retry."""
-        return self.failed_notification or bool(self.failed_task_paths)
-
-    async def call(
-        self,
-        context: ContextWrapper[AstrAgentContext],
-        **kwargs: Any,
-    ) -> ToolExecResult:
-        """Deliver new images in order and record confirmed task results."""
-        origin = context.context.event.unified_msg_origin
-        session = kwargs.get("session")
-        if session and session != origin:
-            return "error: image task results can only be sent to their source session."
-        messages = kwargs.get("messages")
-        if not isinstance(messages, list) or not messages:
-            return "error: messages parameter is empty or invalid."
-        signature = json.dumps(messages, sort_keys=True, default=str)
-        if signature in self.sent_signatures:
-            return "This content was already sent. Do not send it again."
-
-        remaining = []
-        image_keys: set[str] = set()
-        task_paths: list[str] = []
-        plain_texts: list[str] = []
-        for item in messages:
-            if isinstance(item, dict) and str(item.get("type", "")).lower() == "image":
-                reference = item.get("path") or item.get("url")
-                if isinstance(reference, str) and reference.strip():
-                    key = delivery_reference_key(reference.strip())
-                    task_path = self.result_paths_by_reference.get(key)
-                    if task_path:
-                        key = delivery_reference_key(task_path)
-                    if key in self.sent_image_keys or key in image_keys:
-                        continue
-                    image_keys.add(key)
-                    if task_path:
-                        task_paths.append(task_path)
-            elif (
-                isinstance(item, dict) and str(item.get("type", "")).lower() == "plain"
+            return plugin.format_task_detail(record)
+        if action == "deliver":
+            if (
+                record.source != "LLM工具"
+                or record.auto_send
+                or not record.artifacts
+                or record.wakeup_meta.get("agent_delivery") is not True
             ):
-                text = str(item.get("text", "") or "").strip()
-                if text:
-                    plain_texts.append(text)
-            remaining.append(item)
-        if not remaining:
-            return "These images were already sent. Do not send them again."
-
-        kwargs["messages"] = remaining
-        try:
-            result = await super().call(context, **kwargs)
-        except Exception:
-            self.failed_task_paths.update(task_paths)
-            self.failed_notification = True
-            raise
-        if isinstance(result, str) and result.lstrip().startswith("error"):
-            self.failed_task_paths.update(task_paths)
-            self.failed_notification = True
-            return result
-
-        self.sent_signatures.add(signature)
-        self.sent_image_keys.update(image_keys)
-        self.failed_task_paths.difference_update(task_paths)
-        self.failed_notification = False
-        self.delivered = True
-        self.delivered_paths.extend(task_paths)
-        self.delivered_texts.extend(plain_texts)
-        return result
+                return "任务不允许工具投递"
+            if not getattr(getattr(context, "context", None), "send_to_user", True):
+                return "此调用不允许发送"
+            sent, errors = await plugin.generation_executor.send_artifacts(record)
+            if errors:
+                return "部分图片无法确认送达，请用户手动核对"
+            return "已发送" if sent else "无待发送图片，请勿重复发送"
+        if action == "cancel":
+            return plugin.task_manager.cancel_generation_task(
+                record.task_id, unified_msg_origin=unified_msg_origin
+            )[1]
+        return "未知操作"
 
 
 def adjust_tool_parameters(

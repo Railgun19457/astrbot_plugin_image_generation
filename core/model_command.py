@@ -26,7 +26,16 @@ def command_aliases(routing, shortcuts):
             key in aliases
             or key in shortcuts
             or key
-            in {"生图", "生图任务", "生图取消", "生图模型", "预设", "auto", "自动"}
+            in {
+                "生图",
+                "生图任务",
+                "生图重发",
+                "生图取消",
+                "生图模型",
+                "预设",
+                "auto",
+                "自动",
+            }
         ):
             raise ValueError(f"生图指令重复或已占用：{value}")
         aliases.add(key)

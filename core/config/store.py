@@ -96,6 +96,7 @@ def default_page_settings() -> dict[str, Any]:
         "enable_llm_tool": list(DEFAULT_ENABLED_LLM_TOOLS),
         "api_providers": [],
         "generation": {
+            "agent_delivery": False,
             "model": "",
             "default_image_count": DEFAULT_GENERATION_IMAGE_COUNT,
             "max_image_count": DEFAULT_MAX_GENERATION_IMAGE_COUNT,

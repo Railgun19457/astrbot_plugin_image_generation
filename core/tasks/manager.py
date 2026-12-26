@@ -558,6 +558,7 @@ class TaskManager(
                         error="",
                         result_count=record.result_count or len(record.result_paths),
                         pending_paths=[],
+                        delivery_receipts=[],
                         sending_paths=[],
                         result_paths=[],
                         delivered_paths=[],
@@ -789,6 +790,45 @@ class TaskManager(
         record.status = GenerationTaskStatus.CANCELLING
         record.message = message
         return True
+
+    def claim_delivery(self, record, paths, *, resend=False):
+        """Single event loop, no await between testing and claiming."""
+        if self.get_generation_task(record.task_id) is not record:
+            return []
+        allowed = record.runtime.approved if record.is_active else record.result_paths
+        claimed = [
+            p
+            for p in dict.fromkeys(paths)
+            if p in allowed
+            and p not in record.sending_paths
+            and (resend or p not in record.delivered_paths)
+        ]
+        if claimed:
+            record.sending_paths.extend(claimed)
+            record.delivery_receipts.append(
+                dict(
+                    paths=claimed,
+                    state="sending",
+                    resend=resend,
+                    at=datetime.now().isoformat(),
+                )
+            )
+            self._save_generation_tasks()
+        return claimed
+
+    def confirm_delivery(self, record, paths, *, sent):
+        for path in paths:
+            record.sending_paths.remove(path)
+        for receipt in reversed(record.delivery_receipts):
+            if receipt["paths"] == paths and receipt["state"] == "sending":
+                receipt.update(
+                    state="sent" if sent else "failed", at=datetime.now().isoformat()
+                )
+                break
+        if sent:
+            self.mark_generation_task_delivered(record.task_id, paths=paths)
+        else:
+            self._save_generation_tasks()
 
     def mark_generation_task_delivered(
         self,

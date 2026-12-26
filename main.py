@@ -46,7 +46,6 @@ from .core.generation.options import (
 )
 from .core.generation.quoted_text import collect_quoted_text, has_quoted_text_source
 from .core.generation.submission import GenerationSubmissionMixin
-from .core.llm.result_handler import LLMResultHandler
 from .core.llm.tools import (
     ImageGenerationTool,
     ImageModelListTool,
@@ -133,15 +132,6 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
             enable_generation_task_history=self.config_manager.enable_generation_task_history,
             max_queued_generation_tasks=self.config_manager.max_queued_generation_tasks,
             persistence_file=self.data_dir / "generation_tasks.json",
-        )
-
-        # Initialize LLM tool result handling.
-        self.llm_result_handler = LLMResultHandler(
-            context=self.context,
-            config_manager=self.config_manager,
-            task_manager=self.task_manager,
-            image_processor=self.image_processor,
-            create_background_task=self.create_background_task,
         )
 
         # Initialize safety auditing.
@@ -291,28 +281,6 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
             f"图片={len(images)}张"
         )
 
-    @filter.on_llm_request(priority=-20)
-    async def inject_recent_image_tasks(
-        self,
-        event: AstrMessageEvent,
-        req: ProviderRequest,
-    ) -> None:
-        """Inject ephemeral recent LLM image task state without persisting to history."""
-        self.llm_result_handler.inject_recent_task_context(event, req)
-
-    @filter.on_llm_tool_respond()
-    async def track_external_image_delivery(
-        self,
-        event: AstrMessageEvent,
-        tool: Any,
-        tool_args: dict[str, Any] | None,
-        tool_result: Any,
-    ) -> None:
-        """Settle unsent task images delivered via the core send_message_to_user tool."""
-        self.llm_result_handler.record_external_tool_delivery(
-            event, tool, tool_args, tool_result
-        )
-
     def _sync_llm_tools(self) -> None:
         """Synchronize enabled LLM tools with current configuration at runtime."""
         tool_specs: list[tuple[str, str, Any]] = [
@@ -335,6 +303,12 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
             if enabled:
                 tool = tool_cls(plugin=self)
                 if isinstance(tool, ImageGenerationTool):
+                    tool.is_background_task = (
+                        self.config_manager.agent_delivery
+                        and self.config_manager.is_llm_tool_enabled(
+                            LLM_TOOL_TASK_MANAGEMENT
+                        )
+                    )
                     self._adjust_tool_parameters(tool)
                 tools_to_add.append(tool)
             elif llm_tool_manager is not None and hasattr(
@@ -606,6 +580,26 @@ class ImageGenerationPlugin(GenerationSubmissionMixin, CommandHandlerMixin, Star
         await self.apply_config_update()
 
     # Command handlers.
+
+    @filter.command("生图重发")
+    async def resend_command(self, event: AstrMessageEvent, task_id: str = ""):
+        """Resend on explicit user request only."""
+        from .core.delivery.access import owns_task
+
+        event.stop_event()
+        record = self.task_manager.get_generation_task(task_id.strip())
+        if (
+            not record
+            or not owns_task(record, event, check_conversation=False)
+            or not record.artifacts
+        ):
+            yield event.plain_result("请提供本会话中你本人已完成的任务 ID")
+            return
+        sent, errors = await self.generation_executor.send_artifacts(
+            record, resend=True
+        )
+        if errors or not sent:
+            yield event.plain_result("未能完整重发，请检查任务状态")
 
     @filter.command("生图任务")
     async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):

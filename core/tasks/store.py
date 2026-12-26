@@ -145,6 +145,7 @@ class GenerationTaskStore:
             "finished_at": self._datetime_to_str(record.finished_at),
             "schema_version": 2,
             "pending_paths": list(record.pending_paths) if record.is_active else [],
+            "delivery_receipts": record.delivery_receipts,
             "sending_paths": list(record.sending_paths),
             "used_models": list(record.used_models),
             "result_paths": [a.path for a in record.artifacts],
@@ -261,6 +262,11 @@ class GenerationTaskStore:
             )
             if status in {GenerationTaskStatus.RUNNING, GenerationTaskStatus.QUEUED}
             else [],
+            delivery_receipts=[
+                r
+                for r in raw_record.get("delivery_receipts") or []
+                if isinstance(r, dict)
+            ],
             sending_paths=self._safe_str_list(raw_record.get("sending_paths")),
             used_models=self._safe_str_list(raw_record.get("used_models")),
             delivered=bool(raw_record.get("delivered", False)),

@@ -94,6 +94,7 @@ class GenerationQueueItem:
 @dataclass
 class TaskRuntime:
     task: asyncio.Task | None = None
+    approved: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,7 @@ class GenerationTaskRecord:
     wakeup_meta: dict[str, Any] = field(default_factory=dict)
     runtime: TaskRuntime = field(default_factory=TaskRuntime, repr=False, compare=False)
     pending_paths: list[str] = field(default_factory=list, repr=False)
+    delivery_receipts: list[dict[str, Any]] = field(default_factory=list)
     sending_paths: list[str] = field(default_factory=list)
     used_models: list[str] = field(default_factory=list)
 

@@ -1,6 +1,5 @@
 """LLM tool integration package."""
 
-from .result_handler import LLMResultHandler
 from .tools import (
     ImageGenerationTool,
     ImageTaskTool,
@@ -12,7 +11,6 @@ from .tools import (
 __all__ = (
     "ImageGenerationTool",
     "ImageTaskTool",
-    "LLMResultHandler",
     "PresetEditTool",
     "PresetQueryTool",
     "adjust_tool_parameters",
