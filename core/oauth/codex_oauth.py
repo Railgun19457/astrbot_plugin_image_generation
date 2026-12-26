@@ -17,7 +17,7 @@ from pathlib import Path
 from tempfile import mkstemp
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlparse
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 import aiohttp
 from astrbot.api import logger
@@ -51,12 +51,6 @@ KNOWN_GPT_IMAGE_MODELS: tuple[str, ...] = (
 )
 _MODEL_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 _PROVIDER_ID_RE = re.compile(r"[0-9a-f]{32}")
-_LEGACY_PROFILE_RE = re.compile(r"[^0-9A-Za-z_\-]+")
-
-
-def _legacy_provider_id(profile: Any) -> str:
-    name = _LEGACY_PROFILE_RE.sub("_", str(profile or "").strip()).strip("_")
-    return uuid5(NAMESPACE_URL, f"astrbot-codex-oauth/{name[:64] or 'default'}").hex
 
 
 def validate_provider_id(value: Any) -> str:
@@ -520,7 +514,6 @@ class CodexOAuthStore:
 
     def __init__(self, data_dir: Path):
         self.directory = data_dir / "codex_oauth"
-        self._legacy_file = data_dir / "codex_oauth_credentials.json"
         self._bindings: dict[str, CodexOAuthCredentials] = {}
         self._files: dict[str, Path] = {}
         self._saved_providers: set[str] = set()
@@ -528,7 +521,6 @@ class CodexOAuthStore:
         self._pending_flows: dict[str, dict[str, Any]] = {}
         self._completing: dict[str, object] = {}
         self._load()
-        self._migrate_legacy_file()
 
     def _load(self) -> None:
         for path in sorted(self.directory.glob("*/*.json")):
@@ -565,32 +557,6 @@ class CodexOAuthStore:
                         f"{LOG} 写入恢复后的 OAuth 令牌失败 (id={creds.provider_id})"
                     )
 
-    def _migrate_legacy_file(self) -> None:
-        if not self._legacy_file.is_file():
-            return
-        try:
-            raw = json.loads(self._legacy_file.read_text(encoding="utf-8"))
-            profiles = raw.get("profiles") if isinstance(raw, dict) else None
-            if not isinstance(profiles, dict):
-                raise TypeError("旧凭据文件格式无效")
-            for profile, data in profiles.items():
-                if not isinstance(data, dict):
-                    raise TypeError("旧凭据记录格式无效")
-                provider_id = _legacy_provider_id(profile)
-                if provider_id not in self._bindings:
-                    creds = _read_credentials(provider_id, data)
-                    if source := self._find_grant(
-                        creds.refresh_token, creds.account_id
-                    ):
-                        creds.grant_id = source.grant_id
-                    self._persist(creds)
-                    self._bindings[provider_id] = creds
-            self._legacy_file.unlink()
-        except (OSError, TypeError, ValueError):
-            logger.warning(f"{LOG} 旧版 OAuth 凭据未完全迁移，已保留旧文件")
-        else:
-            logger.info(f"{LOG} 已迁移旧版 OAuth 凭据至 codex_oauth 目录")
-
     def _persist(self, creds: CodexOAuthCredentials) -> None:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         directory = self.directory / creds.provider_id
@@ -619,7 +585,7 @@ class CodexOAuthStore:
                 with suppress(OSError):
                     previous.unlink()
 
-    def prepare_providers(self, providers: Any, *, legacy_config: bool = False) -> bool:
+    def prepare_providers(self, providers: Any) -> bool:
         """Assign stable IDs and persist bindings for providers saved in settings."""
         if not isinstance(providers, list):
             return False
@@ -638,25 +604,8 @@ class CodexOAuthStore:
         changed = False
         for item in items:
             provider_id = item.get(PROVIDER_ID_FIELD)
-            has_legacy_profile = "auth_profile" in item
-            old_profile = item.pop("auth_profile", None)
-            changed |= has_legacy_profile
             if not isinstance(provider_id, str) or provider_id not in occupied:
-                legacy_id = (
-                    _legacy_provider_id(old_profile)
-                    if has_legacy_profile or legacy_config
-                    else ""
-                )
-                if (
-                    legacy_id in self._bindings
-                    and legacy_id not in occupied
-                    and legacy_id not in saved
-                ):
-                    provider_id = legacy_id
-                else:
-                    provider_id = uuid4().hex
-                    if source := self._bindings.get(legacy_id):
-                        self._bind(self._copy(source, provider_id))
+                provider_id = uuid4().hex
                 item[PROVIDER_ID_FIELD] = provider_id
                 changed = True
             elif provider_id in saved:

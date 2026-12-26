@@ -72,7 +72,7 @@ from .store import (
     default_page_settings,
     load_provider_templates,
 )
-from .templates import PRESETS_MIGRATED_FIELD, ConfigTemplateStoreMixin
+from .templates import ConfigTemplateStoreMixin
 from .validator import ConfigValidator
 
 __all__ = (
@@ -99,13 +99,6 @@ __all__ = (
 
 
 LOG = log_prefix("Config")
-HIDDEN_PAGE_PRESERVE_PATHS: tuple[tuple[str, str], ...] = (
-    ("user_limits", "enable_daily_limit"),
-    ("user_limits", "daily_limit_count"),
-    ("user_limits", "daily_limits_migrated"),
-    ("prompt_templates", "presets"),
-    ("prompt_templates", "presets_migrated"),
-)
 
 
 class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
@@ -121,7 +114,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """Initialize the configuration manager.
 
         Args:
-            config: Native AstrBot config used for legacy migration and standalone callers.
+            config: In-memory settings for standalone callers.
             settings_file: Optional path to the standalone `settings.json`
                 storing all Page-managed sections. When omitted, all sections
                 are read from and written to `config` directly.
@@ -133,11 +126,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             PageSettingsStore(settings_file) if settings_file is not None else None
         )
         self._page_settings: dict[str, Any] = (
-            self._page_store.load_or_migrate(
-                {} if getattr(config, "first_deploy", False) else config
-            )
-            if self._page_store is not None
-            else config
+            self._page_store.load() if self._page_store is not None else config
         )
         task_history_defaults = default_page_settings()["generation_task_history"]
         self._page_validator = ConfigValidator(
@@ -168,7 +157,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     def load(self) -> PluginConfig:
         """Load and parse plugin configuration."""
-        self._migrate_daily_limits()
         self._validate_config_values()
 
         gen_cfg = self._get_config_section("generation")
@@ -176,10 +164,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         user_limits_cfg = self._get_config_section("user_limits")
         safety_cfg = self._get_config_section("safety_audit")
         prompt_templates_cfg = self._get_config_section("prompt_templates")
-        if migrated := self.migrate_legacy_presets():
-            logger.info(
-                f"{LOG} 已将 {migrated} 个旧版预设迁移到预设模板，旧配置保持不变"
-            )
         generation_task_history_cfg = self._get_config_section(
             "generation_task_history"
         )
@@ -226,9 +210,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             model_routing_settings=model_routing_settings,
             safety_audit_settings=self._parse_safety_audit_settings(safety_cfg),
             presets=self._load_presets(
-                prompt_templates_cfg.get("presets", []),
                 prompt_templates_cfg.get("preset_templates", []),
-                migrated=bool(prompt_templates_cfg.get(PRESETS_MIGRATED_FIELD)),
             ),
             personas=self._load_personas(prompt_templates_cfg.get("personas", [])),
             prompt_body_template_match=self._parse_prompt_body_template_match(
@@ -258,31 +240,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         else:
             self._config.save_config()
 
-    def _migrate_daily_limits(self) -> None:
-        """Copy the legacy session limit once, before schema normalization.
-
-        AstrBot inserts schema defaults before constructing the plugin, so a
-        missing-key fallback alone cannot recognize upgraded configurations.
-        Keep the legacy fields unchanged for rollback.
-        """
-        cfg = self._get_config_section("user_limits")
-        if self._get_bool(cfg, "daily_limits_migrated", False):
-            return
-        legacy_enabled = self._get_bool(cfg, "enable_daily_limit", False)
-        if legacy_enabled:
-            cfg["enable_group_daily_limit"] = True
-        if (
-            legacy_enabled
-            or cfg.get("group_daily_limit_count", DEFAULT_DAILY_LIMIT_COUNT)
-            == DEFAULT_DAILY_LIMIT_COUNT
-        ):
-            cfg["group_daily_limit_count"] = self._get_int(
-                cfg, "daily_limit_count", DEFAULT_DAILY_LIMIT_COUNT, min_value=1
-            )
-        cfg["daily_limits_migrated"] = True
-        self._page_settings["user_limits"] = cfg
-        self._save_page_settings()
-
     def _parse_usage_settings(self, cfg: dict[str, Any]) -> UsageSettings:
         """Parse user limit settings from normalized config."""
         return UsageSettings(
@@ -291,13 +248,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 "rate_limit_seconds",
                 DEFAULT_RATE_LIMIT_SECONDS,
                 min_value=0,
-            ),
-            enable_daily_limit=self._get_bool(cfg, "enable_daily_limit", False),
-            daily_limit_count=self._get_int(
-                cfg,
-                "daily_limit_count",
-                DEFAULT_DAILY_LIMIT_COUNT,
-                min_value=1,
             ),
             enable_group_daily_limit=self._get_bool(
                 cfg, "enable_group_daily_limit", False
@@ -561,7 +511,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     def reload(self) -> PluginConfig:
         """Reload plugin configuration from the Page settings store."""
         if self._page_store is not None:
-            self._page_settings = self._page_store.load_or_migrate(self._config)
+            self._page_settings = self._page_store.load()
         return self.load()
 
     def _validate_config_values(self) -> None:
@@ -569,7 +519,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         page_changed = self._validate_page_settings(self._page_settings)
         if self._oauth_store is not None:
             page_changed |= self._oauth_store.prepare_providers(
-                self._page_settings.get("api_providers"), legacy_config=True
+                self._page_settings.get("api_providers")
             )
         if page_changed:
             self._save_page_settings()
@@ -641,8 +591,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     def _parse_enabled_llm_tools(self, raw: Any) -> list[str]:
         """Parse enabled LLM tool names from list config."""
-        if isinstance(raw, bool):
-            return list(ALL_LLM_TOOLS) if raw else []
 
         if not isinstance(raw, list):
             logger.warning(f"{LOG} enable_llm_tool 配置格式错误，已按空列表处理")
@@ -717,17 +665,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             if key in incoming:
                 next_page[key] = copy.deepcopy(incoming[key])
 
-        for section_key, field_key in HIDDEN_PAGE_PRESERVE_PATHS:
-            existing_section = self._page_settings.get(section_key)
-            target_section = next_page[section_key]
-            if (
-                isinstance(existing_section, dict)
-                and isinstance(target_section, dict)
-                and field_key in existing_section
-                and field_key not in target_section
-            ):
-                target_section[field_key] = copy.deepcopy(existing_section[field_key])
-
         from .http_settings import validate_http
 
         for item in next_page.get("api_providers", []):
@@ -778,9 +715,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                     raise ValueError(f"启用快捷指令的模板名称重复：{name}")
                 seen[name] = active
         commands = template_commands(
-            self._load_presets(
-                [], templates.get("preset_templates", []), migrated=True
-            ),
+            self._load_presets(templates.get("preset_templates", [])),
             self._load_personas(templates.get("personas", [])),
             shortcuts | aliases,
             enabled,

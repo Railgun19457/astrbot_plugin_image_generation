@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from ..config.models import PersonaTemplate, PresetTemplate
@@ -325,39 +324,6 @@ def extract_templates_from_prompt(
         matched_presets,
         matched_personas,
         template_images,
-    )
-
-
-def parse_legacy_preset_content(content: Any) -> tuple[str, str, str]:
-    """Parse legacy ``名称:内容`` preset content into structured fields.
-
-    Only the hidden legacy preset list uses this format; every other entry
-    point writes structured preset fields directly.
-
-    Args:
-        content: Legacy preset content, either a plain prompt or a JSON object
-            with ``prompt``, ``aspect_ratio`` and ``resolution`` fields.
-
-    Returns:
-        Prompt text, aspect ratio, and resolution. Unparsable JSON keeps the
-        raw content as the prompt so no preset is silently dropped.
-    """
-    raw_content = str(content or "").strip()
-    if not raw_content.startswith("{"):
-        return raw_content, "", ""
-
-    try:
-        preset_data = json.loads(raw_content)
-    except json.JSONDecodeError:
-        return raw_content, "", ""
-
-    if not isinstance(preset_data, dict):
-        return raw_content, "", ""
-
-    return (
-        str(preset_data.get("prompt", "") or "").strip(),
-        str(preset_data.get("aspect_ratio", "") or "").strip(),
-        str(preset_data.get("resolution", "") or "").strip(),
     )
 
 

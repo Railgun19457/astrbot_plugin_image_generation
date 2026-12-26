@@ -9,79 +9,28 @@ from astrbot.api import logger
 from ..shared.logging import log_prefix
 from ..templates.prompts import (
     normalize_preset_size,
-    parse_legacy_preset_content,
 )
 from .models import PersonaTemplate, PresetTemplate
 from .validator import TEMPLATE_KEY_FIELD
 
 LOG = log_prefix("Config")
 
-# Hidden config flag recording that legacy presets were copied into the template
-# config. Remove it together with the legacy ``presets`` list in a later release.
-PRESETS_MIGRATED_FIELD = "presets_migrated"
-
 
 class ConfigTemplateStoreMixin:
     """Mixin for reading and writing preset/persona template config."""
 
-    def _load_presets(
-        self,
-        presets_config: Any,
-        preset_templates_config: Any,
-        *,
-        migrated: bool,
-    ) -> dict[str, PresetTemplate]:
-        """Load prompt presets from legacy and template configs.
-
-        Legacy ``名称:提示词`` entries are read only until the one-time migration
-        ran. Afterwards the template config is the single source of truth, so a
-        preset deleted from the template list is not restored from the legacy
-        field. Structured entries win on name conflicts.
-
-        Args:
-            presets_config: Legacy preset string list config value.
-            preset_templates_config: Structured preset template config value.
-            migrated: Whether the legacy list was already migrated.
-
-        Returns:
-            Merged preset templates keyed by name.
-        """
+    def _load_presets(self, preset_templates_config: Any) -> dict[str, PresetTemplate]:
         presets: dict[str, PresetTemplate] = {}
-        if not migrated and isinstance(presets_config, list):
-            for preset_str in presets_config:
-                if not isinstance(preset_str, str) or ":" not in preset_str:
-                    continue
-                name, content = preset_str.split(":", 1)
-                name = name.strip()
-                prompt, aspect_ratio, resolution = parse_legacy_preset_content(content)
-                if name and (prompt or aspect_ratio or resolution):
-                    presets[name] = PresetTemplate(
-                        name=name,
-                        prompt=prompt,
-                        aspect_ratio=normalize_preset_size(aspect_ratio),
-                        resolution=normalize_preset_size(resolution),
-                    )
-
         if isinstance(preset_templates_config, list):
             for item in preset_templates_config:
                 if not isinstance(item, dict):
                     continue
 
-                name = str(item.get("preset_name") or item.get("name") or "").strip()
-                prompt = str(
-                    item.get("preset_prompt") or item.get("prompt") or ""
-                ).strip()
-                aspect_ratio = str(
-                    item.get("preset_aspect_ratio") or item.get("aspect_ratio") or ""
-                ).strip()
-                resolution = str(
-                    item.get("preset_resolution") or item.get("resolution") or ""
-                ).strip()
-                image = self._parse_file_value(
-                    item.get("preset_image")
-                    or item.get("image")
-                    or item.get("reference_image")
-                )
+                name = str(item.get("preset_name") or "").strip()
+                prompt = str(item.get("preset_prompt") or "").strip()
+                aspect_ratio = str(item.get("preset_aspect_ratio") or "").strip()
+                resolution = str(item.get("preset_resolution") or "").strip()
+                image = self._parse_file_value(item.get("preset_image"))
                 if name and (
                     prompt or image or aspect_ratio or resolution or item.get("model")
                 ):
@@ -96,63 +45,6 @@ class ConfigTemplateStoreMixin:
                         image=image,
                     )
         return presets
-
-    def migrate_legacy_presets(self) -> int:
-        """Copy legacy presets into the template config and return the count.
-
-        Runs once: the hidden ``presets_migrated`` flag is set after the first
-        pass, so presets deleted from the template list afterwards are not
-        restored. Legacy entries stay untouched so a downgrade keeps working,
-        and only names without a template entry are copied.
-
-        Returns:
-            Number of presets copied into ``preset_templates``.
-        """
-        prompt_templates_cfg = self._get_writable_prompt_templates_config()
-        if prompt_templates_cfg.get(PRESETS_MIGRATED_FIELD):
-            return 0
-
-        legacy_presets = prompt_templates_cfg.get("presets")
-        raw_templates = prompt_templates_cfg.get("preset_templates")
-        # Copy before appending: the config value can be the schema's default
-        # list object, which must not be mutated in place.
-        templates = list(raw_templates) if isinstance(raw_templates, list) else []
-        known_names = {
-            str(item.get("preset_name") or item.get("name") or "").strip().lower()
-            for item in templates
-            if isinstance(item, dict)
-        }
-
-        copied = 0
-        for preset_str in legacy_presets if isinstance(legacy_presets, list) else []:
-            if not isinstance(preset_str, str) or ":" not in preset_str:
-                continue
-            name, content = preset_str.split(":", 1)
-            name = name.strip()
-            if not name or name.lower() in known_names:
-                continue
-
-            prompt, aspect_ratio, resolution = parse_legacy_preset_content(content)
-            if not (prompt or aspect_ratio or resolution):
-                continue
-
-            templates.append(
-                {
-                    TEMPLATE_KEY_FIELD: "preset",
-                    "preset_name": name,
-                    "preset_prompt": prompt,
-                    "preset_aspect_ratio": normalize_preset_size(aspect_ratio),
-                    "preset_resolution": normalize_preset_size(resolution),
-                    "preset_image": [],
-                }
-            )
-            known_names.add(name.lower())
-            copied += 1
-
-        prompt_templates_cfg["preset_templates"] = templates
-        prompt_templates_cfg[PRESETS_MIGRATED_FIELD] = True
-        self._persist_prompt_templates_config()
-        return copied
 
     def _get_writable_prompt_templates_config(self) -> dict[str, Any]:
         """Return the grouped prompt-template config for command-side updates."""
@@ -226,13 +118,9 @@ class ConfigTemplateStoreMixin:
             if not isinstance(item, dict):
                 continue
 
-            name = str(item.get("persona_name") or item.get("name") or "").strip()
-            prompt = str(item.get("persona_prompt") or item.get("prompt") or "").strip()
-            raw = (
-                item.get("persona_image")
-                or item.get("image")
-                or item.get("reference_image")
-            )
+            name = str(item.get("persona_name") or "").strip()
+            prompt = str(item.get("persona_prompt") or "").strip()
+            raw = item.get("persona_image")
             values = raw if isinstance(raw, list) else [raw]
             images = list(
                 dict.fromkeys(
@@ -294,39 +182,12 @@ class ConfigTemplateStoreMixin:
         )
 
     def delete_preset(self, name: str) -> bool:
-        """Delete a prompt preset and return whether it existed.
-
-        The hidden legacy entry with the same name is removed as well, so the
-        preset is not restored if this config is ever opened by an older
-        version that still reads the legacy list.
-        """
+        """Delete a prompt preset and return whether it existed."""
         if name not in self._plugin_config.presets:
             return False
         presets = self._plugin_config.presets.copy()
         del presets[name]
 
         prompt_templates_cfg = self._get_writable_prompt_templates_config().copy()
-        legacy_presets = prompt_templates_cfg.get("presets")
-        if isinstance(legacy_presets, list):
-            legacy_names = {
-                item.split(":", 1)[0].strip().lower()
-                for item in legacy_presets
-                if isinstance(item, str) and ":" in item
-            }
-            if name.strip().lower() in legacy_names:
-                prompt_templates_cfg["presets"] = [
-                    item
-                    for item in legacy_presets
-                    if not isinstance(item, str)
-                    or ":" not in item
-                    or item.split(":", 1)[0].strip().lower() != name.strip().lower()
-                ]
-
         self._save_presets_config(presets, prompt_templates_cfg)
         return True
-
-
-__all__ = (
-    "PRESETS_MIGRATED_FIELD",
-    "ConfigTemplateStoreMixin",
-)

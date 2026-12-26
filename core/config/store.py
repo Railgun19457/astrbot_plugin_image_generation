@@ -42,12 +42,10 @@ from ..shared.constants import (
     DEFAULT_RESUME_TASKS_ON_RELOAD,
     DEFAULT_TIMEOUT,
 )
-from ..shared.logging import log_prefix, safe_log_text
+from ..shared.logging import log_prefix
 from .models import GenerationSettings, UsageSettings
 
 LOG = log_prefix("Config")
-
-LEGACY_PANEL_KEYS = ("enable_llm_tool", "generation_task_history")
 
 PAGE_CONFIG_KEYS: tuple[str, ...] = (
     "api_providers",
@@ -57,7 +55,8 @@ PAGE_CONFIG_KEYS: tuple[str, ...] = (
     "safety_audit",
     "prompt_templates",
     "model_routing",
-    *LEGACY_PANEL_KEYS,
+    "enable_llm_tool",
+    "generation_task_history",
 )
 """Top-level keys owned by the plugin's standalone settings store."""
 
@@ -204,57 +203,13 @@ class PageSettingsStore:
         """Return whether the standalone settings file already exists."""
         return self.file_path.is_file()
 
-    def load_or_migrate(
-        self,
-        legacy_config: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Load Page settings and migrate available native settings for missing sections."""
-        existing = self.exists()
-        loaded: dict[str, Any] = {}
-        if existing:
-            try:
-                loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
-                if not isinstance(loaded, dict):
-                    raise TypeError("配置必须是 JSON 对象")
-            except (OSError, ValueError, TypeError) as exc:
-                logger.warning(
-                    f"{LOG} 读取独立配置文件失败，将按默认值恢复: {safe_log_text(exc, 160)}"
-                )
-                self.data = default_page_settings()
-                return self.data
-
-        keys = PAGE_CONFIG_KEYS
-        if existing:
-            keys = (
-                LEGACY_PANEL_KEYS
-                if any(loaded.get(key) is None for key in LEGACY_PANEL_KEYS)
-                else ()
-            )
-        migrated = False
-        for key in keys:
-            current = loaded.get(key)
-            value = legacy_config.get(key)
-            if (
-                key == "generation_task_history"
-                and isinstance(current, dict)
-                and isinstance(value, dict)
-            ):
-                loaded[key] = _merge_defaults(value, current)
-                migrated |= loaded[key] != current
-                continue
-            if current is not None:
-                continue
-            if isinstance(value, (dict, list)) or (
-                key == "enable_llm_tool" and isinstance(value, bool)
-            ):
-                loaded[key] = value
-                migrated = True
-
-        self.data = _merge_defaults(default_page_settings(), loaded)
-        if migrated or not existing:
+    def load(self) -> dict[str, Any]:
+        if not self.exists():
             self.save()
-        if migrated:
-            logger.info(f"{LOG} 已将旧版配置迁移至 {self.file_path.name}")
+        loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
+        if loaded.pop("schema_version", None) != 1:
+            raise ValueError("配置需要迁移或版本过高")
+        self.data = _merge_defaults(default_page_settings(), loaded)
         return self.data
 
     def save(self) -> None:
@@ -262,7 +217,8 @@ class PageSettingsStore:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.file_path.with_suffix(".json.tmp")
         tmp_path.write_text(
-            json.dumps(self.data, ensure_ascii=False, indent=2) + "\n",
+            json.dumps({**self.data, "schema_version": 1}, ensure_ascii=False, indent=2)
+            + "\n",
             encoding="utf-8",
         )
         os.replace(tmp_path, self.file_path)

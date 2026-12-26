@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .v1 import tasks
+from .v1 import config, credentials, tasks
 
 
 def write_atomic(path: Path, content: bytes):
@@ -37,9 +37,10 @@ def backup(path, content):
         raise OSError(f"{path.name} 备份校验失败")
 
 
-def migrate(directory: Path):
+def migrate(directory: Path, panel=None):
     changes = []
     for name, schema in (
+        ("settings.json", config),
         ("generation_tasks.json", tasks),
         ("generation_tasks.quota.json", tasks),
     ):
@@ -54,20 +55,23 @@ def migrate(directory: Path):
         if type(version) is not int or version not in (0, 1):
             raise ValueError(f"{name} 版本不受支持")
         if version == 0:
-            data = schema.upgrade(data)
-            changes.append(
-                (
-                    path,
-                    original,
-                    json.dumps(
-                        data, ensure_ascii=False, indent=2, allow_nan=False
-                    ).encode(),
-                )
+            data = (
+                config.upgrade(data, panel or {})
+                if schema is config
+                else schema.upgrade(data)
             )
+            changes.append((path, original, data))
         schema.validate(data)
     for path, original, _ in changes:
         backup(path, original)
-    for path, original, updated in changes:
+    settings = next(
+        (data for path, _, data in changes if path.name == "settings.json"), {}
+    )
+    credentials.upgrade(directory, settings, backup)
+    for path, original, data in changes:
+        updated = json.dumps(
+            data, ensure_ascii=False, indent=2, allow_nan=False
+        ).encode()
         if path.read_bytes() != original:
             raise RuntimeError(f"{path.name} 在迁移时被修改")
         write_atomic(path, updated)
