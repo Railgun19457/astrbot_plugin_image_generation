@@ -9,11 +9,7 @@
 - 直接返回 `image/*` 二进制图片的接口
 - 文生图和通过 JSON 字段传入参考图的图生图
 
-暂不支持：
-
-- `multipart/form-data` 文件上传接口
-- 提交任务后需要轮询结果的异步接口
-- 非 JSON 的复杂响应解析
+- multipart/form-data 参考图、异步提交与轮询；复杂签名及非 JSON 工作流仍建议独立适配器。
 
 ## 快速配置
 
@@ -50,7 +46,7 @@ JSON 类型配置项已启用代码编辑器模式，适合编辑复杂 payload�
 | `Endpoint` | 接口路径或完整 URL。支持占位符。 |
 | `请求方法` | 支持 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`；推荐 `POST`。 |
 | `代理地址` | 可选 HTTP 代理，例如 `http://127.0.0.1:7890`。 |
-| `API 密钥` | 可选；模板中用 `{api_key}` 引用。多个 Key 会随重试轮换。 |
+| `API 密钥` | 可选；模板中用 `{api_key}` 引用。一次任务固定使用同一凭据。 |
 | `可用模型列表` | `/生图模型` 中展示的模型列表；模板中用 `{model}` 引用。 |
 | `模型能力` | 按接口实际能力勾选文生图、图生图、宽高比、分辨率。 |
 | `请求头 JSON` | JSON 对象，作为 HTTP Header。 |
@@ -244,7 +240,7 @@ data.*.url
 
 ### 提示 `响应中未找到图片数据`
 
-通常是 `图片结果路径` 与接口响应结构不一致。先查看接口文档或日志中的响应摘要，再调整路径，例如从 `data.*.b64_json` 改为 `images.*.url`。
+通常是 `图片结果路径` 与接口响应结构不一致。先查看接口文档和脱敏后的本地响应样本，再调整路径，例如从 `data.*.b64_json` 改为 `images.*.url`。
 
 ### 接口返回 200 但插件当作失败
 
@@ -254,6 +250,54 @@ data.*.url
 
 将对应状态码加入 `成功 HTTP 状态码`，例如 `[200, 201, 202]`。
 
-### 需要 multipart 或任务轮询接口
+## 自定义异步任务
 
-当前 `custom_http` 第一版只覆盖同步 JSON 接口。multipart 和异步轮询接口需要后续扩展独立支持。
+先在「图像供应商 → 通用模板 → 异步任务」把示例导入草稿。以下为同一格式的精简示例，URL 是虚构地址。JSON 编辑框填写字符串解码后的对象；下列文件格式中的 `*_json` 值则为 JSON 字符串。导入不会测试连接。检查所有请求路径后在密钥框填入凭据，完成编辑并保存。
+
+```json
+{
+  "template_version": 1,
+  "provider": {
+    "__template_key": "custom_http",
+    "name": "provider_a",
+    "base_url": "https://api.example.com",
+    "available_models": [
+      "example-model-v1"
+    ],
+    "capability_options": [
+      "文生图",
+      "宽高比",
+      "分辨率"
+    ],
+    "request_mode": "async",
+    "endpoint": "/v1/jobs",
+    "request_method": "POST",
+    "success_status_codes": [
+      200,
+      202
+    ],
+    "headers_json": "{\"Authorization\":\"Bearer {api_key}\"}",
+    "payload_json": "{\"model\":\"{model}\",\"prompt\":\"{prompt}\",\"width\":\"{width}\",\"height\":\"{height}\"}",
+    "submit_json": "{\"task_id_path\":\"data.id\"}",
+    "poll_json": "{\"endpoint\":\"/v1/jobs/{task_id}\",\"status_path\":\"data.status\",\"pending_states\":[0],\"running_states\":[1],\"success_states\":[2],\"failure_states\":[3],\"cancelled_states\":[4],\"position_path\":\"data.position\",\"progress_path\":\"data.progress\",\"eta_path\":\"data.eta\",\"interval_seconds\":5}",
+    "result_json": "{\"endpoint\":\"/v1/jobs/{task_id}/output\",\"image_path\":\"data.images.*.url\"}",
+    "cancel_json": "{\"enabled\":true,\"method\":\"DELETE\",\"endpoint\":\"/v1/jobs/{task_id}\",\"success_path\":\"data.cancelled\"}",
+    "task_timeout": 600,
+    "retry_policy": "custom",
+    "retry_count": 2,
+    "retry_backoff_ms": 1000
+  }
+}
+```
+
+### 阶段字段
+
+- `request_mode` 省略为 `sync`。提交沿用基础 URL、请求方法、头、查询、请求体、错误路径和成功码。`submit_json` 可单独覆盖，与同步共用。带图时再用 `edit_json` 浅覆盖；例如 `{"endpoint":"/v1/edit","multipart_field":"image","body":{"prompt":"{prompt}"}}` 会按同一个字段名逐张上传文件，不从模板读取本地路径。
+- 各阶段可写 `method`、`endpoint`、`headers`、`query`、`body`、`codes`、`error_path`。未指定头时继承供应商请求头；指定后整组替换。查询与结果默认 GET，取消默认 DELETE，除提交外默认接受 200；GET/DELETE 要带正文时显式设置 `send_body:true`。可用 `success_path` 配合 `success_values`（默认 `[true]`，区分数字和布尔值）判断业务成功。错误不原样回显响应体。
+- 提交阶段 `{task_id}` 是本地 ID。异步取得 `task_id_path` 后，轮询、取图、取消中的同名占位符改为远端 ID。轮询的五类状态默认与字段前缀同名，例如 `["success"]`；数字与字符串分别匹配，重复映射会报错。进度、队列位置、剩余秒数仅在实际返回非负数字时展示。
+- 图片在最终轮询响应里时省略结果接口。独立 `result_json` 可指定 `image_path`、`image_type` 覆盖顶层图片解析规则。相对 URL 建议用 `image_type:"url"`。若需要鉴权，在 `download_headers_json` 写 `{"Authorization":"Bearer {api_key}"}`，仅同源下载携带。
+- `cancel_json.enabled` 默认关闭。只有成功条件满足或管理员明确配置 `confirm_on_http:true` 才把 HTTP 成功视为已取消；仅接收取消请求的服务请勿开启该项。若只收到受理应答，状态是 `cancel_requested`。本地停止、远端失败和远端状态未知不等于远端取消成功，费用以供应商为准。
+- 新占位符：`{width}`、`{height}`、`{size}`、`{gif_requested}`，以及管理员声明的[模型扩展参数](model-routing.md)。未指定尺寸时按 1K 正方形计算。发送哪种尺寸格式取决于请求体。模板不执行表达式；未知占位符报错。
+- 提交只对明确的 429 按策略等待和重试；遇到不确定结果、业务错误或获得 ID 后不重新提交。查询和结果获取遇到临时网络错误、429、5xx 时仅重试该阶段。请将结果查询设为只读或幂等。异步总超时默认 600 秒，轮询默认 5 秒。触发超时可能额外等待最多 8 秒尝试远端取消。
+- 插件历史记录按子请求保存阶段、时间、远端 ID 和配置摘要，不写入密钥原文。启用原有重载续跑后，仅恢复配置一致、有远端 ID、未投递且未产生本地输出的单图在途任务。提交结果未知、部分批次、配置变更或已进入结果处理时停止并提示核实，不自动补发。
+- 仅信任管理员定义的 HTTP(S) API 地址，可以是明确指定的内网服务。异步阶段必须同源。禁止自动重定向；跨源结果图仅允许解析到公网地址，独立直连，不继承代理和凭据。单响应及累计图片限制 24 MiB，单图 16 MiB、4000 万像素；最多下载 16 个链接。校验图片内容、解码和适用的 MIME。限制适用于此适配器，非宿主全局网络策略。
