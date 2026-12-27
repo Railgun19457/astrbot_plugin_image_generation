@@ -1,6 +1,5 @@
 <template>
   <div class="cfg-stack">
-
     <!-- Provider List View -->
     <section v-if="!editor.open" class="stat-card panel-card">
       <div class="card-head">
@@ -21,7 +20,15 @@
         </v-btn>
       </div>
 
-      <FormField kind="text-field" v-if="providers.length" v-model="query" label="搜索供应商、协议或模型" clearable hide-details class="mb-4" />
+      <FormField
+        kind="text-field"
+        v-if="providers.length"
+        v-model="query"
+        label="搜索供应商、协议或模型"
+        clearable
+        hide-details
+        class="mb-4"
+      />
       <div v-if="!providers.length" class="empty-state centered">
         {{
           t(
@@ -31,10 +38,12 @@
         }}
       </div>
 
-      <div v-else-if="!filtered.length" class="empty-state centered">没有匹配的供应商</div>
+      <div v-else-if="!filtered.length" class="empty-state centered">
+        没有匹配的供应商
+      </div>
       <div v-else class="provider-grid">
         <div
-          v-for="{item,index} in filtered"
+          v-for="{ item, index } in filtered"
           :key="index"
           class="provider-card"
         >
@@ -63,15 +72,27 @@
                 variant="text"
                 :title="t('config.providers.duplicate', '复制')"
                 :loading="duplicatingProvider === item"
-                :disabled="!!duplicatingProvider && duplicatingProvider !== item"
+                :disabled="
+                  !!duplicatingProvider && duplicatingProvider !== item
+                "
                 @click="duplicateProvider(index)"
               />
-              <DeleteButton label="删除" :confirm="removalText(item)" @remove="removeProvider(index)" />
+              <DeleteButton
+                label="删除"
+                :confirm="removalText(item)"
+                @remove="removeProvider(index)"
+              />
             </div>
           </div>
 
           <div class="provider-card__meta">
-            <v-btn v-if="item.available_models?.length" size="small" variant="tonal" color="primary" @click="emit('models',item.name)">
+            <v-btn
+              v-if="item.available_models?.length"
+              size="small"
+              variant="tonal"
+              color="primary"
+              @click="emit('models', item.name)"
+            >
               <v-icon icon="$layers" size="16" class="mr-1" />管理
               {{ (item.available_models || []).length }}
               {{ t("config.providers.modelsUnit", "个模型") }}
@@ -161,653 +182,534 @@
             </div>
           </div>
 
-          <v-btn variant="text" @click="closeEditor">{{ editor.index < 0 ? "取消添加" : "撤销本次编辑" }}</v-btn>
+          <v-btn variant="text" @click="closeEditor">{{
+            editor.index < 0 ? "取消添加" : "撤销本次编辑"
+          }}</v-btn>
         </div>
       </section>
 
-      <v-alert v-if="editor.index>=0 && providers[editor.index] && providerRefs(providers[editor.index]).length" type="info" variant="tonal">
-        关联配置
-        <v-chip v-for="(r,i) in providerRefs(providers[editor.index])" :key="i" class="ma-1" @click="emit('jump',r.page)">{{r.label}}</v-chip>
-      </v-alert>
-      <!-- Section 1: Connection -->
-      <section class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h3 class="section-title">基础连接</h3>
-          </div>
-        </div>
-
-        <div class="editor-grid">
-          <ConfigField
-            v-if="hasField('name')"
-            :label="fieldLabel('name', '供应商名称')"
-            :description="fieldHint('name')"
-            required
-          >
-            <FormField kind="text-field"
-              v-model="editor.form.name"
-              placeholder="例如: OpenAI官方 / 中转站A"
-              variant="outlined"
-              density="comfortable"
-              hide-details="auto"
-            />
-          </ConfigField>
-
-          <ConfigField
-            v-if="hasField('base_url')"
-            :label="fieldLabel('base_url', '接口地址')"
-            :description="fieldHint('base_url')"
-          >
-            <FormField kind="text-field"
-              v-model="editor.form.base_url"
-              placeholder="留空使用默认地址，或填写 https://..."
-              variant="outlined"
-              density="comfortable"
-              hide-details="auto"
-            />
-          </ConfigField>
-
-          <ConfigField
-            v-if="hasField('proxy')"
-            :label="fieldLabel('proxy', '代理地址')"
-            :description="fieldHint('proxy')"
-          >
-            <FormField kind="text-field"
-              v-model="editor.form.proxy"
-              placeholder="可选，例如: http://127.0.0.1:7890"
-              variant="outlined"
-              density="comfortable"
-              hide-details="auto"
-            />
-          </ConfigField>
-        </div>
-      </section>
-
-      <ProviderKeys v-if="hasField('api_keys')" :keys="editor.form.api_keys" />
-
-      <section
-        v-if="editor.templateKey === 'codex_oauth'"
-        class="stat-card panel-card"
+      <v-tabs v-model="page" color="primary"
+        ><v-tab value="basic">基础配置</v-tab
+        ><v-tab value="advanced">高级配置</v-tab></v-tabs
       >
-        <div class="card-head compact">
-          <h3 class="section-title">OpenAI Codex 账号授权</h3>
-          <v-btn
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="$shield"
-            :loading="codexAuth.busy === 'start'"
-            :disabled="oauthActionsDisabled"
-            @click="runCodexAction('start')"
+      <template v-if="page === 'basic'">
+        <v-alert
+          v-if="
+            editor.index >= 0 &&
+            providers[editor.index] &&
+            providerRefs(providers[editor.index]).length
+          "
+          type="info"
+          variant="tonal"
+        >
+          关联配置
+          <v-chip
+            v-for="(r, i) in providerRefs(providers[editor.index])"
+            :key="i"
+            class="ma-1"
+            @click="emit('jump', r.page)"
+            >{{ r.label }}</v-chip
           >
-            {{ codexAuth.status?.authorized ? "重新登录" : "获取授权链接" }}
-          </v-btn>
-        </div>
-
-        <div class="oauth-status-box" aria-live="polite">
-          <div class="oauth-status-box__body">
-            <div class="oauth-status-box__title">
-              {{
-                codexAuth.busy === "status"
-                  ? "正在读取授权状态"
-                  : codexAuth.status?.authorized
-                    ? codexAuth.status.email || codexAuth.status.account_id_masked
-                    : "尚未授权"
-              }}
-            </div>
-            <div v-if="codexAuth.status?.expired" class="oauth-status-box__meta">
-              {{
-                codexAuth.status.has_refresh_token
-                  ? "访问令牌已过期，使用时会自动刷新"
-                  : "访问令牌已过期，请重新登录"
-              }}
+        </v-alert>
+        <!-- Section 1: Connection -->
+        <section class="stat-card panel-card">
+          <div class="card-head compact">
+            <div>
+              <h3 class="section-title">基础连接</h3>
             </div>
           </div>
 
-          <div v-if="codexAuth.status?.authorized" class="inline-actions">
-            <v-btn
-              size="small"
-              variant="tonal"
-              :loading="codexAuth.busy === 'usage'"
-              :disabled="oauthActionsDisabled"
-              @click="runCodexAction('usage')"
+          <div class="editor-grid">
+            <ConfigField
+              v-if="hasField('name')"
+              :label="fieldLabel('name', '供应商名称')"
+              :description="fieldHint('name')"
+              required
             >
-              查询 Codex 额度
-            </v-btn>
-            <v-btn
-              v-if="codexAuth.status.has_refresh_token"
-              size="small"
-              variant="text"
-              prepend-icon="$refresh"
-              :loading="codexAuth.busy === 'refresh'"
-              :disabled="oauthActionsDisabled"
-              @click="runCodexAction('refresh')"
+              <FormField
+                kind="text-field"
+                v-model="editor.form.name"
+                placeholder="例如: OpenAI官方 / 中转站A"
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
+              />
+            </ConfigField>
+
+            <ConfigField
+              v-if="hasField('base_url')"
+              :label="fieldLabel('base_url', '接口地址')"
+              :description="fieldHint('base_url')"
             >
-              刷新令牌
-            </v-btn>
-            <v-btn
-              size="small"
-              variant="text"
-              color="error"
-              :loading="codexAuth.busy === 'disconnect'"
-              :disabled="oauthActionsDisabled"
-              @click="runCodexAction('disconnect')"
-            >
-              解除授权
-            </v-btn>
+              <FormField
+                kind="text-field"
+                v-model="editor.form.base_url"
+                placeholder="留空使用默认地址，或填写 https://..."
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
+              />
+            </ConfigField>
           </div>
-        </div>
+        </section>
 
-        <div v-if="codexAuth.limits" class="codex-usage" aria-live="polite">
-          <p v-if="!codexAuth.limits.length" class="codex-usage__empty">
-            当前账号未返回额度数据。
-          </p>
-          <dl v-else class="codex-usage__windows">
-            <div v-for="limit in codexAuth.limits" :key="limit.key">
-              <dt>{{ usageWindowLabel(limit) }}</dt>
-              <dd>
-                <strong>剩余 {{ limit.remaining_percent }}%</strong>
-                <span v-if="limit.reset_at > 0">
-                  {{ formatUsageReset(limit.reset_at) }} 重置
-                </span>
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        <FormField kind="select"
-          v-if="!codexAuth.status?.authorized && reusableCodexCredentials.length"
-          class="oauth-reuse"
-          label="使用已有登录"
-          :items="reusableCodexCredentials"
-          :loading="codexAuth.busy === 'reuse'"
-          :disabled="oauthActionsDisabled"
-          variant="outlined"
-          density="comfortable"
-          hide-details="auto"
-          @update:model-value="reuseCodexCredentials"
+        <ProviderKeys
+          v-if="hasField('api_keys')"
+          :keys="editor.form.api_keys"
         />
 
-        <div v-if="codexAuth.authorizeUrl" class="oauth-link-box">
-          <div class="oauth-link-box__head">
-            <span class="oauth-link-box__label">在新标签页打开登录链接</span>
-            <v-btn
-              size="small"
-              color="primary"
-              variant="tonal"
-              prepend-icon="$copy"
-              @click="copyCodexAuthorizeUrl"
-            >
-              复制链接
-            </v-btn>
-          </div>
-          <textarea
-            ref="codexAuthUrlInput"
-            :value="codexAuth.authorizeUrl"
-            aria-label="OpenAI 登录链接"
-            readonly
-            rows="2"
-            class="oauth-link-box__textarea mono"
-            @focus="$event.target.select()"
-          />
-          <div class="oauth-link-box__tip">
-            登录后复制浏览器地址栏的完整回调地址，粘贴到下方。回调页面可能无法打开。
-          </div>
-        </div>
-
-        <div v-if="!codexAuth.status?.authorized || codexAuth.authorizeUrl" class="oauth-complete-row">
-          <FormField kind="textarea"
-            v-model="codexAuth.callbackInput"
-            label="回调地址或 auth.json"
-            variant="outlined"
-            density="comfortable"
-            rows="2"
-            hide-details="auto"
-            class="mono-textarea"
-          />
-          <v-btn
-            color="primary"
-            variant="flat"
-            height="44"
-            rounded="lg"
-            :loading="codexAuth.busy === 'complete'"
-            :disabled="oauthActionsDisabled || !codexAuth.callbackInput.trim()"
-            @click="runCodexAction('complete', { input: codexAuth.callbackInput.trim() })"
-          >
-            完成授权
-          </v-btn>
-        </div>
-        <div v-if="codexAuth.error" class="oauth-error-banner" role="alert">
-          {{ codexAuth.error }}
-        </div>
-      </section>
-
-      <!-- Section 3: Models & Remote Fetching -->
-      <section v-if="hasField('available_models')" class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h3 class="section-title">
-              {{ fieldLabel("available_models", "可用模型列表") }}
-              <span class="count-tag">
-                {{ (editor.form.available_models || []).length }}
-              </span>
-            </h3>
-          </div>
-
-          <div class="inline-actions">
+        <section
+          v-if="editor.templateKey === 'codex_oauth'"
+          class="stat-card panel-card"
+        >
+          <div class="card-head compact">
+            <h3 class="section-title">OpenAI Codex 账号授权</h3>
             <v-btn
               color="primary"
               variant="tonal"
               rounded="lg"
-              prepend-icon="$cloudDownload"
-              :loading="remote.loading"
-              :disabled="editor.templateKey === 'codex_oauth' && !canFetchCodexModels"
-              @click="fetchRemoteModels"
+              prepend-icon="$shield"
+              :loading="codexAuth.busy === 'start'"
+              :disabled="oauthActionsDisabled"
+              @click="runCodexAction('start')"
             >
-              {{
-                remote.fetched
-                  ? t("config.providers.refetchModels", "重新拉取模型")
-                  : t("config.providers.fetchModels", "自动拉取模型")
-              }}
+              {{ codexAuth.status?.authorized ? "重新登录" : "获取授权链接" }}
             </v-btn>
           </div>
-        </div>
 
-        <p v-if="editor.form.cache_time" class="section-subtitle">最近成功拉取：{{new Date(editor.form.cache_time).toLocaleString()}} · 缓存随配置保存，远端下架不会删除本地模型。</p>
-        <v-alert v-if="missing.length" type="warning" variant="tonal" class="mb-3">
-          远端列表已移除，仍保留本地配置：{{missing.join("、")}}
-        </v-alert>
-        <div v-if="remote.fetched" class="d-flex flex-wrap ga-2 my-3">
-          <v-chip size="small">已接入 {{remote.models.filter(m=>selectedModelSet.has(m.id)).length}}</v-chip>
-          <v-chip size="small">可接入 {{remote.models.filter(m=>!selectedModelSet.has(m.id)).length}}</v-chip>
-          <v-chip v-if="addedIds.length" size="small" color="primary">新增 {{addedIds.length}}</v-chip>
-        </div>
-        <!-- Current Selected Models + Manual Add -->
-        <div class="manual-add-row">
-          <FormField kind="text-field"
-            v-model="manualModelInput"
-            placeholder="手动输入模型 ID，按回车添加（支持逗号分隔批量添加）"
-            variant="outlined"
-            density="comfortable"
-            hide-details
-            @keyup.enter="addManualModels"
-          />
-          <v-btn
-            variant="tonal"
-            color="primary"
-            height="44"
-            rounded="lg"
-            prepend-icon="$plus"
-            :disabled="!manualModelInput.trim()"
-            @click="addManualModels"
-          >
-            添加模型
-          </v-btn>
-        </div>
-
-        <div
-          v-if="(editor.form.available_models || []).length"
-          class="selected-models-wrap"
-        >
-          <div class="selected-models-head">
-            <span class="selected-models-label">
-              已启用模型（{{ editor.form.available_models.length }}）
-            </span>
-            <v-btn
-              size="small"
-              variant="text"
-              color="error"
-              @click="editor.form.available_models = []"
-            >
-              清空全部
-            </v-btn>
-          </div>
-          <div class="selected-models-list">
-            <span
-              v-for="(model, mIdx) in editor.form.available_models"
-              :key="`${model}-${mIdx}`"
-              class="selected-model-tag"
-            >
-              <span class="mono">{{ model }}</span>
-              <button
-                type="button"
-                class="selected-model-tag__remove"
-                title="移除模型"
-                @click="removeSelectedModel(model)"
-              >
-                <v-icon icon="$close" size="14" />
-              </button>
-            </span>
-          </div>
-        </div>
-        <div v-else class="hint-banner">
-          <v-icon icon="$layers" size="18" />
-          <span>尚未添加模型，请点击“自动拉取模型”从远程选择，或在上方手动输入添加。</span>
-        </div>
-
-        <!-- Remote Fetch Error -->
-        <v-alert
-          v-if="remote.error"
-          type="error"
-          variant="tonal"
-          rounded="lg"
-          density="comfortable"
-          class="mt-4"
-          :text="remote.error"
-        />
-
-        <!-- Remote Model Picker Panel -->
-        <div v-if="remote.models.length" class="remote-picker">
-          <div class="remote-picker__head">
-            <div>
-              <div class="remote-picker__title">
-                远程模型列表
-                <span class="count-tag">{{ remote.models.length }}</span>
+          <div class="oauth-status-box" aria-live="polite">
+            <div class="oauth-status-box__body">
+              <div class="oauth-status-box__title">
+                {{
+                  codexAuth.busy === "status"
+                    ? "正在读取授权状态"
+                    : codexAuth.status?.authorized
+                      ? codexAuth.status.email ||
+                        codexAuth.status.account_id_masked
+                      : "尚未授权"
+                }}
               </div>
-              <div v-if="remote.sourceUrl" class="remote-picker__url mono">
-                来源: {{ remote.sourceUrl }}
+              <div
+                v-if="codexAuth.status?.expired"
+                class="oauth-status-box__meta"
+              >
+                {{
+                  codexAuth.status.has_refresh_token
+                    ? "访问令牌已过期，使用时会自动刷新"
+                    : "访问令牌已过期，请重新登录"
+                }}
               </div>
             </div>
 
-            <div class="inline-actions">
+            <div v-if="codexAuth.status?.authorized" class="inline-actions">
               <v-btn
                 size="small"
                 variant="tonal"
-                color="primary"
-                prepend-icon="$checkAll"
-                :disabled="!filteredRemoteModels.length"
-                @click="selectAllFilteredRemote"
+                :loading="codexAuth.busy === 'usage'"
+                :disabled="oauthActionsDisabled"
+                @click="runCodexAction('usage')"
               >
-                选中当前筛选 ({{ filteredRemoteModels.length }})
+                查询 Codex 额度
+              </v-btn>
+              <v-btn
+                v-if="codexAuth.status.has_refresh_token"
+                size="small"
+                variant="text"
+                prepend-icon="$refresh"
+                :loading="codexAuth.busy === 'refresh'"
+                :disabled="oauthActionsDisabled"
+                @click="runCodexAction('refresh')"
+              >
+                刷新令牌
               </v-btn>
               <v-btn
                 size="small"
                 variant="text"
-                :disabled="!filteredRemoteModels.length"
-                @click="unselectAllFilteredRemote"
+                color="error"
+                :loading="codexAuth.busy === 'disconnect'"
+                :disabled="oauthActionsDisabled"
+                @click="runCodexAction('disconnect')"
               >
-                取消当前筛选
+                解除授权
               </v-btn>
             </div>
           </div>
 
-          <div class="remote-picker__toolbar">
-            <FormField kind="text-field"
-              v-model="remote.keyword"
-              placeholder="搜索远程模型 ID / 归属方"
-              prepend-inner-icon="$search"
-              variant="outlined"
-              density="comfortable"
-              hide-details
-              clearable
-              class="remote-picker__search"
-            />
-            <div class="range-switch">
-              <button
-                v-for="tabItem in remoteFilterTabs"
-                :key="tabItem.value"
-                type="button"
-                class="range-chip"
-                :class="{ active: remote.filter === tabItem.value }"
-                @click="remote.filter = tabItem.value"
+          <div v-if="codexAuth.limits" class="codex-usage" aria-live="polite">
+            <p v-if="!codexAuth.limits.length" class="codex-usage__empty">
+              当前账号未返回额度数据。
+            </p>
+            <dl v-else class="codex-usage__windows">
+              <div v-for="limit in codexAuth.limits" :key="limit.key">
+                <dt>{{ usageWindowLabel(limit) }}</dt>
+                <dd>
+                  <strong>剩余 {{ limit.remaining_percent }}%</strong>
+                  <span v-if="limit.reset_at > 0">
+                    {{ formatUsageReset(limit.reset_at) }} 重置
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <FormField
+            kind="select"
+            v-if="
+              !codexAuth.status?.authorized && reusableCodexCredentials.length
+            "
+            class="oauth-reuse"
+            label="使用已有登录"
+            :items="reusableCodexCredentials"
+            :loading="codexAuth.busy === 'reuse'"
+            :disabled="oauthActionsDisabled"
+            variant="outlined"
+            density="comfortable"
+            hide-details="auto"
+            @update:model-value="reuseCodexCredentials"
+          />
+
+          <div v-if="codexAuth.authorizeUrl" class="oauth-link-box">
+            <div class="oauth-link-box__head">
+              <span class="oauth-link-box__label">在新标签页打开登录链接</span>
+              <v-btn
+                size="small"
+                color="primary"
+                variant="tonal"
+                prepend-icon="$copy"
+                @click="copyCodexAuthorizeUrl"
               >
-                {{ tabItem.label }}
-              </button>
+                复制链接
+              </v-btn>
+            </div>
+            <textarea
+              ref="codexAuthUrlInput"
+              :value="codexAuth.authorizeUrl"
+              aria-label="OpenAI 登录链接"
+              readonly
+              rows="2"
+              class="oauth-link-box__textarea mono"
+              @focus="$event.target.select()"
+            />
+            <div class="oauth-link-box__tip">
+              登录后复制浏览器地址栏的完整回调地址，粘贴到下方。回调页面可能无法打开。
             </div>
           </div>
 
           <div
-            v-if="!filteredRemoteModels.length"
-            class="empty-state centered"
+            v-if="!codexAuth.status?.authorized || codexAuth.authorizeUrl"
+            class="oauth-complete-row"
           >
-            没有符合当前筛选条件的远程模型
-          </div>
-
-          <div v-else class="remote-grid stats-scroll">
-            <button
-              v-for="item in filteredRemoteModels"
-              :key="item.id"
-              type="button"
-              class="remote-item"
-              :class="{ 'remote-item--selected': isModelSelected(item.id) }"
-              @click="toggleModelSelection(item.id)"
+            <FormField
+              kind="textarea"
+              v-model="codexAuth.callbackInput"
+              label="回调地址或 auth.json"
+              variant="outlined"
+              density="comfortable"
+              rows="2"
+              hide-details="auto"
+              class="mono-textarea"
+            />
+            <v-btn
+              color="primary"
+              variant="flat"
+              height="44"
+              rounded="lg"
+              :loading="codexAuth.busy === 'complete'"
+              :disabled="
+                oauthActionsDisabled || !codexAuth.callbackInput.trim()
+              "
+              @click="
+                runCodexAction('complete', {
+                  input: codexAuth.callbackInput.trim(),
+                })
+              "
             >
-              <span
-                class="remote-item__check"
-                :class="{ 'remote-item__check--on': isModelSelected(item.id) }"
-              >
-                <v-icon
-                  v-if="isModelSelected(item.id)"
-                  icon="$check"
-                  size="14"
-                />
-              </span>
-              <span class="remote-item__body">
-                <span class="remote-item__id mono" :title="item.id">
-                  {{ item.id }}
-                </span>
-                <span class="remote-item__meta">
-                  <span v-if="item.likely_image" class="remote-tag remote-tag--img">
-                    推荐生图
-                  </span>
-                  <span v-if="item.owned_by" class="remote-tag">
-                    {{ item.owned_by }}
-                  </span>
-                </span>
-              </span>
-            </button>
+              完成授权
+            </v-btn>
           </div>
-        </div>
-      </section>
-
-      <!-- Section 4: Capabilities & Overrides -->
-      <section class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h3 class="section-title">模型能力与超时重试</h3>
+          <div v-if="codexAuth.error" class="oauth-error-banner" role="alert">
+            {{ codexAuth.error }}
           </div>
-        </div>
+        </section>
 
-        <div class="editor-stack">
-          <ConfigField
-            v-if="hasField('capability_options')"
-            :label="fieldLabel('capability_options', '模型能力')"
-            :description="fieldHint('capability_options')"
-          >
-            <div class="d-flex flex-wrap ga-3">
-              <v-checkbox v-for="opt in fieldMeta('capability_options').options || []" :key="opt"
-                v-model="editor.form.capability_options" :label="opt" :value="opt" hide-details />
+        <!-- Section 3: Models & Remote Fetching -->
+        <section
+          v-if="hasField('available_models')"
+          class="stat-card panel-card"
+        >
+          <div class="card-head compact">
+            <div>
+              <h3 class="section-title">
+                接入模型
+                <span class="count-tag">
+                  {{ (editor.form.available_models || []).length }}
+                </span>
+              </h3>
             </div>
-          </ConfigField>
 
-          <div class="editor-grid editor-grid--two">
-            <ConfigField
-              v-if="hasField('timeout')"
-              :label="fieldLabel('timeout', '超时时间覆盖（秒）')"
-              :description="fieldHint('timeout')"
-            >
-              <FormField kind="text-field"
-                v-model.number="editor.form.timeout"
-                type="number"
-                :min="0"
-                :max="600"
-                placeholder="0 表示继承全局运行控制设置"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-
-            <ConfigField
-              v-if="hasField('max_retry_attempts') && editor.form.retry_policy==='legacy'"
-              :label="fieldLabel('max_retry_attempts', '重试次数覆盖')"
-              :description="fieldHint('max_retry_attempts')"
-            >
-              <FormField kind="text-field"
-                v-model.number="editor.form.max_retry_attempts"
-                type="number"
-                :min="0"
-                :max="10"
-                placeholder="0 表示继承全局运行控制设置"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-          </div>
-        </div>
-      </section>
-
-      <ProviderAdvanced :form="editor.form" />
-      <!-- Section 5: Adapter-Specific Fields -->
-      <v-expansion-panels v-if="extraFieldKeys.length" :key="editor.templateKey">
-        <v-expansion-panel class="stat-card" title="协议专属参数">
-          <v-expansion-panel-text>
-        <div class="editor-stack">
-          <template v-for="key in extraFieldKeys" :key="key">
-            <ConfigField
-              v-if="editor.templateKey === 'codex_oauth' && key === 'controller_model'"
-              class="codex-controller-model"
-              :label="fieldLabel(key)"
-              :description="fieldHint(key)"
-            >
-              <FormField kind="combobox"
-                v-model="editor.form[key]"
-                :aria-label="fieldLabel(key)"
-                :items="codexControllerModels"
-                :placeholder="codexAuth.status?.default_controller_model || '自动选择'"
-                variant="outlined"
-                density="comfortable"
-                clearable
-                hide-details="auto"
-              />
-            </ConfigField>
-
-            <div
-              v-else-if="fieldMeta(key).type === 'bool'"
-              class="setting-switch-card"
-            >
-              <div class="setting-switch-card__text">
-                <div class="setting-switch-card__title">
-                  {{ fieldLabel(key, key) }}
-                </div>
-                <div
-                  v-if="fieldHint(key)"
-                  class="setting-switch-card__desc"
-                >
-                  {{ fieldHint(key) }}
-                </div>
-              </div>
-              <v-switch
-                v-model="editor.form[key]"
+            <div class="inline-actions">
+              <v-btn
                 color="primary"
-                inset
-                hide-details
-              />
-            </div>
-
-            <ConfigField
-              v-else-if="
-                fieldMeta(key).type === 'string' &&
-                Array.isArray(fieldMeta(key).options)
-              "
-              :label="fieldLabel(key, key)"
-              :description="fieldHint(key)"
-            >
-              <FormField kind="select"
-                v-model="editor.form[key]"
-                :items="selectOptionsForField(key)"
-                item-title="title"
-                item-value="value"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-
-            <ConfigField
-              v-else-if="
-                fieldMeta(key).type === 'int' || fieldMeta(key).type === 'float'
-              "
-              :label="fieldLabel(key, key)"
-              :description="fieldHint(key)"
-            >
-              <FormField kind="text-field"
-                v-model.number="editor.form[key]"
-                type="number"
-                :min="fieldMeta(key).slider?.min"
-                :max="fieldMeta(key).slider?.max"
-                :step="fieldMeta(key).slider?.step || 1"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-
-            <ConfigField
-              v-else-if="fieldMeta(key).type === 'list'"
-              :label="fieldLabel(key, key)"
-              :description="fieldHint(key)"
-            >
-              <FormField kind="combobox"
-                v-model="editor.form[key]"
-                :items="fieldMeta(key).options || []"
-                placeholder="输入后按回车添加"
-                multiple
-                chips
-                closable-chips
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-
-            <ConfigField
-              v-else-if="
-                fieldMeta(key).editor_mode || fieldMeta(key).type === 'text'
-              "
-              :label="fieldLabel(key, key)"
-              :description="fieldHint(key)"
-              :badge="fieldMeta(key).editor_language === 'json' ? 'JSON' : ''"
-              :error="jsonError(key)"
-            >
-              <FormField kind="textarea"
-                v-model="editor.form[key]"
-                :placeholder="
-                  fieldMeta(key).editor_language === 'json'
-                    ? '填写合法的 JSON 内容'
-                    : '填写内容'
+                variant="tonal"
+                rounded="lg"
+                prepend-icon="$cloudDownload"
+                :loading="remote.loading"
+                :disabled="
+                  editor.templateKey === 'codex_oauth' && !canFetchCodexModels
                 "
-                rows="6"
-                auto-grow
-                variant="outlined"
-                hide-details
-                :class="{ 'mono-textarea': fieldMeta(key).editor_mode }"
-              />
-            </ConfigField>
+                @click="fetchRemoteModels"
+              >
+                刷新模型
+              </v-btn>
+            </div>
+          </div>
 
-            <ConfigField
-              v-else
-              :label="fieldLabel(key, key)"
-              :description="fieldHint(key)"
+          <FormField
+            kind="combobox"
+            :model-value="editor.form.available_models"
+            multiple
+            chips
+            closable-chips
+            :items="remote.models.map((m) => m.id)"
+            :return-object="false"
+            :delimiters="[',', '，']"
+            placeholder="搜索或输入模型 ID"
+            @update:model-value="setModels"
+            @paste="pasteModels"
+          >
+            <template #chip="{ props, item }"
+              ><v-chip
+                v-bind="props"
+                :color="missing.includes(item.value) ? 'warning' : undefined"
+                >{{ item.value
+                }}{{
+                  missing.includes(item.value) ? " · 远端未找到" : ""
+                }}</v-chip
+              ></template
             >
-              <FormField kind="text-field"
-                v-model="editor.form[key]"
-                placeholder="填写参数值"
-                variant="outlined"
-                density="comfortable"
-                hide-details="auto"
-              />
-            </ConfigField>
-          </template>
-        </div>
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
+          </FormField>
+          <v-alert
+            v-if="remote.error"
+            type="warning"
+            variant="tonal"
+            class="mt-3"
+            >{{ remote.error }}</v-alert
+          >
+        </section>
+      </template>
+      <template v-else>
+        <section class="stat-card panel-card">
+          <h3 class="section-title mb-4">网络连接</h3>
+          <div class="editor-stack">
+            <div class="editor-grid editor-grid--two">
+              <ConfigField
+                v-if="hasField('proxy')"
+                :label="fieldLabel('proxy', '代理地址')"
+                :description="fieldHint('proxy')"
+              >
+                <FormField
+                  kind="text-field"
+                  v-model="editor.form.proxy"
+                  placeholder="可选，例如: http://127.0.0.1:7890"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+              <ConfigField
+                v-if="hasField('timeout')"
+                :label="fieldLabel('timeout', '超时时间覆盖（秒）')"
+                :description="fieldHint('timeout')"
+              >
+                <FormField
+                  kind="text-field"
+                  v-model.number="editor.form.timeout"
+                  type="number"
+                  :min="0"
+                  :max="600"
+                  placeholder="0 表示继承全局运行控制设置"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
 
-    </template>
+              <ConfigField
+                v-if="
+                  hasField('max_retry_attempts') &&
+                  editor.form.retry_policy === 'legacy'
+                "
+                :label="fieldLabel('max_retry_attempts', '重试次数覆盖')"
+                :description="fieldHint('max_retry_attempts')"
+              >
+                <FormField
+                  kind="text-field"
+                  v-model.number="editor.form.max_retry_attempts"
+                  type="number"
+                  :min="0"
+                  :max="10"
+                  placeholder="0 表示继承全局运行控制设置"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+            </div>
+          </div>
+        </section>
 
-    <ProviderTransfer v-if="!editor.open" :providers="providers" @apply="applyTemplate" />
+        <ProviderAdvanced :form="editor.form" />
+        <!-- Section 5: Adapter-Specific Fields -->
+        <section v-if="extraFieldKeys.length" class="stat-card panel-card">
+          <h3 class="section-title mb-4">协议专属参数</h3>
+          <div class="editor-stack">
+            <template v-for="key in extraFieldKeys" :key="key">
+              <ConfigField
+                v-if="
+                  editor.templateKey === 'codex_oauth' &&
+                  key === 'controller_model'
+                "
+                class="codex-controller-model"
+                :label="fieldLabel(key)"
+                :description="fieldHint(key)"
+              >
+                <FormField
+                  kind="combobox"
+                  v-model="editor.form[key]"
+                  :aria-label="fieldLabel(key)"
+                  :items="codexControllerModels"
+                  :placeholder="
+                    codexAuth.status?.default_controller_model || '自动选择'
+                  "
+                  variant="outlined"
+                  density="comfortable"
+                  clearable
+                  hide-details="auto"
+                />
+              </ConfigField>
+
+              <div
+                v-else-if="fieldMeta(key).type === 'bool'"
+                class="setting-switch-card"
+              >
+                <div class="setting-switch-card__text">
+                  <div class="setting-switch-card__title">
+                    {{ fieldLabel(key, key) }}
+                  </div>
+                  <div v-if="fieldHint(key)" class="setting-switch-card__desc">
+                    {{ fieldHint(key) }}
+                  </div>
+                </div>
+                <v-switch
+                  v-model="editor.form[key]"
+                  color="primary"
+                  inset
+                  hide-details
+                />
+              </div>
+
+              <ConfigField
+                v-else-if="
+                  fieldMeta(key).type === 'string' &&
+                  Array.isArray(fieldMeta(key).options)
+                "
+                :label="fieldLabel(key, key)"
+                :description="fieldHint(key)"
+              >
+                <FormField
+                  kind="select"
+                  v-model="editor.form[key]"
+                  :items="selectOptionsForField(key)"
+                  item-title="title"
+                  item-value="value"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+
+              <ConfigField
+                v-else-if="
+                  fieldMeta(key).type === 'int' ||
+                  fieldMeta(key).type === 'float'
+                "
+                :label="fieldLabel(key, key)"
+                :description="fieldHint(key)"
+              >
+                <FormField
+                  kind="text-field"
+                  v-model.number="editor.form[key]"
+                  type="number"
+                  :min="fieldMeta(key).slider?.min"
+                  :max="fieldMeta(key).slider?.max"
+                  :step="fieldMeta(key).slider?.step || 1"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+
+              <ConfigField
+                v-else-if="fieldMeta(key).type === 'list'"
+                :label="fieldLabel(key, key)"
+                :description="fieldHint(key)"
+              >
+                <FormField
+                  kind="combobox"
+                  v-model="editor.form[key]"
+                  :items="fieldMeta(key).options || []"
+                  placeholder="输入后按回车添加"
+                  multiple
+                  chips
+                  closable-chips
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+
+              <ConfigField
+                v-else-if="
+                  fieldMeta(key).editor_mode || fieldMeta(key).type === 'text'
+                "
+                :label="fieldLabel(key, key)"
+                :description="fieldHint(key)"
+                :badge="fieldMeta(key).editor_language === 'json' ? 'JSON' : ''"
+                :error="jsonError(key)"
+              >
+                <FormField
+                  kind="textarea"
+                  v-model="editor.form[key]"
+                  :placeholder="
+                    fieldMeta(key).editor_language === 'json'
+                      ? '填写合法的 JSON 内容'
+                      : '填写内容'
+                  "
+                  rows="6"
+                  auto-grow
+                  variant="outlined"
+                  hide-details
+                  :class="{ 'mono-textarea': fieldMeta(key).editor_mode }"
+                />
+              </ConfigField>
+
+              <ConfigField
+                v-else
+                :label="fieldLabel(key, key)"
+                :description="fieldHint(key)"
+              >
+                <FormField
+                  kind="text-field"
+                  v-model="editor.form[key]"
+                  placeholder="填写参数值"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                />
+              </ConfigField>
+            </template>
+          </div></section></template
+    ></template>
     <!-- Choose Provider Template Dialog -->
     <v-dialog v-model="pickerOpen" max-width="820" scrollable>
       <v-card class="ig-dialog-card">
@@ -858,13 +760,13 @@
 
 <script setup>
 import ProviderKeys from "./ProviderKeys.vue";
-import {useProviderDiscovery} from "../../composables/useProviderDiscovery";
+import { useProviderDiscovery } from "../../composables/useProviderDiscovery";
 import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, onBeforeUnmount, reactive, ref } from "vue";
 import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
 import ProviderAdvanced from "./ProviderAdvanced.vue";
-import ProviderTransfer from "./ProviderTransfer.vue";
+
 import ConfigField from "./ConfigField.vue";
 
 const COMMON_KEYS = new Set([
@@ -879,25 +781,51 @@ const COMMON_KEYS = new Set([
 ]);
 
 const props = defineProps({
-  references: {type:Array, default:()=>[]},
+  references: { type: Array, default: () => [] },
   modelValue: { type: Array, default: () => [] },
   schema: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue", "rename", "models","jump"]);
-function providerRefs(provider){
- const keys=new Set((provider.available_models||[]).flatMap(id=>[provider.name+"/"+id,provider.model_profiles?.[id]?.logical_id || id]));
- return props.references.filter(r=>keys.has(r.value));
+const emit = defineEmits(["update:modelValue", "rename", "models", "jump"]);
+function providerRefs(provider) {
+  const keys = new Set(
+    (provider.available_models || []).flatMap((id) => [
+      provider.name + "/" + id,
+      provider.model_profiles?.[id]?.logical_id || id,
+    ]),
+  );
+  return props.references.filter((r) => keys.has(r.value));
 }
-function removalText(provider){
- const labels=providerRefs(provider).map(r=>r.label);
- return "将从草稿中删除供应商「"+provider.name+"」及其渠道。" + (labels.length?"关联配置："+labels.join("、"):"保存前可撤销。");
+function removalText(provider) {
+  const labels = providerRefs(provider).map((r) => r.label);
+  return (
+    "将从草稿中删除供应商「" +
+    provider.name +
+    "」及其渠道。" +
+    (labels.length ? "关联配置：" + labels.join("、") : "保存前可撤销。")
+  );
 }
 const notify = inject("notify", () => {});
 
 const pickerOpen = ref(false);
 
-const manualModelInput = ref("");
+const page = ref("basic");
+function setModels(values) {
+  editor.form.available_models = [
+    ...new Set(
+      values
+        .flatMap((v) => v.split(/[,，\n]+/))
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+function pasteModels(event) {
+  const text = event.clipboardData.getData("text");
+  if (!/[,，\n]/.test(text)) return;
+  event.preventDefault();
+  setModels([...(editor.form.available_models || []), text]);
+}
 const codexAuthUrlInput = ref(null);
 const duplicatingProvider = ref(null);
 
@@ -912,10 +840,8 @@ const remote = reactive({
   loading: false,
   fetched: false,
   error: "",
-  sourceUrl: "",
+
   models: [],
-  keyword: "",
-  filter: "all",
 });
 
 const codexAuth = reactive({
@@ -946,7 +872,11 @@ const reusableCodexCredentials = computed(() =>
       title: [
         credential.email || credential.account_id_masked,
         provider?.name || credential.account_id_masked,
-      ].filter((label, index, labels) => label && labels.indexOf(label) === index).join(" · "),
+      ]
+        .filter(
+          (label, index, labels) => label && labels.indexOf(label) === index,
+        )
+        .join(" · "),
       value: credential.provider_id,
     };
   }),
@@ -961,7 +891,13 @@ function newOAuthId() {
 function resetCodexAuthState() {
   editorVersion += 1;
   Object.assign(codexAuth, {
-    busy: "", status: null, reusable: [], limits: null, authorizeUrl: "", callbackInput: "", error: "",
+    busy: "",
+    status: null,
+    reusable: [],
+    limits: null,
+    authorizeUrl: "",
+    callbackInput: "",
+    error: "",
   });
 }
 
@@ -974,13 +910,14 @@ async function runCodexAction(action, payload = {}) {
   codexAuth.error = "";
   if (action === "usage") codexAuth.limits = null;
   try {
-    const result = action === "status"
-      ? await apiGet(path, { provider_id: providerId })
-      : await apiPost(path, {
-          provider_id: providerId,
-          proxy: editor.form.proxy || "",
-          ...payload,
-        });
+    const result =
+      action === "status"
+        ? await apiGet(path, { provider_id: providerId })
+        : await apiPost(path, {
+            provider_id: providerId,
+            proxy: editor.form.proxy || "",
+            ...payload,
+          });
     if (editorVersion !== version) return;
     if (action === "usage") {
       codexAuth.limits = result.limits || [];
@@ -1011,9 +948,9 @@ async function runCodexAction(action, payload = {}) {
 function usageWindowLabel(limit) {
   const seconds = limit.limit_window_seconds;
   if (seconds > 0) {
-    if (seconds % 86400 === 0) return (seconds / 86400) + " 天额度";
-    if (seconds % 3600 === 0) return (seconds / 3600) + " 小时额度";
-    if (seconds % 60 === 0) return (seconds / 60) + " 分钟额度";
+    if (seconds % 86400 === 0) return seconds / 86400 + " 天额度";
+    if (seconds % 3600 === 0) return seconds / 3600 + " 小时额度";
+    if (seconds % 60 === 0) return seconds / 60 + " 分钟额度";
   }
   return limit.key === "primary_window" ? "主要额度" : "次要额度";
 }
@@ -1058,13 +995,22 @@ async function copyCodexAuthorizeUrl() {
 onBeforeUnmount(resetCodexAuthState);
 
 const providers = computed(() => props.modelValue || []);
-const query=ref("");
-const filtered=computed(()=>providers.value.map((item,index)=>({item,index})).filter(({item})=>
-  [item.name,templateTitle(item.__template_key),...(item.available_models||[])].join(" ").toLowerCase().includes(query.value?.trim().toLowerCase()||"")
-));
-const templates = computed(
-  () => props.schema?.api_providers?.templates || {},
+const query = ref("");
+const filtered = computed(() =>
+  providers.value
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) =>
+      [
+        item.name,
+        templateTitle(item.__template_key),
+        ...(item.available_models || []),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.value?.trim().toLowerCase() || ""),
+    ),
 );
+const templates = computed(() => props.schema?.api_providers?.templates || {});
 
 const currentTemplateItems = computed(
   () => templates.value?.[editor.templateKey]?.items || {},
@@ -1140,12 +1086,21 @@ const canSaveEditor = computed(() => {
   return true;
 });
 
-const {addedIds,missing,selectedModelSet,isModelSelected,toggleModelSelection,removeSelectedModel,addManualModels,remoteFilterTabs,filteredRemoteModels,selectAllFilteredRemote,unselectAllFilteredRemote,resetRemoteState,fetchRemoteModels}=useProviderDiscovery(editor,remote,codexAuth,manualModelInput,notify,()=>editorVersion);
-
+const { missing, resetRemoteState, fetchRemoteModels } = useProviderDiscovery(
+  editor,
+  remote,
+  codexAuth,
+  notify,
+  () => editorVersion,
+);
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
-  const form = { retry_policy:"legacy", ...(templateKey==="custom_http"?{request_mode:"sync"}:{}),
-    ...JSON.parse(JSON.stringify(existing || {})), __template_key: templateKey };
+  const form = {
+    retry_policy: "legacy",
+    ...(templateKey === "custom_http" ? { request_mode: "sync" } : {}),
+    ...JSON.parse(JSON.stringify(existing || {})),
+    __template_key: templateKey,
+  };
   if (templateKey === "codex_oauth") {
     form.__oauth_id = existing?.__oauth_id || newOAuthId();
   }
@@ -1167,34 +1122,32 @@ function buildDefaultForm(templateKey, existing = null) {
   return form;
 }
 
-function applyTemplate(item,index) {
-  const next=[...providers.value];
-  next[index<0?next.length:index]=buildDefaultForm(item.__template_key,item);
-  emit("update:modelValue",next);
-  notify("已写入草稿");
-}
-
 const originalForm = ref("");
-const dirty = computed(() => editor.open &&
-  (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value));
-const preview=computed(()=>{
- const result=[...providers.value]
- result[editor.index<0?result.length:editor.index]=editor.form
- return result
-})
+const dirty = computed(
+  () =>
+    editor.open &&
+    (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value),
+);
+const preview = computed(() => {
+  const result = [...providers.value];
+  result[editor.index < 0 ? result.length : editor.index] = editor.form;
+  return result;
+});
 defineExpose({ preview, dirty, saveEditor, closeEditor });
 
 function startCreate(templateKey) {
   pickerOpen.value = false;
 
-  manualModelInput.value = "";
+  page.value = "basic";
   resetRemoteState();
   resetCodexAuthState();
   editor.index = -1;
   editor.templateKey = templateKey;
   editor.form = buildDefaultForm(templateKey);
   if (!editor.form.name) {
-    editor.form.name = templateTitle(templateKey).replace(/接口.*$/, "").trim();
+    editor.form.name = templateTitle(templateKey)
+      .replace(/接口.*$/, "")
+      .trim();
   }
   editor.open = true;
   if (templateKey === "codex_oauth") runCodexAction("status");
@@ -1206,7 +1159,7 @@ function openEdit(index) {
     return;
   }
 
-  manualModelInput.value = "";
+  page.value = "basic";
   resetRemoteState();
   resetCodexAuthState();
   editor.index = index;
@@ -1303,22 +1256,54 @@ function saveEditor(silent = false) {
     }
   }
   try {
-    for(const k of ["discovery_json","submit_json","poll_json","result_json","cancel_json","edit_json","download_headers_json"]){
-      if(!cleaned[k])continue;
-      const value=JSON.parse(cleaned[k]);
-      if(!value||Array.isArray(value)||typeof value!=="object")throw Error(k+" 应为 JSON 对象");
+    for (const k of [
+      "discovery_json",
+      "submit_json",
+      "poll_json",
+      "result_json",
+      "cancel_json",
+      "edit_json",
+      "download_headers_json",
+    ]) {
+      if (!cleaned[k]) continue;
+      const value = JSON.parse(cleaned[k]);
+      if (!value || Array.isArray(value) || typeof value !== "object")
+        throw Error(k + " 应为 JSON 对象");
     }
-    if(cleaned.request_mode==="async"){
-      const poll=JSON.parse(cleaned.poll_json||"{}");
-      if(!JSON.parse(cleaned.submit_json||"{}").task_id_path||!poll.endpoint||!poll.status_path)throw Error("异步模式需要 task_id_path、轮询 endpoint 与 status_path");
+    if (cleaned.request_mode === "async") {
+      const poll = JSON.parse(cleaned.poll_json || "{}");
+      if (
+        !JSON.parse(cleaned.submit_json || "{}").task_id_path ||
+        !poll.endpoint ||
+        !poll.status_path
+      )
+        throw Error("异步模式需要 task_id_path、轮询 endpoint 与 status_path");
     }
-    if(providers.value.some((p,i)=>i!==editor.index&&p.name===cleaned.name))throw Error("供应商名称重复");
-    for(const key of ["min_interval_ms","retry_count","retry_backoff_ms","task_timeout","max_inflight","max_requests"])if(cleaned[key]==="")delete cleaned[key];
-    for(const row of Object.values(cleaned.model_profiles||{})){
-      if(typeof row.parameters==="string")throw Error("扩展参数应为 JSON 对象");
-      for(const key of Object.keys(row))if(row[key]==null||row[key]==="")delete row[key];
+    if (
+      providers.value.some(
+        (p, i) => i !== editor.index && p.name === cleaned.name,
+      )
+    )
+      throw Error("供应商名称重复");
+    for (const key of [
+      "min_interval_ms",
+      "retry_count",
+      "retry_backoff_ms",
+      "task_timeout",
+      "max_inflight",
+      "max_requests",
+    ])
+      if (cleaned[key] === "") delete cleaned[key];
+    for (const row of Object.values(cleaned.model_profiles || {})) {
+      if (typeof row.parameters === "string")
+        throw Error("扩展参数应为 JSON 对象");
+      for (const key of Object.keys(row))
+        if (row[key] == null || row[key] === "") delete row[key];
     }
-  } catch(e) {if (!silent) notify(e.message,"error");return false}
+  } catch (e) {
+    if (!silent) notify(e.message, "error");
+    return false;
+  }
   const next = [...providers.value];
   if (editor.index >= 0) {
     const old = next[editor.index].name;
@@ -1462,7 +1447,8 @@ function saveEditor(silent = false) {
 }
 
 .editor-header__left {
-  min-width:0;overflow-wrap:anywhere;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1502,208 +1488,6 @@ function saveEditor(silent = false) {
 
 .editor-grid--two {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-}
-
-.manual-add-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-.manual-add-row :deep(.v-input) {
-  flex: 1 1 280px;
-}
-
-.selected-models-wrap {
-  padding: 16px 18px;
-  border-radius: 14px;
-  border: 1px solid var(--stats-border);
-  background: rgba(var(--v-theme-on-surface), 0.025);
-}
-
-.selected-models-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.selected-models-label {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--stats-muted);
-}
-
-.selected-models-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.selected-model-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px 6px 12px;
-  border-radius: 10px;
-  background: var(--stats-surface);
-  border: 1px solid var(--stats-border-strong);
-  font-size: 13px;
-  color: var(--stats-text);
-}
-
-.selected-model-tag__remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--stats-muted);
-  cursor: pointer;
-}
-
-.selected-model-tag__remove:hover {
-  background: var(--stats-error-soft);
-  color: rgb(var(--v-theme-error));
-}
-
-/* Remote Model Picker */
-.remote-picker {
-  margin-top: 20px;
-  padding: 20px;
-  border-radius: 16px;
-  border: 1px solid rgba(var(--v-theme-primary), 0.28);
-  background: rgba(var(--v-theme-primary), 0.035);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.remote-picker__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.remote-picker__title {
-  font-size: 15.5px;
-  font-weight: 650;
-  color: var(--stats-text);
-}
-
-.remote-picker__url {
-  margin-top: 3px;
-  font-size: 12.5px;
-  color: var(--stats-muted);
-  word-break: break-all;
-}
-
-.remote-picker__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.remote-picker__search {
-  flex: 1 1 260px;
-  max-width: 420px;
-}
-
-.remote-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 10px;
-  max-height: 360px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.remote-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease;
-}
-
-.remote-item:hover {
-  border-color: rgb(var(--v-theme-primary));
-}
-
-.remote-item--selected {
-  border-color: rgb(var(--v-theme-primary));
-  background: var(--stats-soft);
-}
-
-.remote-item__check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: 6px;
-  border: 1.5px solid var(--stats-border-strong);
-  background: transparent;
-  color: #ffffff;
-  flex-shrink: 0;
-}
-
-.remote-item__check--on {
-  border-color: rgb(var(--v-theme-primary));
-  background: rgb(var(--v-theme-primary));
-}
-
-.remote-item__body {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.remote-item__id {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--stats-text);
-  word-break: break-all;
-}
-
-.remote-item__meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.remote-tag {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: rgba(var(--v-theme-on-surface), 0.07);
-  color: var(--stats-muted);
-}
-
-.remote-tag--img {
-  background: var(--stats-success-soft);
-  color: rgb(var(--v-theme-success));
 }
 
 .mono-textarea :deep(textarea) {

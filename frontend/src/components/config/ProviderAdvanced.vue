@@ -1,80 +1,77 @@
 <template>
   <section class="stat-card panel-card">
     <h3 class="section-title mb-3">连接与调度</h3>
-    <v-expansion-panels variant="accordion">
-      <v-expansion-panel title="调度与重试">
-        <v-expansion-panel-text>
-          <div class="advanced-grid">
-            <FormField kind="text-field"
-              v-model="form.schedule_group"
-              label="调度分组（默认按供应商）"
-            />
-            <FormField kind="select"
-              v-model="form.retry_policy"
-              :items="policies"
-              label="重试策略"
-            />
-            <FormField kind="text-field"
-              v-for="(label, k) in schedule"
-              :key="k"
-              v-model.number="form[k]"
-              :label="label"
-              type="number"
-              min="0"
-            />
-          </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-      <v-expansion-panel title="模型发现 · 自定义映射">
-        <v-expansion-panel-text>
-          <v-switch
-            v-model="form.track_availability"
-            label="标记已发现后下架的模型（保留手工配置）"
-            color="primary"
-            hide-details
-          />
-          <p>
-            留空使用内置拉取方式，填写后请在上方手动拉取。仅使用可信的模型列表接口。
-          </p>
-          <FormField kind="textarea"
-            v-model="form.discovery_json"
-            label="发现请求 JSON"
-            class="mt-3"
-            placeholder='{"endpoint":"/v1/models","list_path":"data","id_path":"id"}'
-          />
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
-    <template v-if="form.__template_key === 'custom_http'">
-      <FormField kind="select"
-        v-model="form.request_mode"
-        class="mt-5"
-        label="HTTP 请求模式"
-        :items="['sync', 'async']"
+    <div class="advanced-grid">
+      <FormField
+        kind="text-field"
+        v-model="form.schedule_group"
+        label="调度分组"
       />
-      <p class="section-subtitle mb-3">
-        提交沿用下方适配器请求配置。阶段 JSON 仅填写覆盖项；密钥请使用 {api_key}
-        占位符。
-      </p>
-      <v-expansion-panels variant="accordion">
-        <v-expansion-panel v-for="(label, k) in stages" :key="k" :title="label">
-          <v-expansion-panel-text>
-            <FormField kind="textarea"
-              v-model="form[k]"
-              rows="5"
-              label="JSON 对象"
-              variant="outlined"
-            />
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
-    </template>
+      <FormField
+        kind="select"
+        v-model="form.retry_policy"
+        :items="policies"
+        label="重试策略"
+      />
+      <FormField
+        kind="text-field"
+        v-for="(label, k) in schedule"
+        :key="k"
+        v-model.number="form[k]"
+        :label="label"
+        type="number"
+        min="0"
+      />
+    </div>
+    <FormField
+      kind="text-field"
+      v-model="endpoint"
+      label="模型列表端点"
+      placeholder="使用协议默认地址"
+      class="mt-4"
+    />
+  </section>
+  <section
+    class="stat-card panel-card"
+    v-if="form.__template_key === 'custom_http'"
+  >
+    <h3 class="section-title">请求配置</h3>
+
+    <FormField
+      kind="select"
+      v-model="form.request_mode"
+      class="mt-5"
+      label="HTTP 请求模式"
+      :items="['sync', 'async']"
+    />
+    <p class="text-body-2 my-3">
+      提交沿用下方适配器请求配置。阶段 JSON 仅填写覆盖项；密钥请使用 {api_key}
+      占位符。
+    </p>
+    <FormField
+      kind="textarea"
+      v-for="(label, k) in stages"
+      :key="k"
+      :label="label"
+      class="mt-4"
+      v-model="form[k]"
+      rows="5"
+    />
   </section>
 </template>
 
 <script setup>
 import { computed } from "vue";
 const props = defineProps({ form: Object });
+const endpoint = computed({
+  get: () => JSON.parse(props.form.discovery_json || "{}").endpoint || "",
+  set: (value) => {
+    const spec = JSON.parse(props.form.discovery_json || "{}");
+    props.form.discovery_json = value.trim()
+      ? JSON.stringify({ ...spec, endpoint: value.trim() })
+      : "";
+  },
+});
 const policies = [
   { title: "兼容原配置", value: "legacy" },
   { title: "继承全局", value: "inherit" },

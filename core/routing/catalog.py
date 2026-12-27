@@ -75,14 +75,6 @@ def model_row(provider, model, *, sources=None):
         ),
         {},
     )
-    if (
-        provider.extra.get("track_availability")
-        and model in provider.extra.get("discovered_ids", [])
-        and not any(
-            item.get("id") == model for item in provider.extra.get("model_cache", [])
-        )
-    ):
-        remote = {"enabled": False}
     logical = manual.get("logical_id") or model
     if not isinstance(logical, str):
         raise ModelConfigError("逻辑模型 ID 应为文本")
