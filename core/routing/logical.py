@@ -3,11 +3,7 @@
 SHARED_FIELDS = frozenset(
     {
         "display_name",
-        "description",
         "aliases",
-        "tags",
-        "auto_select",
-        "selectable",
         "references",
         "min_refs",
         "max_refs",

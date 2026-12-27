@@ -14,13 +14,11 @@ class ModelConfigError(ValueError):
 
 
 AUTO = {"自动", "auto"}
-LISTS = ("aliases", "tags", "aspect_ratios", "resolutions")
+LISTS = ("aliases", "aspect_ratios", "resolutions")
 SWITCHES = (
     "supports_ratio",
     "supports_resolution",
     "supports_pixels",
-    "auto_select",
-    "selectable",
     "enabled",
     "text_to_image",
     "edit",
@@ -195,7 +193,7 @@ def profiles(providers):
                     raise ModelConfigError(f"{key} 默认尺寸必须在原生尺寸列表内")
                 if mode == "fixed" and not data["sizes"]:
                     raise ModelConfigError(f"{key} 固定模式需填写原生尺寸")
-            for field in ("display_name", "description"):
+            for field in ("display_name",):
                 if not isinstance(row.get(field, ""), str):
                     raise ModelConfigError(f"{key} {field} 应为文本")
                 data[field] = row.get(field, "")[:500]
@@ -233,9 +231,7 @@ def profiles(providers):
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
                 ),
-                auto_select=row.get("auto_select", False),
                 enabled=row.get("enabled", True),
-                selectable=row.get("selectable", True),
                 gif=row.get(
                     "gif",
                     provider.type == AdapterType.OPENAI
@@ -264,6 +260,12 @@ def profiles(providers):
             if not isinstance(logical, str) or not logical.strip():
                 raise ModelConfigError(f"{key} 逻辑模型 ID 无效")
             data["logical_id"] = logical.strip()
+            if not provider.api_keys and provider.type not in (
+                AdapterType.CODEX_OAUTH,
+                AdapterType.COMFYUI,
+                AdapterType.CUSTOM_HTTP,
+            ):
+                data["_unavailable"] = "未配置 API Key"
             result[key] = data
     return result
 
@@ -387,56 +389,3 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
         ):
             return f"尺寸不支持，可用值: {', '.join(profile[field])}"
     return ""
-
-
-def matched_terms(profile, prompt):
-    """ASCII words match tokens, CJK labels can occur within a sentence."""
-    hits = {}
-    text = prompt.casefold()
-    for term in profile["tags"] + profile["aliases"]:
-        word = term.strip().casefold()
-        if not word:
-            continue
-        if word.isascii():
-            found = re.search(
-                r"(?<![a-z0-9_])" + re.escape(word) + r"(?![a-z0-9_])", text
-            )
-        else:
-            found = word in text
-        if found:
-            hits.setdefault(word, term)
-    return list(hits.values())
-
-
-def rank_models(
-    catalog,
-    prompt,
-    current,
-    count,
-    gif,
-    ratio,
-    resolution,
-    *,
-    prefer_session=False,
-    strategy="match",
-    pixels="",
-    edit=False,
-):
-    def score(key):
-        p = catalog[key]
-        matches = 0 if strategy == "priority" else len(matched_terms(p, prompt))
-        return matches, p["priority"], prefer_session and key == current
-
-    return sorted(
-        (
-            key
-            for key, p in catalog.items()
-            if p["auto_select"]
-            and p["selectable"]
-            and not incompatible(
-                p, count, gif, ratio, resolution, edit=edit, pixels=pixels
-            )
-        ),
-        key=score,
-        reverse=True,
-    )

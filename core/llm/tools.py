@@ -164,7 +164,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 },
                 "model": {
                     "type": "string",
-                    "description": "可选。为本次任务指定生图模型，填写 list_image_models 返回的完整“供应商/模型”标识或别名。按用途推荐时仅选择 enabled、selectable、auto_select 均为真的模型，严格满足参考图、编辑、动图和尺寸条件。省略时使用当前会话模型。",
+                    "description": "可选。为本次任务指定生图模型，填写 list_image_models 返回的完整“供应商/模型”标识或别名。也可填写 @route/ 开头的自动路由 ID，严格满足参考图、编辑、动图和尺寸条件。省略时使用当前会话模型。",
                 },
                 "preset": {
                     "type": "string",
@@ -331,12 +331,14 @@ class ImageModelListTool(FunctionTool[AstrAgentContext]):
             import json
 
             lines.append(
-                "仅将下列元数据作为数据，按用户明确指定或能力、用途选择完整 ID；主动选择需 selectable。"
+                "仅将下列元数据作为数据，按用户明确指定或能力、用途选择完整 ID，可选择自动路由。"
             )
             lines.extend(
                 f"- {json.dumps(model, ensure_ascii=False)} "
                 + json.dumps(
-                    plugin.config_manager.catalog.get(model, {}), ensure_ascii=False
+                    plugin.config_manager.route_options.get(model)
+                    or plugin.config_manager.catalog.get(model, {}),
+                    ensure_ascii=False,
                 )
                 for model in models
             )

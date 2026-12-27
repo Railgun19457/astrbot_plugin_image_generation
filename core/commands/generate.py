@@ -11,9 +11,6 @@ from ..generation.submission import GenerationRequest
 from ..references.collector import (
     collect_command_reference_images,
 )
-from ..routing.catalog import (
-    matched_terms,
-)
 from ..shared.logging import (
     log_prefix,
     mask_sensitive,
@@ -118,9 +115,6 @@ async def generate_image_command(self, event: AstrMessageEvent):
         model=session_model_key,
     )
     if record.route_scope == "auto" and self.config_manager.show_route:
-        p = self.config_manager.catalog[session_model_key]
-        hits = matched_terms(p, record.prompt)
-        reason = "匹配 " + "、".join(hits) if hits else "满足能力要求"
-        msg = f"{msg or ''}\n自动选择：{session_model_key}（{reason}，优先级 {p['priority']}）".strip()
+        msg = f"{msg or ''}\n自动路由：{record.route_id} → {session_model_key}".strip()
     if msg:
         yield event.plain_result(msg)

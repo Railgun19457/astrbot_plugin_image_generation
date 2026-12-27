@@ -86,7 +86,6 @@
                   <ModelSelector
                     v-model="row.parameters.model"
                     :config="config"
-                    automatic
                   />
                   <FormField
                     kind="text-field"

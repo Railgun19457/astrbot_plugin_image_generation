@@ -189,7 +189,8 @@ class GenerationTask:
     native_size: str = ""
     model_locked: bool = False
     route_scope: str = "configured"
-    auto_candidates: tuple[str, ...] = ()
+    route_id: str = ""
+    route_path: tuple[str, ...] = ()
     requested_pixels: str = ""
 
     strict_edit: bool = False

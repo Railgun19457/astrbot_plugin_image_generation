@@ -25,7 +25,7 @@ class ParsedCommand:
     personas: tuple[str, ...] = ()
 
 
-def name_index(catalog, presets, personas):
+def name_index(catalog, presets, personas, routes=None):
     index = {}
 
     def add(kind, name, key):
@@ -50,6 +50,9 @@ def name_index(catalog, presets, personas):
                     if k != "模型"
                 },
             }
+    for id, route in (routes or {}).items():
+        for alias in ("@route/" + id, id, route.get("display_name")):
+            add("模型", alias, "@route/" + id)
     for kind, entries in (("预设", presets), ("人设", personas)):
         for name in entries:
             add(kind, name, name)
@@ -113,7 +116,7 @@ def defaults(raw, index):
                 raise ValueError("编辑和 GIF 参数须为开关")
         elif key != "count" and not isinstance(value, str):
             raise ValueError("快捷指令参数须为文本")
-    if "model" in data and data["model"] != "自动":
+    if "model" in data and data["model"].casefold() not in ("自动", "auto"):
         data["named_model"] = True
         data["model"] = resolve(index, data["model"], "模型")[1]
     if "pixels" in data:
@@ -163,7 +166,7 @@ def parse_command(text, index, shortcut=None):
             key, value = "pixels", normalize_size(value)
         elif value.casefold() in ("gif", "编辑"):
             key, value = ("edit" if value == "编辑" else "gif"), True
-        elif value == "自动":
+        elif value.casefold() in ("自动", "auto"):
             key = "model"
         else:
 

@@ -37,7 +37,7 @@
             :description="modelHint"
             class="params-grid__model"
           >
-            <ModelSelector v-model="form.model" :options="modelOptions" :automatic="pluginState?.auto_route"
+            <ModelSelector v-model="form.model" :options="modelOptions" 
               :placeholder="'跟随模板或默认模型 · '+inheritedModel" label="生成模型" />
           </ConfigField>
 
@@ -407,7 +407,7 @@ const selectedModelCapabilities = computed(() => {
  const state=props.pluginState || {};
  const caps=state.model_capabilities || {};
  if(caps[key])return caps[key];
- const matches=Object.entries(state.model_channels||{}).filter(([,id])=>id.toLowerCase()===key.toLowerCase() || key==="自动").map(([channel])=>caps[channel]).filter(Boolean);
+ const matches=Object.entries(state.model_channels||{}).filter(([,id])=>id.toLowerCase()===key.toLowerCase() || state.routes?.[key]).map(([channel])=>caps[channel]).filter(Boolean);
  if(!matches.length)return state;
  return Object.fromEntries(Object.keys(matches[0]).map(field=>[field,matches.some(c=>c[field])]));
 });
@@ -428,8 +428,9 @@ const modelOptions = computed(() => {
  for(const id of Object.values(channels)) if(id)groups.set(id.toLowerCase(),id);
  return [
    {title:"跟随模板或默认模型 · "+inheritedModel.value,value:""},
-   ...[...groups.values()].map(id=>({title:id,value:id,subtitle:"逻辑模型"})),
-   ...Object.keys(channels).map(key=>({title:key,value:key,subtitle:"指定供应商"})),
+   ...Object.entries(state.routes||{}).map(([value,r])=>({value,title:r.display_name,subtitle:"自动路由 · "+value.slice(7)})),
+   ...[...groups.values()].map(id=>({title:state.model_names?.[Object.keys(channels).find(k=>channels[k]===id)]||id,value:id,subtitle:"逻辑模型"})),
+   ...Object.keys(channels).map(key=>({title:state.model_names?.[key]?key.split("/")[0]+" / "+state.model_names[key]:key,value:key,subtitle:"指定供应商"})),
  ];
 });
 const modelHint = computed(() =>

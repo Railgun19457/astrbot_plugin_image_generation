@@ -50,6 +50,8 @@ class SessionRouter:
             A `(model_key, adapter_config)` tuple.
         """
         explicit = str(explicit_model or "").strip()
+        if explicit.startswith("@route/"):
+            return explicit, None
         if explicit:
             cfg = self.config_manager.resolve_adapter_config(
                 explicit,
@@ -60,6 +62,8 @@ class SessionRouter:
                 return ImageGeneratorPool.model_key(cfg), cfg
 
         session_override = self.session_model_store.get(unified_msg_origin)
+        if session_override and session_override.startswith("@route/"):
+            return session_override, None
         if session_override:
             cfg = self.config_manager.resolve_adapter_config(
                 session_override,
@@ -69,6 +73,8 @@ class SessionRouter:
             if cfg is not None:
                 return ImageGeneratorPool.model_key(cfg), cfg
 
+        if self.config_manager.default_choice.startswith("@route/"):
+            return self.config_manager.default_choice, None
         default_cfg = self.config_manager.adapter_config
         if default_cfg is None:
             return "", None
@@ -97,7 +103,7 @@ class SessionRouter:
         effective_model = global_model
         if unified_msg_origin:
             effective_model, _ = self.resolve_session_model(unified_msg_origin)
-        return self.config_manager.available_models, effective_model, global_model
+        return self.config_manager.choices, effective_model, global_model
 
     def prepare_generation_model(
         self,
@@ -124,9 +130,6 @@ class SessionRouter:
         code = "model_not_found"
         for key in keys:
             if key and key not in self.config_manager.available_models:
-                continue
-            if key and model != key and not catalog[key]["selectable"]:
-                reason = "模型不允许主动选择"
                 continue
             if key and requirements is not None:
                 mismatch = incompatible(catalog[key], **requirements)
@@ -167,7 +170,7 @@ class SessionRouter:
         if not normalized_model:
             self.session_model_store.delete(umo)
             return ""
-        if normalized_model not in self.config_manager.available_models:
+        if normalized_model not in self.config_manager.choices:
             raise ValueError(f"未知模型: {normalized_model}")
         self.session_model_store.set(umo, normalized_model)
         return normalized_model

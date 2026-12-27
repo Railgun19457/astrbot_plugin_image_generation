@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from ..audit.safety import SafetyAuditor
-from ..routing.policy import automatic, select_auto
+from ..routing.policy import route_id, select_auto
 from .options import is_explicit_size
 from .preparation import check_admission, prepare_prompt
 
@@ -73,7 +73,8 @@ class GenerationRequest:
     requested_model: str | None = None
     named_model: bool = False
     selection_source: str = ""
-    auto_candidates: tuple[str, ...] = ()
+    route_id: str = ""
+    route_path: tuple[str, ...] = ()
 
 
 @dataclass
@@ -141,7 +142,14 @@ class GenerationService:
             if choice
             else "default"
         )
-        auto = not request.named_model and automatic(cfg, choice)
+        if not choice:
+            bound = self.router.session_model_store.get(scope)
+            if bound:
+                choice = bound
+                source = "session"
+            else:
+                choice = cfg.default_choice
+        auto = route_id(cfg, choice or "")
         generator = None
         if not auto:
             try:
@@ -149,9 +157,16 @@ class GenerationService:
                     scope, requested_model=choice
                 )
             except GenerationTaskCreationError as exc:
-                if source == "template":
+                if source in ("template", "session") or (
+                    source == "default" and choice
+                ):
                     raise GenerationTaskCreationError(
-                        exc.code, "模板绑定模型不可用：" + exc.message
+                        exc.code,
+                        {"session": "会话", "template": "模板", "default": "全局"}[
+                            source
+                        ]
+                        + "绑定模型不可用："
+                        + exc.message,
                     ) from exc
                 raise
         await check_admission(
@@ -167,21 +182,49 @@ class GenerationService:
         images = await collect(
             refs, generator if not choice or choice in cfg.catalog else None
         )
-        candidates = ()
+        path = ()
         if auto:
-            key, candidates = select_auto(
-                self,
-                scope,
-                prompt,
-                len(images),
-                request.gif_requested,
-                ratio,
-                resolution,
-                edit=request.strict_edit,
-                pixels=request.pixels,
+            key, path = select_auto(
+                cfg,
+                auto,
+                dict(
+                    prompt=request.prompt or "",
+                    merged=prompt,
+                    references=len(images),
+                    count=count,
+                    gif=request.gif_requested,
+                    ratio=request.aspect_ratio or ratio,
+                    resolution=request.resolution or resolution,
+                    edit=request.strict_edit,
+                    pixels=request.pixels,
+                    presets=presets,
+                    personas=personas,
+                    source={"指令": "指令", "LLM工具": "LLM", "Page": "WebUI"}.get(
+                        request.source, "API"
+                    ),
+                    session=scope,
+                    user=sender,
+                    session_type="群聊"
+                    if (event.get_group_id() if event else request.group_id)
+                    else "私聊",
+                ),
             )
             choice = key
             source = "auto"
+        elif source in ("default", "session") and choice and choice not in cfg.catalog:
+            _, key = self.router.prepare_generation_model(
+                scope,
+                requested_model=choice,
+                requirements=dict(
+                    count=len(images),
+                    gif=request.gif_requested,
+                    ratio=ratio,
+                    resolution=resolution,
+                    edit=request.strict_edit,
+                    pixels=request.pixels,
+                ),
+            )
+            choice = key
         prepared = replace(
             request,
             prompt=prompt,
@@ -194,7 +237,8 @@ class GenerationService:
             model=key,
             requested_model=choice,
             selection_source=source,
-            auto_candidates=candidates,
+            route_id=auto,
+            route_path=path,
             sender_id=sender,
             caller_type=caller,
         )
@@ -279,14 +323,8 @@ class GenerationService:
         profile = self.config_manager.catalog.get(current_model)
         native_size = ""
         if profile:
-            if not profile["enabled"] or (
-                intent.requested_model
-                and not profile["selectable"]
-                and not intent.is_usage_limit_admin
-            ):
-                raise GenerationTaskCreationError(
-                    "rejected", "模型已停用或不允许主动选择"
-                )
+            if not profile["enabled"]:
+                raise GenerationTaskCreationError("rejected", "模型已停用")
             cfg = resolved_generator.adapter_config
             if (
                 intent.requested_model
@@ -346,7 +384,8 @@ class GenerationService:
                 native_size=native_size,
                 model_locked=route_scope == "pinned",
                 route_scope=route_scope,
-                auto_candidates=intent.auto_candidates,
+                route_id=intent.route_id,
+                route_path=intent.route_path,
                 requested_pixels=intent.pixels,
                 strict_edit=intent.strict_edit,
                 preset=preset,

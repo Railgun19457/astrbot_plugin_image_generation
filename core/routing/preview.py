@@ -1,53 +1,69 @@
 """Dry-run only: no generator, remote discovery, quota or network calls."""
 
-from .catalog import incompatible, matched_terms, rank_models, route_keys, select_size
+from .auto.engine import evaluate
+from .auto.validation import validate_graph, PREFIX
+from .catalog import route_keys
 
 
 def preview(catalog, query, routing):
-    count = int(query.get("references", 0))
-    if count < 0:
-        raise ValueError("参考图数量不能为负")
-    current = query.get("current", "")
-    current = next(
-        iter(route_keys(catalog, current, routing.get("model_order", []))), current
-    )
-    args = (
-        count,
-        bool(query.get("gif")),
-        query.get("ratio", ""),
-        query.get("resolution", ""),
-    )
-    opts = dict(edit=bool(query.get("edit")), pixels=query.get("pixels", ""))
-    ranked = rank_models(
-        catalog,
-        str(query.get("prompt", "")),
-        current,
-        *args,
-        **opts,
-        strategy=routing.get("strategy", "match"),
-        prefer_session=routing.get("prefer_session", True),
-    )
-    rows = []
-    for key, p in catalog.items():
-        reason = incompatible(p, *args, **opts)
-        if not reason and not p["selectable"]:
-            reason = "禁止主动选择"
-        if not reason and not p["auto_select"]:
-            reason = "未加入自动选模"
-        rows.append(
-            dict(
-                model=key,
-                logical_id=p["logical_id"],
-                reason=reason,
-                matches=[]
-                if routing.get("strategy") == "priority"
-                else matched_terms(p, str(query.get("prompt", ""))),
-                priority=p["priority"],
-                rank=ranked.index(key) + 1 if key in ranked else 0,
-                size="" if reason else select_size(p, args[2], args[3], opts["pixels"]),
-            )
+    graph = routing["routes"][query["route"]]
+    validate_graph(graph, catalog)
+    order = routing.get("model_order", [])
+    result = evaluate(graph, catalog, query, order)
+    key = result["model"]
+    plan = []
+    if key:
+        if routing.get("enable_cross_channel_retry"):
+            plan.extend(route_keys(catalog, catalog[key]["logical_id"], order))
+        if routing.get("enable_fallback_models"):
+            for choice in routing.get("model_fallbacks", {}).get(key) or routing.get(
+                "fallback_models", []
+            ):
+                keys = route_keys(catalog, choice, order)
+                plan.extend(
+                    keys if routing.get("enable_cross_channel_retry") else keys[:1]
+                )
+    from .catalog import incompatible
+
+    result["alternatives"] = [
+        k
+        for k in dict.fromkeys(plan)
+        if k != key
+        and not catalog[k].get("_unavailable")
+        and not incompatible(
+            catalog[k],
+            int(query.get("references", 0)),
+            query.get("gif", False),
+            query.get("ratio", ""),
+            query.get("resolution", ""),
+            edit=query.get("edit", False),
+            pixels=query.get("pixels", ""),
         )
-    return sorted(rows, key=lambda row: row["rank"] or len(rows) + 1)
+    ]
+    if routing.get("max_attempts"):
+        result["alternatives"] = result["alternatives"][
+            : max(0, int(routing["max_attempts"]) - 1)
+        ]
+    return result
+
+
+def validate_bindings(cfg, routes, sessions):
+    keys = [cfg["generation"].get("model"), *sessions.values()]
+    for group in ("personas", "preset_templates"):
+        keys.extend(r.get("model") for r in cfg["prompt_templates"].get(group, []))
+    keys.extend(r.get("parameters", {}).get("model") for r in cfg.get("shortcuts", []))
+    for k in keys:
+        if str(k).startswith(PREFIX) and k[len(PREFIX) :] not in routes:
+            raise ValueError(f"自动路由不存在：{k}")
+    routing = cfg["model_routing"]
+    chains = routing.get("model_fallbacks", {})
+    for k in [
+        *routing.get("fallback_models", []),
+        *chains,
+        *(v for row in chains.values() for v in row),
+    ]:
+        if k.startswith(PREFIX):
+            raise ValueError("自动路由不能用作回退模型")
 
 
 def check_removed(removed, cfg, routing, sessions):

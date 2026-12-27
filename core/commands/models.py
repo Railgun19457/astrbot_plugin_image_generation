@@ -46,16 +46,16 @@ async def model_command(self, event: AstrMessageEvent):
             if model == global_model:
                 markers.append("全局默认")
             suffix = f" [{' / '.join(markers)}]" if markers else ""
-            p = self.config_manager.catalog[model]
-            if not p["enabled"]:
-                suffix += " [已停用]"
-            elif not p["selectable"]:
-                suffix += " [限制主动选择]"
+            p = (
+                self.config_manager.route_options.get(model)
+                or self.config_manager.catalog[model]
+            )
+            if p.get("type") == "route":
+                suffix += " [自动路由]"
             lines.append(f"{idx}. {model}{suffix}")
             details = [
                 p["display_name"],
                 "、".join(p["aliases"]),
-                p["description"],
                 " ".join(
                     "/" + alias
                     for alias, (_, params, _) in self.config_manager.shortcuts.items()
@@ -73,7 +73,7 @@ async def model_command(self, event: AstrMessageEvent):
             lines.append(f"全局默认: {global_model}")
         elif session_override:
             lines.append(
-                f"\n当前会话: {effective_model}（原绑定 {session_override} 已失效，已回退全局默认）"
+                f"\n当前会话: {effective_model}（原绑定 {session_override} 已失效，请重置）"
             )
         else:
             lines.append(f"\n当前会话: {effective_model}（跟随全局默认）")
@@ -138,12 +138,6 @@ async def model_command(self, event: AstrMessageEvent):
         return
 
     raw_model = models[index]
-    p = self.config_manager.catalog[raw_model]
-    if not p["enabled"] or (
-        not p["selectable"] and not self.commands.is_usage_limit_admin(event)
-    ):
-        yield event.plain_result("❌ 该模型不允许手动切换")
-        return
     self.router.set_session_model(origin, raw_model)
     yield event.plain_result(
         f"✅ 当前会话模型已切换: {raw_model}\n"

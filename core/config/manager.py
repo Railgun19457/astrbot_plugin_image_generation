@@ -11,6 +11,7 @@ from astrbot.core.config.astrbot_config import AstrBotConfig
 
 from ..oauth import CodexOAuthStore
 from ..routing.catalog import profiles, route_keys
+from ..routing.auto.validation import PREFIX, validate_routes
 from ..routing.logical import model_defaults
 from ..shared.constants import (
     ALL_LLM_TOOLS,
@@ -168,17 +169,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         model_routing_cfg = self._get_config_section("model_routing")
         api_providers_raw = self._page_settings.get("api_providers", [])
 
-        from ..adapters.retry import RETRY_KINDS
-
-        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
-        kinds = generation_runtime_cfg.get("retry_errors", [])
-        if (
-            type(delay) != int
-            or not 0 <= delay <= 60000
-            or not isinstance(kinds, list)
-            or any(k not in RETRY_KINDS for k in kinds)
-        ):
-            raise ValueError("重试间隔或条件无效")
         fallback_runtime_cfg = generation_runtime_cfg or gen_cfg
         inputs = (
             api_providers_raw,
@@ -193,9 +183,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self.catalog = catalog
         all_provider_configs = self._all_provider_configs
         self.show_route = model_routing_cfg.get("show_route") is True
-        self.route_strategy = model_routing_cfg.get("strategy", "match")
-        self.auto_route = model_routing_cfg.get("auto_route") is True
-        self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
+        self.routes = validate_routes(model_routing_cfg, self.catalog)
+        self.default_route = model_routing_cfg.get("default_route", "")
+        self.default_choice = self._get_str(gen_cfg, "model", "")
         model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
 
         defaults = route_keys(
@@ -247,7 +237,12 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         from ..commands.parser import name_index
         from ..model_command import compile_shortcuts
 
-        index = name_index(catalog, presets, personas)
+        index = name_index(
+            catalog,
+            presets,
+            personas,
+            settings.get("model_routing", {}).get("routes", {}),
+        )
         return index, compile_shortcuts(
             settings.get("shortcuts", []), index, check_host=check_host
         )
@@ -317,17 +312,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """Parse image generation behavior settings."""
         # Prefer the standalone runtime and task-history sections, but keep
         # reading old generation.* values when users upgrade from older versions.
-        from ..adapters.retry import RETRY_KINDS
-
-        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
-        kinds = generation_runtime_cfg.get("retry_errors", [])
-        if (
-            type(delay) != int
-            or not 0 <= delay <= 60000
-            or not isinstance(kinds, list)
-            or any(k not in RETRY_KINDS for k in kinds)
-        ):
-            raise ValueError("重试间隔或条件无效")
         fallback_runtime_cfg = runtime_cfg or cfg
         fallback_history_cfg = history_cfg or cfg
         return GenerationSettings(
@@ -471,8 +455,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 v not in SWITCH_KINDS for v in values
             ):
                 raise ValueError("未知回退错误类型")
-        if cfg.get("strategy", "match") not in ("match", "priority"):
-            raise ValueError("未知自动路由策略")
         return ModelRoutingSettings(
             failures=failures,
             model_failures=model_failures,
@@ -557,6 +539,18 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self._save_page_settings()
 
     def _validate_page_settings(self, settings: dict[str, Any]) -> bool:
+        generation_runtime_cfg = settings.get("generation_runtime", {})
+        from ..adapters.retry import RETRY_KINDS
+
+        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
+        kinds = generation_runtime_cfg.get("retry_errors", [])
+        if (
+            type(delay) != int
+            or not 0 <= delay <= 60000
+            or not isinstance(kinds, list)
+            or any(k not in RETRY_KINDS for k in kinds)
+        ):
+            raise ValueError("重试间隔或条件无效")
         changed = self._page_validator.validate(settings)
         enabled_tools = self._parse_enabled_llm_tools(
             settings.get("enable_llm_tool", list(DEFAULT_ENABLED_LLM_TOOLS))
@@ -716,23 +710,27 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             next_page["api_providers"], next_page.get("models", {})
         )
         routing = self._parse_model_routing_settings(next_page["model_routing"])
-        if sessions is not None:
-            from ..routing.preview import check_removed
+        routes = validate_routes(next_page["model_routing"], catalog)
+        from ..routing.preview import check_removed
 
-            def active(rows):
-                return {
-                    name.casefold()
-                    for key, profile in rows.items()
-                    if profile["enabled"]
-                    for name in (key, profile["logical_id"])
-                }
+        def active(rows):
+            return {
+                name.casefold()
+                for key, profile in rows.items()
+                if profile["enabled"]
+                for name in (key, profile["logical_id"])
+            }
 
-            check_removed(
-                active(self.catalog) - active(catalog),
-                next_page,
-                routing,
-                sessions,
-            )
+        check_removed(
+            (active(self.catalog) - active(catalog))
+            | {(PREFIX + k).casefold() for k in self.routes.keys() - routes.keys()},
+            next_page,
+            routing,
+            sessions or {},
+        )
+        from ..routing.preview import validate_bindings
+
+        validate_bindings(next_page, routes, sessions or {})
         templates = next_page.get("prompt_templates", {})
         self._compile_commands(
             next_page,
@@ -875,6 +873,22 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     def model_routing_settings(self) -> ModelRoutingSettings:
         """Return model ordering, cross-channel retry, and fallback settings."""
         return self._plugin_config.model_routing_settings
+
+    @property
+    def route_options(self):
+        return {
+            PREFIX + k: {
+                "display_name": v.get("display_name") or k,
+                "type": "route",
+                "aliases": [],
+                "enabled": True,
+            }
+            for k, v in self.routes.items()
+        }
+
+    @property
+    def choices(self):
+        return [*self.route_options, *self.available_models]
 
     @property
     def available_models(self) -> list[str]:

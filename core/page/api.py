@@ -181,27 +181,28 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             A JSON response with model, template, capability, and runtime state.
         """
         plugin = self.plugin
-        adapter_config = plugin.config_manager.adapter_config
         capabilities = (
             plugin.generator.adapter.get_capabilities()
             if plugin.generator and plugin.generator.adapter
             else ImageCapability.NONE
         )
-        current_model = (
-            f"{adapter_config.name}/{adapter_config.model}" if adapter_config else ""
-        )
+        current_model = plugin.router.resolve_session_model()[0]
         return json_response(
             {
                 "initialized": bool(plugin.generator and plugin.generator.adapter),
                 "has_api_key": plugin.router.has_required_api_key(),
                 "current_model": current_model,
-                "available_models": plugin.config_manager.available_models,
+                "available_models": plugin.config_manager.choices,
                 "model_capabilities": self._model_capabilities(),
-                "auto_route": plugin.config_manager.auto_route,
+                "routes": plugin.config_manager.route_options,
+                "model_names": {
+                    k: r["display_name"]
+                    for k, r in plugin.config_manager.catalog.items()
+                },
                 "model_channels": {
                     key: row["logical_id"]
                     for key, row in plugin.config_manager.catalog.items()
-                    if row["enabled"] and row["selectable"]
+                    if row["enabled"]
                 },
                 "default_image_count": plugin.config_manager.generation.default_image_count,
                 "max_image_count": plugin.config_manager.generation.max_image_count,
@@ -672,13 +673,10 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         if not model:
             return error_response("缺少 model 参数", status_code=400)
 
-        adapter_config = plugin.config_manager.adapter_config
-        if model not in plugin.config_manager.available_models:
+        if model not in plugin.config_manager.choices:
             return error_response(f"未知模型: {model}", status_code=400)
 
-        current_model = (
-            f"{adapter_config.name}/{adapter_config.model}" if adapter_config else ""
-        )
+        current_model = plugin.router.resolve_session_model()[0]
         if model != current_model:
             await plugin.switch_generation_model(model)
         return json_response(

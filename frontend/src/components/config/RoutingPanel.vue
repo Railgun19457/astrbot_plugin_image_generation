@@ -222,7 +222,7 @@ const candidates = computed(() =>
 );
 
 const routing = computed(() => props.config.model_routing);
-const channels = computed(() => modelOptions(props.config));
+const channels = computed(() => modelOptions(props.config).filter(o=>!o.route));
 const source = ref("");
 function setChain(items) {
   if (items.length) routing.value.model_fallbacks[source.value] = items;

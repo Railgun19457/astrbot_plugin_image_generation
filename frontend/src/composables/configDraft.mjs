@@ -20,12 +20,14 @@ export function draftSections(base, draft) {
       for (const k of Object.keys(draft[key]))
         if (!same(base[key]?.[k], draft[key][k]))
           result.add(
-            ["strategy", "auto_route", "prefer_session", "show_route"].includes(
+            ["routes","default_route", "show_route"].includes(
               k,
             )
               ? "auto"
               : "routing",
           );
+    } else if(key==="generation_runtime"){
+      for(const k of Object.keys(draft[key])) if(!same(base[key]?.[k],draft[key][k]))result.add(/retry/.test(k)?"routing":name)
     } else if (key === "generation") {
       for (const field of Object.keys(draft[key])) {
         if (!same(base[key][field], draft[key][field]))

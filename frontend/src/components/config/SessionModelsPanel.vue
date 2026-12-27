@@ -590,6 +590,7 @@ const ACCESS_OPTIONS = [
 
 const props = defineProps({
   knownSessions: { type: Array, default: () => [] },
+  choices:Array,
   availableModels: { type: Array, default: () => [] },
   currentModel: { type: String, default: "" },
 });
@@ -647,7 +648,7 @@ const filterTabs = computed(() => [
 
 const batchModelOptions = computed(() => [
   { title: "恢复跟随全局默认", value: "" },
-  ...props.availableModels.map((model) => ({ title: model, value: model })),
+  ...props.availableModels.map((model) => (props.choices.find(o=>o.value===model)||{title:model,value:model})),
 ]);
 
 const filteredSessions = computed(() => {
@@ -760,7 +761,7 @@ function sessionSelectItems(session) {
   const items = [{ title: defaultLabel, value: "" }];
   const seen = new Set([""]);
   for (const model of props.availableModels) {
-    items.push({ title: model, value: model });
+    items.push(props.choices.find(o=>o.value===model)||{title:model,value:model});
     seen.add(model);
   }
   if (session.session_model && !seen.has(session.session_model)) {
@@ -905,7 +906,7 @@ async function applyBatchResetUsage() {
 
 function openAddDialog() {
   addDialog.umo = "";
-  addDialog.model = props.availableModels[0] || "";
+  addDialog.model = "";
   addDialog.access = "normal";
   addDialog.open = true;
 }

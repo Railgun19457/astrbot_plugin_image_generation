@@ -1,51 +1,36 @@
 """Select a route once. Never bypass adapter stop_failover or change explicit pixels."""
 
-from ..shared.types import ImageCapability
 from ..tasks.models import GenerationTaskCreationError
-from .catalog import AUTO, rank_models
+from .auto.engine import evaluate
+from .auto.validation import PREFIX
+from .catalog import AUTO
 
 
-def automatic(manager, choice):
-    auto = str(choice or "").strip().casefold() in AUTO
-    if auto and not manager.auto_route:
-        raise GenerationTaskCreationError("model_not_found", "自动选择模型未启用")
-    return auto
+def route_id(manager, choice):
+    if choice.casefold() in AUTO:
+        key = manager.default_route
+    elif choice.startswith(PREFIX):
+        key = choice[len(PREFIX) :]
+    else:
+        return ""
+    if key not in manager.routes:
+        raise GenerationTaskCreationError(
+            "model_not_found", f"自动路由不可用：{choice}"
+        )
+    return key
 
 
-def select_auto(
-    plugin, scope, prompt, count, gif, ratio, resolution, *, edit=False, pixels=""
-):
-    manager = plugin.config_manager
-    current, _ = plugin.router.resolve_session_model(scope)
-    ranked = rank_models(
+def select_auto(manager, key, context):
+    result = evaluate(
+        manager.routes[key],
         manager.catalog,
-        prompt,
-        current,
-        count,
-        gif,
-        ratio,
-        resolution,
-        prefer_session=manager.prefer_session,
-        strategy=manager.route_strategy,
-        edit=edit,
-        pixels=pixels,
+        context,
+        manager.model_routing_settings.model_order,
     )
-    for index, key in enumerate(ranked):
-        try:
-            generator, model = plugin.router.prepare_generation_model(
-                scope, requested_model=key
-            )
-        except GenerationTaskCreationError:
-            continue
-        if (
-            count
-            and not generator.adapter.get_capabilities()
-            & ImageCapability.IMAGE_TO_IMAGE
-        ):
-            continue
-        return model, tuple(ranked[index + 1 :])
-    raise GenerationTaskCreationError(
-        "model_not_found", "没有满足能力要求的可用自动路由模型"
+    if result["error"]:
+        raise GenerationTaskCreationError("rejected", result["error"])
+    return result["model"], tuple(
+        step["id"] + "/" + step.get("port", "") for step in result["trace"]
     )
 
 
@@ -64,38 +49,9 @@ def failover(manager, key, record):
     if scope not in ("configured", "same_model", "auto"):
         return []
     configured = manager.resolve_failover_candidates(key)
-    if scope == "configured":
-        return configured
-    candidates = [row for row in configured if row[1] == "cross_channel"]
-    candidates = [row for row in candidates if manager.catalog[row[0]]["selectable"]]
-    if (
-        scope == "same_model"
-        or not manager.model_routing_settings.enable_fallback_models
-    ):
-        return candidates
-    seen = {key, *[row[0] for row in candidates]}
-    for candidate in record.auto_candidates:
-        profile = manager.catalog.get(candidate)
-        if (
-            candidate in seen
-            or not profile
-            or not profile["auto_select"]
-            or not profile["selectable"]
-        ):
-            continue
-        if (
-            profile["logical_id"].casefold()
-            == manager.catalog[key]["logical_id"].casefold()
-            and not manager.model_routing_settings.enable_cross_channel_retry
-        ):
-            continue
-        cfg = manager.resolve_adapter_config(
-            candidate, fallback_to_default=False, require_listed_model=True
-        )
-        if cfg:
-            seen.add(candidate)
-            candidates.append((candidate, "auto", cfg))
-    return candidates
+    if scope == "same_model":
+        return [row for row in configured if row[1] == "cross_channel"]
+    return configured
 
 
 def allows_fallback(result, settings, attempts, reason="cross_channel"):

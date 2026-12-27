@@ -190,9 +190,8 @@ class PageConfigMixin:
                     if umo and name:
                         alias_names[umo] = name
 
-        available_models = set(self.plugin.config_manager.available_models)
-        adapter_cfg = self.plugin.config_manager.adapter_config
-        global_model = f"{adapter_cfg.name}/{adapter_cfg.model}" if adapter_cfg else ""
+        available_models = set(self.plugin.config_manager.choices)
+        global_model = self.plugin.router.resolve_session_model()[0]
 
         sessions: list[dict[str, Any]] = []
         for umo in known_order:
@@ -242,13 +241,12 @@ class PageConfigMixin:
 
     async def _build_config_payload(self) -> dict[str, Any]:
         """Build the unified response payload for `GET/POST /page/config`."""
-        adapter_cfg = self.plugin.config_manager.adapter_config
-        current_model = f"{adapter_cfg.name}/{adapter_cfg.model}" if adapter_cfg else ""
+        current_model = self.plugin.router.resolve_session_model()[0]
         return {
             "config": self._raw_plugin_config(),
             "schema": self._plugin_config_schema(),
             "current_model": current_model,
-            "available_models": self.plugin.config_manager.available_models,
+            "available_models": self.plugin.config_manager.choices,
             "model_capabilities": self._model_capabilities(),
             "session_models": self.plugin.session_model_store.all(),
             "known_sessions": await self._collect_known_sessions(),
@@ -318,7 +316,6 @@ class PageConfigMixin:
                     "resolutions",
                     "max_refs",
                     "priority",
-                    "auto_select",
                     "capability_sources",
                 )
                 return json_response(
@@ -366,7 +363,7 @@ class PageConfigMixin:
             return error_response("请求体必须是 JSON 对象", status_code=400)
 
         action = str(payload.get("action") or "set").strip().lower()
-        available_models = set(self.plugin.config_manager.available_models)
+        available_models = set(self.plugin.config_manager.choices)
         config_mutated = False
 
         if action == "set":

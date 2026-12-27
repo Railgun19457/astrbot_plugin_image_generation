@@ -56,7 +56,8 @@ export function modelOptions(config, exactOnly = false) {
       props: { disabled: !c.enabled },
     })),
   );
-  return exactOnly ? exact : [...logical, ...exact];
+  const routes=Object.entries(config.model_routing.routes||{}).map(([id,r])=>({value:"@route/"+id,title:r.display_name||id,subtitle:"自动路由 · "+id,route:true}))
+  return exactOnly ? exact : [...routes,...logical, ...exact];
 }
 
 export function references(config, sessions = []) {
@@ -93,6 +94,11 @@ export function references(config, sessions = []) {
   )) {
     add(source, "专属回退来源", "routing");
     for (const key of targets) add(key, "专属回退 · " + source, "routing");
+  }
+  for(const [id,r] of Object.entries(config.model_routing.routes||{})){
+    const label="路由 · "+(r.display_name||id)
+    add(r.fallback,label+" 兜底","auto")
+    for(const n of r.nodes){add(n.settings?.model,label,"auto");for(const m of n.settings?.models||[])add(m,label,"auto")}
   }
   return rows;
 }

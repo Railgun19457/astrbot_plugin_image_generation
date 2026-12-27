@@ -253,7 +253,12 @@ class ImageGenerationServiceImpl(ImageGenerationService):
         )
         return ImageGenerationModelList(
             available_models=available,
-            model_details=deepcopy(self._plugin.config_manager.catalog),
+            model_details=deepcopy(
+                {
+                    **self._plugin.config_manager.catalog,
+                    **self._plugin.config_manager.route_options,
+                }
+            ),
             current_model=current,
             global_default_model=global_default,
         )

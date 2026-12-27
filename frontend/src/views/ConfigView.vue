@@ -208,7 +208,7 @@
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
             :known-sessions="knownSessions"
-            :available-models="availableModels"
+            :available-models="availableModels" :choices="savedSnapshot?modelOptions(JSON.parse(savedSnapshot)):[]"
             :current-model="currentModel"
             @sessions-updated="handleSessionsUpdated"
           />
@@ -370,11 +370,10 @@ function createEmptyConfig() {
       resume_task_max_age_minutes: 60,
     },
     model_routing: {
-      auto_route: false,
-      strategy: "match",
+      routes:{},default_route:"",show_route:false,
       max_attempts: 0,
       model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other"],
-      prefer_session: true,
+
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
       fallback_models: [],
@@ -665,6 +664,13 @@ function renameLogical(from, to) {
   const move = (v) => (v?.toLowerCase() === from.toLowerCase() ? to : v);
   draft.value.generation.model = move(draft.value.generation.model);
   const routing = draft.value.model_routing;
+  for(const r of Object.values(routing.routes)){
+    if(r.fallback)r.fallback=move(r.fallback)
+    for(const {settings:s} of r.nodes){
+      if(s?.model)s.model=move(s.model)
+      if(s?.models)s.models=s.models.map(move)
+    }
+  }
   routing.fallback_models = routing.fallback_models.map(move);
   for (const [key, chain] of Object.entries(routing.model_fallbacks))
     routing.model_fallbacks[key] = chain.map(move);

@@ -22,14 +22,14 @@ const props = defineProps({
   config: Object,
   options: Array,
   exactOnly: Boolean,
-  automatic: Boolean,
+
   clearable: { type: Boolean, default: true },
   label: { type: String, default: "模型" },
   placeholder: { type: String, default: "继承默认设置" },
 });
 defineEmits(["update:modelValue"]);
 const items = computed(() => [
-  ...(props.automatic ? [{ title: "自动选模", value: "自动" }] : []),
+
   ...(props.options ?? modelOptions(props.config, props.exactOnly)),
 ]);
 </script>
