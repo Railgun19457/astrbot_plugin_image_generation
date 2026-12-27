@@ -42,7 +42,9 @@ def migrate(directory: Path, panel=None):
     for name, schema in (
         ("settings.json", config),
         ("generation_tasks.json", tasks),
+        ("generation_tasks.json.pending", tasks),
         ("generation_tasks.quota.json", tasks),
+        ("generation_tasks.quota.json.pending", tasks),
     ):
         path = directory / name
         if not path.exists():
