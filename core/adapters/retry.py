@@ -76,8 +76,8 @@ def classify(result: GenerationResult, blocked_statuses, blocked_keywords):
 
 def retry_delay(extra, attempt, key_count):
     """Return whether to rotate credentials and how long to wait in seconds."""
-    if extra.get("retry_policy") == "custom":
-        return False, extra.get("retry_backoff_ms", 1000) / 1000
+    if extra.get("retry_backoff_ms"):
+        return True, extra["retry_backoff_ms"] / 1000
     if extra.get("_retry_interval"):
         return True, extra["_retry_interval"] / 1000
     keys = max(1, key_count)

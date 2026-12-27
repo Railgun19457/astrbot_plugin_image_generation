@@ -72,9 +72,6 @@ class ConfigProviderParserMixin:
                 continue
             if parsed := self._parse_provider_config(provider_item, gen_cfg):
                 provider_configs.append(parsed)
-        from ..adapters.scheduling import merge_limits
-
-        merge_limits(provider_configs)
         return provider_configs
 
     def _parse_provider_config(
@@ -97,18 +94,13 @@ class ConfigProviderParserMixin:
         from ..adapters.scheduling import validate_schedule
 
         validate_schedule(provider_item)
-        policy = provider_item.get("retry_policy", "legacy")
         attempts = self._get_provider_int_override(
-            provider_item if policy == "legacy" else {},
+            provider_item,
             gen_cfg,
             "max_retry_attempts",
             DEFAULT_MAX_RETRY_ATTEMPTS,
             min_value=0,
         )
-        if policy == "disabled":
-            attempts = 1
-        elif policy == "custom":
-            attempts = 1 + provider_item.get("retry_count", 0)
         return AdapterConfig(
             type=adapter_type,
             name=str(provider_item.get("name", "")).strip(),

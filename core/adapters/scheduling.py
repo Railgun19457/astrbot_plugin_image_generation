@@ -64,44 +64,16 @@ def retry_after(value):
 
 
 def validate_schedule(item):
-    if item.get("retry_policy", "legacy") not in (
-        "legacy",
-        "inherit",
-        "disabled",
-        "custom",
-    ):
-        raise ValueError("未知重试策略")
     for key in (
         "max_requests",
         "max_inflight",
         "min_interval_ms",
         "retry_backoff_ms",
-        "retry_count",
         "task_timeout",
     ):
         v = item.get(key, 0)
-        if type(v) is not int or not 0 <= v <= (
-            20 if key == "retry_count" else 86400000
-        ):
+        if type(v) is not int or not 0 <= v <= 86400000:
             raise ValueError(f"调度配置 {key} 超出范围")
-
-
-def merge_limits(providers):
-    """For a shared resource, apply the strictest nonzero limit consistently."""
-    groups = {}
-    for provider in providers:
-        group = provider.extra.get("schedule_group")
-        if group:
-            if not isinstance(group, str):
-                raise ValueError("调度组应为字符串")
-            groups.setdefault(group, []).append(provider.extra)
-    for members in groups.values():
-        for key in ("max_inflight", "max_requests", "min_interval_ms"):
-            values = [m[key] for m in members if m.get(key)]
-            if values:
-                limit = max(values) if key == "min_interval_ms" else min(values)
-                for m in members:
-                    m[key] = limit
 
 
 class Group:

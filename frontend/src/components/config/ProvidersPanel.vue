@@ -526,12 +526,9 @@
               </ConfigField>
 
               <ConfigField
-                v-if="
-                  hasField('max_retry_attempts') &&
-                  editor.form.retry_policy === 'legacy'
-                "
-                :label="fieldLabel('max_retry_attempts', '重试次数覆盖')"
-                :description="fieldHint('max_retry_attempts')"
+                v-if="hasField('max_retry_attempts')"
+                label="最多尝试次数（含首次）"
+                description="覆盖全局原地尝试次数：填 0 继承全局设置，填 1 表示禁用原地重试。"
               >
                 <FormField
                   kind="text-field"
@@ -539,7 +536,7 @@
                   type="number"
                   :min="0"
                   :max="10"
-                  placeholder="0 表示继承全局运行控制设置"
+                  placeholder="0 表示继承全局设置"
                   variant="outlined"
                   density="comfortable"
                   hide-details="auto"
@@ -1087,11 +1084,13 @@ const { missing, resetRemoteState, fetchRemoteModels } = useProviderDiscovery(
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
   const form = {
-    retry_policy: "legacy",
     ...(templateKey === "custom_http" ? { request_mode: "sync" } : {}),
     ...JSON.parse(JSON.stringify(existing || {})),
     __template_key: templateKey,
   };
+  delete form.schedule_group;
+  delete form.retry_policy;
+  delete form.retry_count;
   if (templateKey === "codex_oauth") {
     form.__oauth_id = existing?.__oauth_id || newOAuthId();
   }
@@ -1293,13 +1292,15 @@ function saveEditor(silent = false) {
       throw Error("供应商名称重复");
     for (const key of [
       "min_interval_ms",
-      "retry_count",
       "retry_backoff_ms",
       "task_timeout",
       "max_inflight",
       "max_requests",
     ])
-      if (cleaned[key] === "") delete cleaned[key];
+      if (cleaned[key] === "" || cleaned[key] === 0) delete cleaned[key];
+    delete cleaned.schedule_group;
+    delete cleaned.retry_policy;
+    delete cleaned.retry_count;
     for (const row of Object.values(cleaned.model_profiles || {})) {
       if (typeof row.parameters === "string")
         throw Error("扩展参数应为 JSON 对象");

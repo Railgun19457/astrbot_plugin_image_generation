@@ -590,12 +590,7 @@ class GenerationExecutor:
             )
         record = None
         if cfg:
-            name = (
-                ("group:" + cfg.extra["schedule_group"])
-                if cfg.extra.get("schedule_group")
-                else "provider:" + cfg.name
-            )
-            group = self.groups.setdefault(name, Group())
+            group = self.groups.setdefault("provider:" + cfg.name, Group())
             if request.task_id:
                 record = self.task_manager.get_generation_task(request.task_id)
                 if record and record.model == ImageGeneratorPool.model_key(cfg):

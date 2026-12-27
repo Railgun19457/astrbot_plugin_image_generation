@@ -2,26 +2,21 @@
   <section class="stat-card panel-card">
     <h3 class="section-title mb-3">连接与调度</h3>
     <div class="advanced-grid">
-      <FormField
-        kind="text-field"
-        v-model="form.schedule_group"
-        label="调度分组"
-      />
-      <FormField
-        kind="select"
-        v-model="form.retry_policy"
-        :items="policies"
-        label="重试策略"
-      />
-      <FormField
-        kind="text-field"
-        v-for="(label, k) in schedule"
-        :key="k"
-        v-model.number="form[k]"
-        :label="label"
-        type="number"
-        min="0"
-      />
+      <ConfigField
+        v-for="item in schedule"
+        :key="item.key"
+        :label="item.label"
+        :description="item.desc"
+      >
+        <FormField
+          kind="text-field"
+          v-model.number="form[item.key]"
+          :placeholder="item.placeholder"
+          type="number"
+          min="0"
+          hide-details
+        />
+      </ConfigField>
     </div>
     <FormField
       kind="text-field"
@@ -62,6 +57,8 @@
 
 <script setup>
 import { computed } from "vue";
+import ConfigField from "./ConfigField.vue";
+
 const props = defineProps({ form: Object });
 const endpoint = computed({
   get: () => JSON.parse(props.form.discovery_json || "{}").endpoint || "",
@@ -72,25 +69,44 @@ const endpoint = computed({
       : "";
   },
 });
-const policies = [
-  { title: "兼容原配置", value: "legacy" },
-  { title: "继承全局", value: "inherit" },
-  { title: "禁用重试", value: "disabled" },
-  { title: "自定义", value: "custom" },
-];
-const schedule = computed(() => ({
-  min_interval_ms: "最短提交间隔 (ms)",
-  max_requests: "并发请求数（0 不限）",
+
+const schedule = computed(() => [
+  {
+    key: "min_interval_ms",
+    label: "最短提交间隔（毫秒）",
+    desc: "同一供应商两次请求之间的最小间隔，0 表示不限。",
+    placeholder: "0 表示不限",
+  },
+  {
+    key: "max_requests",
+    label: "并发请求数",
+    desc: "同一供应商允许同时进行的 HTTP 请求数，0 表示不限。",
+    placeholder: "0 表示不限",
+  },
+  {
+    key: "retry_backoff_ms",
+    label: "重试间隔覆盖（毫秒）",
+    desc: "覆盖全局原地重试间隔；填 0 或留空表示继承全局设置。",
+    placeholder: "0 表示继承全局",
+  },
   ...(props.form.request_mode === "async"
-    ? {
-        max_inflight: "远端在途数（0 不限）",
-        task_timeout: "任务总超时（秒，默认 600）",
-      }
-    : {}),
-  ...(props.form.retry_policy === "custom"
-    ? { retry_count: "额外重试次数（0–20）", retry_backoff_ms: "退避基数 (ms)" }
-    : {}),
-}));
+    ? [
+        {
+          key: "max_inflight",
+          label: "远端在途数",
+          desc: "异步模式下允许同时在远端排队/生成的任务上限，0 表示不限。",
+          placeholder: "0 表示不限",
+        },
+        {
+          key: "task_timeout",
+          label: "任务总超时（秒）",
+          desc: "异步任务轮询总超时时间，留空或填 0 默认 600 秒。",
+          placeholder: "默认 600",
+        },
+      ]
+    : []),
+]);
+
 const stages = computed(() => ({
   submit_json: "提交覆盖 · 任务 ID 与业务判断",
   ...(props.form.request_mode === "async"
@@ -107,8 +123,8 @@ const stages = computed(() => ({
 <style scoped>
 .advanced-grid {
   display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
-  padding-top: 8px;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  padding-top: 4px;
 }
 </style>

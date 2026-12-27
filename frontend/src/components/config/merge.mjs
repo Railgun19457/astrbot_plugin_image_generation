@@ -38,8 +38,7 @@ const labels = {
   failures:"换供应商条件", model_failures:"换模型条件", retry_errors:"原地重试条件", retry_interval_ms:"重试间隔",
   routes:"自动路由",supports_pixels:"支持像素尺寸",supports_ratio:"支持宽高比",supports_resolution:"支持分辨率",
   logical_id: "逻辑模型",
-  retry_policy: "重试策略",
-  retry_count: "额外重试次数",
+  retry_backoff_ms: "重试间隔覆盖",
   min_interval_ms: "最短提交间隔",
   max_requests: "并发请求数",
   max_retry_attempts: "重试次数",
@@ -59,7 +58,7 @@ const labels = {
   timeout: "超时",
   model: "模型",
   parameters: "参数",
-  aliases: "别名",
+  aliases: "模型别名",
   enabled: "启用",
   priority: "优先级",
   edit: "图片编辑",
@@ -171,7 +170,7 @@ export function summarize(base, draft) {
         "available_models",
         "max_requests",
         "max_retry_attempts",
-        "retry_policy",
+        "retry_backoff_ms",
         "output_format",
         "auto_gif",
         "enable_streaming",
@@ -193,7 +192,6 @@ export function summarize(base, draft) {
         "size_policy",
         "max_inflight",
         "min_interval_ms",
-        "retry_count",
       ].includes(
         path[2] === "model_profiles" && path.length === 4
           ? "model_profiles"
@@ -244,7 +242,6 @@ export function summarize(base, draft) {
           "default_size",
           "size_policy",
           "references",
-          "retry_policy",
           "output_format",
         ].includes(key)
       )

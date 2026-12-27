@@ -93,7 +93,7 @@
                 }}
               </span>
               <span v-if="group.defaults.aliases?.length">
-                简称：{{ group.defaults.aliases.join("、") }}
+                别名：{{ group.defaults.aliases.join("、") }}
               </span>
             </div>
 
@@ -169,66 +169,110 @@
       <template v-else>
         <section class="stat-card panel-card">
           <div class="card-head">
-            <h3 class="section-title">供应商优先级</h3>
-            <v-btn variant="tonal" color="primary" @click="binding = true"
+            <div class="d-flex align-center ga-3 flex-wrap">
+              <h3 class="section-title">供应商优先级</h3>
+              <span
+                v-if="current.channels.length > 1"
+                class="text-caption text-medium-emphasis"
+              >
+                拖动左侧手柄或点击箭头调整顺序
+              </span>
+            </div>
+            <v-btn
+              variant="flat"
+              rounded="lg"
+              color="primary"
+              prepend-icon="$plus"
+              @click="binding = true"
               >添加供应商</v-btn
             >
           </div>
           <p v-if="!current.channels.length" class="empty-state">
             尚未接入供应商
           </p>
-          <div
-            v-for="(c, i) in current.channels"
-            :key="c.key"
-            class="channel-row"
-            draggable="true"
-            @dragstart="drag = i"
-            @dragend="drag = -1"
-            @dragover.prevent
-            @drop.prevent="
-              drag >= 0 && drag !== i && moveChannel(current, drag, i - drag)
-            "
+          <TransitionGroup
+            v-else
+            name="channel-list"
+            tag="div"
+            class="channel-list"
           >
-            <span>{{ i + 1 }}</span>
-            <div class="channel-name">
-              <strong>{{ c.provider.name }}</strong>
-              <div class="text-medium-emphasis">{{ c.upstream }}</div>
-            </div>
-            <span>{{ c.enabled ? "已启用" : "已停用" }}</span>
-            <div>
-              <v-btn
-                icon="$arrowUp"
-                size="small"
-                variant="text"
-                aria-label="上移"
-                :disabled="!i"
-                @click="moveChannel(current, i, -1)"
-              />
-              <v-btn
-                icon="$arrowDown"
-                size="small"
-                variant="text"
-                aria-label="下移"
-                :disabled="i === current.channels.length - 1"
-                @click="moveChannel(current, i, 1)"
-              />
-              <v-btn variant="text" color="primary" @click="editChannel(c)"
-                >配置</v-btn
+            <div
+              v-for="(c, i) in current.channels"
+              :key="c.key"
+              class="channel-row"
+              :class="{ 'channel-row--dragging': dragKey === c.key }"
+              draggable="true"
+              @dragstart="onDragStart(c, i, $event)"
+              @dragenter.prevent="onDragEnter(i)"
+              @dragover.prevent
+              @dragend="onDragEnd"
+            >
+              <span
+                class="drag-handle"
+                title="拖动排序"
+                aria-label="拖动排序"
               >
-              <DeleteButton
-                label="移除关联"
-                :confirm="
-                  '从模型移除 ' +
-                  c.key +
-                  '？' +
-                  links(current)
-                    .map((r) => r.label)
-                    .join('、')
-                "
-                @remove="detach(c)"
-              />
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+                  <circle cx="5.5" cy="3.5" r="1.3" />
+                  <circle cx="10.5" cy="3.5" r="1.3" />
+                  <circle cx="5.5" cy="8" r="1.3" />
+                  <circle cx="10.5" cy="8" r="1.3" />
+                  <circle cx="5.5" cy="12.5" r="1.3" />
+                  <circle cx="10.5" cy="12.5" r="1.3" />
+                </svg>
+              </span>
+              <span class="channel-rank">{{ i + 1 }}</span>
+              <div class="channel-name">
+                <strong>{{ c.provider.name }}</strong>
+                <div class="text-medium-emphasis text-caption">
+                  {{ c.upstream }}
+                </div>
+              </div>
+              <span
+                class="provider-card__type mt-0"
+                :class="{ 'provider-card__type--muted': !c.enabled }"
+              >
+                {{ c.enabled ? "已启用" : "已停用" }}
+              </span>
+              <div class="channel-ops">
+                <v-btn
+                  icon="$arrowUp"
+                  size="small"
+                  variant="text"
+                  aria-label="上移"
+                  :disabled="!i"
+                  @click="moveChannel(current, i, -1)"
+                />
+                <v-btn
+                  icon="$arrowDown"
+                  size="small"
+                  variant="text"
+                  aria-label="下移"
+                  :disabled="i === current.channels.length - 1"
+                  @click="moveChannel(current, i, 1)"
+                />
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  @click="editChannel(c)"
+                  >配置</v-btn
+                >
+                <DeleteButton
+                  label="移除"
+                  :confirm="
+                    '从模型移除 ' +
+                    c.key +
+                    '？' +
+                    links(current)
+                      .map((r) => r.label)
+                      .join('、')
+                  "
+                  @remove="detach(c)"
+                />
+              </div>
             </div>
-          </div>
+          </TransitionGroup>
         </section>
         <ChannelComparison
           :key="current.channels.map((c) => c.priority).join()"
@@ -387,9 +431,27 @@ const selected = ref(null),
 const groups = computed(() => modelGroups(props.config));
 const current = computed(() => groups.value.find((g) => g.id === common.value));
 const drag = ref(-1),
+  dragKey = ref(""),
   binding = ref(false),
   providerName = ref(""),
   upstream = ref("");
+function onDragStart(c, index, event) {
+  drag.value = index;
+  dragKey.value = c.key;
+  if (event?.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", c.key);
+  }
+}
+function onDragEnter(targetIndex) {
+  if (drag.value < 0 || drag.value === targetIndex) return;
+  moveChannel(current.value, drag.value, targetIndex - drag.value);
+  drag.value = targetIndex;
+}
+function onDragEnd() {
+  drag.value = -1;
+  dragKey.value = "";
+}
 const provider = computed(() =>
   props.config.api_providers.find((p) => p.name === providerName.value),
 );
@@ -641,13 +703,70 @@ function create() {
   gap: 6px;
   margin-bottom: 12px;
 }
+.channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .channel-row {
-  padding: 12px 0;
-  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+  padding: 12px 14px;
+  border: 1px solid var(--stats-border);
+  border-radius: 12px;
+  background: var(--stats-surface);
   font-size: 14px;
+  cursor: grab;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background-color 0.16s ease,
+    opacity 0.16s ease;
+}
+.channel-row:hover {
+  border-color: var(--stats-border-strong);
+}
+.channel-row--dragging {
+  cursor: grabbing;
+  opacity: 0.6;
+  border-color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.08);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--stats-muted);
+  padding: 4px 2px;
+  flex-shrink: 0;
+  cursor: grab;
+}
+.channel-row:hover .drag-handle {
+  color: rgb(var(--v-theme-primary));
+}
+.channel-rank {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--stats-soft);
+  color: rgb(var(--v-theme-primary));
+  flex-shrink: 0;
 }
 .channel-name {
   flex: 1;
-  min-width: 120px;
+  min-width: 140px;
+}
+.channel-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.channel-list-move {
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 </style>
