@@ -43,7 +43,7 @@
           class="provider-card text-left"
           @click="editCommon(group)"
         >
-          <strong class="text-truncate" :title="group.defaults.display_name||group.id">{{
+          <strong class="text-truncate" style="max-width:100%" :title="group.defaults.display_name||group.id">{{
             group.defaults.display_name || group.id
           }}</strong>
           <div class="text-medium-emphasis">
@@ -263,7 +263,7 @@
       <v-card v-if="selected" class="ig-dialog-card">
         <v-card-title class="d-flex align-center"><span class="text-truncate">{{ selected.provider.name }}</span><v-spacer/><v-switch class="flex-grow-0" label="启用" :model-value="selected.provider.model_profiles?.[selected.upstream]?.enabled??selected.enabled" @update:model-value="toggleLink"/></v-card-title>
         <v-card-text>
-          <RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/><FormField
+          <div class="d-flex align-center justify-end mb-2"><RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/></div><FormField
             kind="combobox"
             class="mb-4"
             label="实际请求模型 ID"

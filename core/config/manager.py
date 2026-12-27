@@ -186,7 +186,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         self.routes = validate_routes(model_routing_cfg, self.catalog)
         self.default_route = model_routing_cfg.get("default_route", "")
         self.default_choice = self._get_str(gen_cfg, "model", "")
-        model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
+        model_routing_settings = self.parse_model_routing_settings(model_routing_cfg)
 
         defaults = route_keys(
             self.catalog,
@@ -432,9 +432,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ),
         )
 
-    def _parse_model_routing_settings(
-        self, cfg: dict[str, Any]
-    ) -> ModelRoutingSettings:
+    def parse_model_routing_settings(self, cfg: dict[str, Any]) -> ModelRoutingSettings:
         """Parse model ordering, cross-channel retry, and fallback settings."""
         model_fallbacks = cfg.get("model_fallbacks", {})
         if not isinstance(model_fallbacks, dict) or not all(
@@ -709,7 +707,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         catalog = self.draft_catalog(
             next_page["api_providers"], next_page.get("models", {})
         )
-        routing = self._parse_model_routing_settings(next_page["model_routing"])
+        routing = self.parse_model_routing_settings(next_page["model_routing"])
         routes = validate_routes(next_page["model_routing"], catalog)
         from ..routing.preview import check_removed
 
@@ -815,58 +813,15 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """
         primary = str(primary_model_key or "").strip()
         routing = self._plugin_config.model_routing_settings
-        if (
-            not routing.enable_cross_channel_retry
-            and not routing.enable_fallback_models
-        ):
-            return []
+        from ..routing.catalog import fallback_plan
 
-        seen: set[str] = {primary} if primary else set()
-        candidates: list[tuple[str, str, AdapterConfig]] = []
-
-        if routing.enable_cross_channel_retry and primary in self.catalog:
-            group = self.catalog[primary]["logical_id"].casefold()
-            for key in sorted(
-                self.available_models, key=lambda k: -self.catalog[k]["priority"]
-            ):
-                if (
-                    key in seen
-                    or not self.catalog[key]["enabled"]
-                    or self.catalog[key]["logical_id"].casefold() != group
-                ):
-                    continue
-                cfg = self.resolve_adapter_config(
-                    key, fallback_to_default=False, require_listed_model=True
-                )
-                if cfg is not None:
-                    seen.add(key)
-                    candidates.append((key, "cross_channel", cfg))
-
-        if routing.enable_fallback_models:
-            fallback_keys = (
-                routing.model_fallbacks.get(primary) or routing.fallback_models
+        candidates = []
+        for key, reason in fallback_plan(self.catalog, primary, routing):
+            cfg = self.resolve_adapter_config(
+                key, fallback_to_default=False, require_listed_model=True
             )
-            for fb_key in fallback_keys:
-                keys = route_keys(self.catalog, fb_key, routing.model_order)
-                for normalized in (
-                    keys if routing.enable_cross_channel_retry else keys[:1]
-                ):
-                    if normalized in seen:
-                        continue
-                    if (
-                        primary in self.catalog
-                        and not routing.enable_cross_channel_retry
-                        and self.catalog[normalized]["logical_id"].casefold()
-                        == self.catalog[primary]["logical_id"].casefold()
-                    ):
-                        continue
-                    cfg = self.resolve_adapter_config(
-                        normalized, fallback_to_default=False, require_listed_model=True
-                    )
-                    if cfg is not None:
-                        seen.add(normalized)
-                        candidates.append((normalized, "fallback", cfg))
-
+            if cfg is not None:
+                candidates.append((key, reason, cfg))
         return candidates
 
     @property

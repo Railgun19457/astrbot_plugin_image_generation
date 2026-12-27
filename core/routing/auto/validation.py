@@ -40,6 +40,19 @@ def validate_graph(route, catalog):
         isinstance(route, dict) and isinstance(route.get("display_name", ""), str),
         "名称无效",
     )
+    layout = route.get("layout", {})
+    require(
+        isinstance(layout, dict)
+        and all(
+            isinstance(pos, dict)
+            and all(
+                type(pos.get(k)) in (float, int) and abs(pos[k]) < 1e7
+                for k in ("x", "y")
+            )
+            for pos in layout.values()
+        ),
+        "节点坐标无效",
+    )
     if route.get("fallback"):
         model(route["fallback"])
     nodes = route.get("nodes")
@@ -58,11 +71,17 @@ def validate_graph(route, catalog):
         require(
             isinstance(key, str)
             and key
+            and re.fullmatch(r"[\w-]{1,80}", key)
+            and key != "__proto__"
             and key not in ports
             and isinstance(t, str)
             and t in KINDS
             and isinstance(s, dict),
             "节点重复或无效",
+        )
+        require(
+            all(type(s.get(flag, False)) is bool for flag in ("merged", "ignore_case")),
+            "关键词匹配选项无效",
         )
         ports[key] = set()
         if t == "start":
@@ -154,8 +173,14 @@ def validate_graph(route, catalog):
     except CycleError as exc:
         raise ValueError("自动路由：不允许循环连线") from exc
     seen = set(starts)
-    for _ in nodes:
-        seen.update(b for (a, _), b in targets.items() if a in seen)
+    queue = list(starts)
+    while queue:
+        a = queue.pop()
+        for port in ports[a]:
+            target = targets.get((a, port))
+            if target and target not in seen:
+                queue.append(target)
+                seen.add(target)
     require(len(seen) == len(nodes), "存在未连接的节点，请连接或清理")
     require(
         route.get("fallback") or any(n["type"] in ("model", "reject") for n in nodes),

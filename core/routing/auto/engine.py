@@ -30,7 +30,7 @@ def match(t, s, b, q):
         text = norm(q.get("merged" if s.get("merged") else "prompt", ""))
         hits = [v in text for v in values]
     else:
-        actual = q.get(t) or UNSPECIFIED_OPTION
+        actual = q.get("requested_" + t, q.get(t)) or UNSPECIFIED_OPTION
         entries = (
             {norm(v) for v in actual}
             if isinstance(actual, (list, tuple))

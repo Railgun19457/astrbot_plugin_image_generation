@@ -263,6 +263,12 @@ class ConfigProviderParserMixin:
                 capabilities["aspect_ratio"] = True
             if row.get("resolutions"):
                 capabilities["resolution"] = True
+            for flag, capability in (
+                ("supports_ratio", "aspect_ratio"),
+                ("supports_resolution", "resolution"),
+            ):
+                if flag in row:
+                    capabilities[capability] = row[flag]
             if "references" in row:
                 capabilities["image_to_image"] = row["references"] != "none"
             if "text_to_image" in row:

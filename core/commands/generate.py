@@ -80,7 +80,6 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 source_event=event,
                 gif_requested=parsed.gif,
                 requested_model=parsed.model,
-                named_model=parsed.named_model,
                 strict_edit=parsed.edit,
                 pixels=parsed.pixels,
             ),

@@ -55,7 +55,7 @@
       />
       <FormField kind="text-field" label="像素尺寸" v-model="query.pixels" />
       <FormField
-        v-if="graph.nodes.some((n) => n.settings.merged)"
+        v-if="graph.nodes.some((n) => n.settings?.merged)"
         kind="textarea"
         rows="2"
         label="合并后的提示词"
@@ -163,6 +163,8 @@ async function preview() {
       query: {
         ...query,
         route: props.routeId,
+        default_ratio: props.config.generation.default_aspect_ratio,
+        default_resolution: props.config.generation.default_resolution,
         merged: query.merged || query.prompt,
         pixels: query.pixels.replace(/[X*×]/g, "x"),
       },

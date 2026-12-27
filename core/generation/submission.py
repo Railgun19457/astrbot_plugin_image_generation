@@ -71,7 +71,6 @@ class GenerationRequest:
     pixels: str = ""
     strict_edit: bool = False
     requested_model: str | None = None
-    named_model: bool = False
     selection_source: str = ""
     route_id: str = ""
     route_path: tuple[str, ...] = ()
@@ -193,8 +192,10 @@ class GenerationService:
                     references=len(images),
                     count=count,
                     gif=request.gif_requested,
-                    ratio=request.aspect_ratio or ratio,
-                    resolution=request.resolution or resolution,
+                    ratio=ratio,
+                    requested_ratio=request.aspect_ratio,
+                    resolution=resolution,
+                    requested_resolution=request.resolution,
                     edit=request.strict_edit,
                     pixels=request.pixels,
                     presets=presets,

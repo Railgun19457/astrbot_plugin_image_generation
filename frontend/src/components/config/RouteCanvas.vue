@@ -198,10 +198,10 @@ function summary(n) {
         .join(" → ") || "请选择模型";
 }
 const nodes = computed(() =>
-  props.graph.nodes.map((n) => ({
+  props.graph.nodes.map((n,i) => ({
     id: n.id,
     type: "rule",
-    position: { ...props.graph.layout[n.id] },
+    position: { ...(props.graph.layout?.[n.id]||{x:i*265,y:0}) },
     data: {
       n,
       ports: ports(n),
@@ -225,6 +225,7 @@ const edges = computed(() =>
     };
   }),
 );
+watch([expanded,library],()=>fit())
 const past = ref([]),
   future = ref([]);
 let restoring = "";
@@ -271,6 +272,7 @@ function selection(changes) {
 }
 function add(type, position) {
   if (!choices.value.includes(type)) return;
+  props.graph.layout??=layout(props.graph)
   const n = node(type),
     g = props.graph;
   g.nodes.push(n);
@@ -288,6 +290,7 @@ function drop(e) {
   );
 }
 function drag({ nodes }) {
+  props.graph.layout??=layout(props.graph)
   for (const n of nodes) props.graph.layout[n.id] = { ...n.position };
 }
 function remove(ids) {
@@ -296,11 +299,12 @@ function remove(ids) {
   g.edges = g.edges.filter(
     (e) => !ids.includes(e.source) && !ids.includes(e.target),
   );
-  for (const id of ids) delete g.layout[id];
+  for (const id of ids) delete g.layout?.[id];
   selected.value = g.nodes[0].id;
   multi.value = [];
 }
 function duplicate() {
+  props.graph.layout??=layout(props.graph)
   const g = props.graph,
     map = new Map(selectedIds.value.map((id) => [id, uid()]));
   for (const n of g.nodes.slice())
@@ -494,6 +498,6 @@ aside {
   display: none !important;
 }
 .graph.expanded .board {
-  height: calc(100dvh - 165px);
+  min-height: calc(100dvh - 165px);
 }
 </style>

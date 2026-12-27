@@ -31,7 +31,7 @@
 
             <v-btn v-if="pluginState?.current_model" class="current-model-link" variant="tonal"
               color="primary" prepend-icon="$image" title="设置默认模型" @click="goToRouting">
-              <span class="text-truncate">{{pluginState.current_model}}</span>
+              <span class="text-truncate">{{ pluginState.routes?.[pluginState.current_model]?.display_name || pluginState.model_names?.[pluginState.current_model] || pluginState.current_model }}</span>
             </v-btn>
 
             <button

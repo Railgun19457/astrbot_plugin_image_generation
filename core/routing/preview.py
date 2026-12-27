@@ -2,32 +2,26 @@
 
 from .auto.engine import evaluate
 from .auto.validation import validate_graph, PREFIX
-from .catalog import route_keys
+from .catalog import fallback_plan, incompatible
 
 
-def preview(catalog, query, routing):
+def preview(catalog, query, routing, settings):
     graph = routing["routes"][query["route"]]
     validate_graph(graph, catalog)
     order = routing.get("model_order", [])
+    if not query.get("pixels"):
+        for key in ("ratio", "resolution"):
+            query["requested_" + key] = query.get(key)
+            if query.get(key) in ("不指定", "", None):
+                query[key] = query.get("default_" + key, "")
+    else:
+        query["ratio"] = query["resolution"] = ""
     result = evaluate(graph, catalog, query, order)
     key = result["model"]
-    plan = []
-    if key:
-        if routing.get("enable_cross_channel_retry"):
-            plan.extend(route_keys(catalog, catalog[key]["logical_id"], order))
-        if routing.get("enable_fallback_models"):
-            for choice in routing.get("model_fallbacks", {}).get(key) or routing.get(
-                "fallback_models", []
-            ):
-                keys = route_keys(catalog, choice, order)
-                plan.extend(
-                    keys if routing.get("enable_cross_channel_retry") else keys[:1]
-                )
-    from .catalog import incompatible
-
+    plan = fallback_plan(catalog, key, settings) if key else []
     result["alternatives"] = [
         k
-        for k in dict.fromkeys(plan)
+        for k, _ in plan
         if k != key
         and not catalog[k].get("_unavailable")
         and not incompatible(
@@ -53,6 +47,8 @@ def validate_bindings(cfg, routes, sessions):
         keys.extend(r.get("model") for r in cfg["prompt_templates"].get(group, []))
     keys.extend(r.get("parameters", {}).get("model") for r in cfg.get("shortcuts", []))
     for k in keys:
+        if str(k).casefold() in ("自动", "auto") and not routes:
+            raise ValueError("自动路由仍有引用，请设置路由或解除绑定")
         if str(k).startswith(PREFIX) and k[len(PREFIX) :] not in routes:
             raise ValueError(f"自动路由不存在：{k}")
     routing = cfg["model_routing"]

@@ -35,8 +35,8 @@ const labels = {
   default_aspect_ratio: "默认宽高比",
   model_routing: "路由与回退",
   max_attempts: "最多尝试组合数",
-  failures: "回退错误类型",
-  strategy: "自动路由策略",
+  failures:"换供应商条件", model_failures:"换模型条件", retry_errors:"原地重试条件", retry_interval_ms:"重试间隔",
+  routes:"自动路由",default_route:"自动指向",supports_pixels:"支持像素尺寸",supports_ratio:"支持宽高比",supports_resolution:"支持分辨率",
   logical_id: "逻辑模型",
   retry_policy: "重试策略",
   retry_count: "额外重试次数",
@@ -67,21 +67,16 @@ const labels = {
   references: "参考图",
   min_refs: "最少参考图",
   max_refs: "最多参考图",
-  auto_route: "自动路由",
   agent_delivery: "AI 决定投递",
   display_name: "显示名称",
   text_to_image: "文生图",
   aspect_ratios: "宽高比",
   resolutions: "分辨率",
   sizes: "像素尺寸",
-  tags: "标签",
   description: "用途说明",
-  selectable: "允许指定",
-  auto_select: "参与自动路由",
   fallback_models: "回退顺序",
   enable_fallback_models: "跨模型回退",
   enable_cross_channel_retry: "跨供应商重试",
-  prefer_session: "优先当前会话",
   show_route: "显示选模依据",
   target: "目标指令",
   count: "数量",
@@ -104,6 +99,12 @@ export function summarize(base, draft) {
   function visit(a, b, path) {
     if (equal(a, b)) return;
     const key = path.at(-1);
+    if(path[0]==="model_routing"&&path[1]==="routes"&&path.length===3){
+      const summary=g=>g?[(g.display_name||key),g.nodes.length+" 个节点",g.edges.length+" 条连线",g.fallback?"兜底 "+g.fallback:"无兜底"].join(" · "):"未设置"
+      const change=!a?"新增":!b?"删除":!equal(a.nodes,b.nodes)?"修改节点":!equal(a.edges,b.edges)?"调整连线":!equal(a.layout,b.layout)?"调整布局":"修改属性"
+      rows.push({label:"自动路由 / "+key+" · "+change,before:summary(a),after:summary(b)})
+      return
+    }
     if (
       path[0] === "api_providers" &&
       path.length === 3 &&
@@ -218,15 +219,13 @@ export function summarize(base, draft) {
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
-      if (key === "strategy")
-        return v === "priority" ? "能力和优先级" : "提示词与模型标签";
-      if (key === "failures" && Array.isArray(v))
+      if (["failures","model_failures","retry_errors"].includes(key) && Array.isArray(v))
         return (
           v
             .map(
               (k) =>
                 ({
-                  network: "连接或超时",
+                  unavailable:"模型不可用",network: "连接或超时",
                   limit: "请求限流",
                   server: "服务异常",
                   other: "其他可回退错误",

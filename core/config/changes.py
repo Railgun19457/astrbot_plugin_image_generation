@@ -158,6 +158,17 @@ def rename_logical_bindings(manager, current, patch, renames):
     if len(set(v.casefold() for v in mapping.values())) != len(mapping):
         raise ValueError("不能通过改名合并逻辑模型")
     routing = merged["model_routing"]
+    for graph in routing.get("routes", {}).values():
+        if graph.get("fallback"):
+            graph["fallback"] = mapping.get(
+                graph["fallback"].casefold(), graph["fallback"]
+            )
+        for node in graph.get("nodes", []):
+            s = node.get("settings", {})
+            if s.get("model"):
+                s["model"] = mapping.get(s["model"].casefold(), s["model"])
+            if "models" in s:
+                s["models"] = [mapping.get(k.casefold(), k) for k in s["models"]]
     for chain in [
         routing.get("fallback_models", []),
         *routing.get("model_fallbacks", {}).values(),

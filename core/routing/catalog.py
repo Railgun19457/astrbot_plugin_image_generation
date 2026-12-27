@@ -189,9 +189,15 @@ def profiles(providers):
                     w, h = map(int, size.split("x"))
                     if min(w, h) < 16 or max(w, h) > 16384 or w * h > 40000000:
                         raise ModelConfigError(f"{key} 原生尺寸超出允许范围")
-                if default and default not in data["sizes"]:
+                if default:
+                    if not re.fullmatch(r"[1-9]\d{0,4}x[1-9]\d{0,4}", default):
+                        raise ModelConfigError(f"{key} 默认尺寸格式无效")
+                    w, h = map(int, default.split("x"))
+                    if min(w, h) < 16 or max(w, h) > 16384 or w * h > 40000000:
+                        raise ModelConfigError(f"{key} 默认尺寸超出允许范围")
+                if default and data["sizes"] and default not in data["sizes"]:
                     raise ModelConfigError(f"{key} 默认尺寸必须在原生尺寸列表内")
-                if mode == "fixed" and not data["sizes"]:
+                if mode == "fixed" and not data["sizes"] and not default:
                     raise ModelConfigError(f"{key} 固定模式需填写原生尺寸")
             for field in ("display_name",):
                 if not isinstance(row.get(field, ""), str):
@@ -213,7 +219,11 @@ def profiles(providers):
                 raise ModelConfigError(f"{key} 参考图模式无效")
             if refs == "none":
                 data["min_refs"] = data["max_refs"] = 0
-                if row.get("text_to_image") is False:
+                if (
+                    not row.get("text_to_image", caps.get("text_to_image", False))
+                    and row.get("enabled", True)
+                    and ("text_to_image" in row or "references" in row)
+                ):
                     raise ModelConfigError(f"{key} 至少启用文生图或图生图")
             if refs == "required":
                 data["min_refs"] = max(1, data["min_refs"])
@@ -223,10 +233,14 @@ def profiles(providers):
                 raise ModelConfigError(f"{key} 参考图限制冲突")
             data.update(
                 references=refs,
-                supports_ratio=row.get("supports_ratio", True)
-                and bool(data["aspect_ratios"] or caps.get("aspect_ratio")),
-                supports_resolution=row.get("supports_resolution", True)
-                and bool(data["resolutions"] or caps.get("resolution")),
+                supports_ratio=row.get(
+                    "supports_ratio",
+                    bool(data["aspect_ratios"] or caps.get("aspect_ratio")),
+                ),
+                supports_resolution=row.get(
+                    "supports_resolution",
+                    bool(data["resolutions"] or caps.get("resolution")),
+                ),
                 edit=refs != "none" and row.get("edit", True),
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
@@ -318,11 +332,20 @@ def resolve_choice(catalog, choice):
 def select_size(profile, ratio, resolution, pixels=""):
     """Return the actual WxH override, or empty to keep adapter defaults."""
     sizes = profile["sizes"]
-    if not profile["native"] and pixels:
-        raise ModelConfigError("此适配器不支持直接指定像素尺寸")
-    if not sizes and not pixels:
+    if not profile["native"]:
+        if pixels:
+            raise ModelConfigError("此适配器不支持直接指定像素尺寸")
         return ""
-    default = profile["default_size"] or (sizes[0] if sizes else "")
+    if not sizes and not pixels:
+        return (
+            profile["default_size"]
+            if profile["size_policy"] == "fixed"
+            or not any(v and v != UNSPECIFIED_OPTION for v in (ratio, resolution))
+            else ""
+        )
+    default = profile["default_size"] or (
+        sizes[0] if sizes and profile["size_policy"] == "fixed" else ""
+    )
     mode = profile["size_policy"]
     if pixels:
         w, h = map(int, pixels.split("x"))
@@ -341,8 +364,8 @@ def select_size(profile, ratio, resolution, pixels=""):
     w, h = image_size(ratio, resolution)
     target = f"{w}x{h}"
     if target in sizes:
-        return target if profile["native"] else ""
-    if mode == "strict" or not profile["native"]:
+        return target
+    if mode == "strict":
         raise ModelConfigError("模型仅支持尺寸：" + ", ".join(sizes))
 
     def distance(size):
@@ -373,7 +396,7 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
         select_size(profile, ratio, resolution, pixels)
     except ValueError as exc:
         return str(exc)
-    if pixels or profile["size_policy"] == "fixed":
+    if pixels or (profile["native"] and profile["size_policy"] == "fixed"):
         return ""
     for value, field in ((ratio, "aspect_ratios"), (resolution, "resolutions")):
         support = (
@@ -389,3 +412,22 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
         ):
             return f"尺寸不支持，可用值: {', '.join(profile[field])}"
     return ""
+
+
+def fallback_plan(catalog, primary, settings):
+    """Ordered channel keys shared by preview and the execution plan."""
+    seen = {primary}
+    group = catalog[primary]["logical_id"].casefold() if primary in catalog else None
+    if settings.enable_cross_channel_retry and group:
+        for k in route_keys(catalog, group, settings.model_order):
+            if k not in seen:
+                seen.add(k)
+                yield k, "cross_channel"
+    if settings.enable_fallback_models:
+        for choice in settings.model_fallbacks.get(primary) or settings.fallback_models:
+            keys = route_keys(catalog, choice, settings.model_order)
+            for k in keys if settings.enable_cross_channel_retry else keys[:1]:
+                if k in seen or catalog[k]["logical_id"].casefold() == group:
+                    continue
+                seen.add(k)
+                yield k, "fallback"

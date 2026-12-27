@@ -9,7 +9,7 @@
   >
     <div class="profile-fields">
       <template v-if="model">
-        <div class="cfg-grid">
+        <div class="d-flex flex-wrap ga-3 align-center"><div class="cfg-grid all-fields" style="width:100%">
           <v-btn variant="text" @click="move=!move">移动到其他模型</v-btn>
           <FormField v-if="move" class="all-fields"
             kind="combobox"
@@ -21,7 +21,7 @@
             clearable
           />
           <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
-          <LogicalFields
+          </div><LogicalFields style="width:100%" :key="reset"
             class="all-fields"
             :defaults="defaults"
             override
@@ -48,7 +48,7 @@
 <script setup>
 import { computed,ref } from "vue";
 import LogicalFields from "./LogicalFields.vue";
-const move=ref(false);const props = defineProps({
+const move=ref(false),reset=ref(0);const props = defineProps({
   form: Object,
   id: String,
   groups: Array,
@@ -90,6 +90,7 @@ function setParameters(text) {
   }
 }
 function resetOverrides() {
+ reset.value++
   const { logical_id, priority, enabled } = row.value;
   props.form.model_profiles = {
     ...props.form.model_profiles,

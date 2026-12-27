@@ -328,7 +328,16 @@ class PageConfigMixin:
                     }
                 )
             return json_response(
-                {"rows": preview(catalog, body["query"], body["routing"])}
+                {
+                    "rows": preview(
+                        catalog,
+                        body["query"],
+                        body["routing"],
+                        self.plugin.config_manager.parse_model_routing_settings(
+                            body["routing"]
+                        ),
+                    )
+                }
             )
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             return error_response(f"试算参数无效: {exc}", status_code=400)

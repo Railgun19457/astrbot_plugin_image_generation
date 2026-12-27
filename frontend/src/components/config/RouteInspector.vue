@@ -140,7 +140,7 @@ const props = defineProps({
   config: Object,
 });
 const emit = defineEmits(["link", "remove"]);
-const s = computed(() => props.n.settings);
+const s = computed(() => props.n.settings || {});
 const suggestions = computed(() => ({
   source: ["指令", "LLM", "API", "WebUI"],
   session_type: ["群聊", "私聊"],

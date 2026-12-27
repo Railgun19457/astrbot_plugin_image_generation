@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div :class="{capabilities:!override&&page!=='basic'}">
     <FormField
       v-if="override"
       kind="select"
@@ -21,7 +21,7 @@
         >
           <template v-if="override"><strong>{{labels[k]}}</strong><span class="text-medium-emphasis">默认 · {{display(k,defaults[k])}}</span></template>
 <div v-if="k in flags"
-            class="d-flex align-center justify-space-between flex-grow-1 ga-2"
+            class="switch-line d-flex align-center justify-space-between flex-grow-1 ga-2"
           >
             <span v-if="!override">{{ labels[k] }}</span
             ><v-switch
@@ -171,6 +171,9 @@ function set(k, v) {
 }
 </script>
 <style scoped>
+.capabilities .switch-line{padding:8px 14px;border:1px solid var(--stats-border);border-radius:12px;min-height:60px}
+@media(min-width:900px){.capabilities>div:first-child .cfg-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
 .override-row{display:grid;grid-template-columns:1fr 1fr 2fr auto;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--stats-border);overflow-wrap:anywhere}
 @media(max-width:720px){.override-row{grid-template-columns:1fr auto}.override-row>span{grid-row:2}.override-row>button{grid-column:2;grid-row:1}.override-row>:nth-child(3){grid-column:1/-1}}
 </style>

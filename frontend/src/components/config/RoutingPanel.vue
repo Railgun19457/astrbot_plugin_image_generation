@@ -1,6 +1,6 @@
 <template>
   <div class="cfg-stack">
-    <RouteEditor v-if="page === 'auto'" :config="config" :sessions="sessions" />
+    <RouteEditor @jump="$emit('jump',$event)" v-if="page === 'auto'" :config="config" :sessions="sessions" />
     <template v-else-if="page === 'routing'">
       <section class="stat-card panel-card">
         <h2 class="section-title mb-4">默认模型</h2>
@@ -203,7 +203,7 @@ import HelpTip from "../common/HelpTip.vue";
 import ConfigField from "./ConfigField.vue";
 import OrderedModels from "./OrderedModels.vue";
 import RouteEditor from "./RouteEditor.vue";
-defineEmits(["models"]);
+defineEmits(["jump"]);
 const props = defineProps({ config: Object, sessions: Array, page: String });
 const nonRetryableCodesModel = computed({
   get: () =>

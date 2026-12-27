@@ -203,7 +203,7 @@
             v-if="parent(activeSection)==='routing'"
             :page="activeSection"
             :config="draft"
-            @models="selectSection('models')"
+            @jump="jump"
           />
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
@@ -372,7 +372,7 @@ function createEmptyConfig() {
     model_routing: {
       routes:{},default_route:"",show_route:false,
       max_attempts: 0,
-      model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other"],
+      model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other","unavailable"],
 
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
@@ -738,6 +738,7 @@ function selectSection(section) {
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   if (section === "models") modelsPanel.value?.list();
   activeSection.value = section;
+  document.querySelector(".config-main")?.scrollIntoView({block:"start"});
 }
 
 function discardChanges() {
@@ -1099,6 +1100,7 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 20px;
+  scroll-margin-top:85px;
 }
 
 .mobile-section {

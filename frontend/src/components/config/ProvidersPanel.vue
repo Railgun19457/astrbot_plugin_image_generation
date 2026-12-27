@@ -49,7 +49,7 @@
         >
           <div class="provider-card__head">
             <div class="provider-card__title-wrap">
-              <div class="provider-card__name">
+              <div class="provider-card__name text-truncate" :title="item.name">
                 {{ item.name || t("config.providers.unnamed", "未命名供应商") }}
               </div>
               <span class="provider-card__type">

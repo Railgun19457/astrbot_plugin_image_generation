@@ -56,7 +56,7 @@ export function node(type) {
 }
 export function ports(n) {
   const t = n.type,
-    s = n.settings;
+    s = n.settings||{};
   if (t === "start") return [{ id: "next", label: "输入请求" }];
   if (binary.includes(t))
     return [
@@ -154,7 +154,7 @@ export function checkRoutes(config) {
       fail("请设置输出或兜底模型");
     if (g.fallback && !valid.has(g.fallback)) fail("兜底模型不可用");
     for (const n of g.nodes) {
-      const s = n.settings;
+      const s = n.settings||{};
       if (
         n.type === "model" &&
         (!s.models.length || s.models.some((k) => !valid.has(k)))

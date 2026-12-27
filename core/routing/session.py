@@ -186,6 +186,14 @@ class SessionRouter:
         explicit_model: str | None = None,
     ) -> bool:
         """Return whether the resolved adapter has all required credentials."""
+        key, _ = self.resolve_session_model(
+            unified_msg_origin, explicit_model=explicit_model
+        )
+        if key.startswith("@route/"):
+            return key in self.config_manager.route_options and any(
+                p["enabled"] and not p.get("_unavailable")
+                for p in self.config_manager.catalog.values()
+            )
         generator, _ = self.get_generator_for_session(
             unified_msg_origin,
             explicit_model=explicit_model,

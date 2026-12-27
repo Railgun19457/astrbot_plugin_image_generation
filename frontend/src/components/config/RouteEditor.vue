@@ -38,14 +38,10 @@
         label="指令显示选模结果"
         hide-details
       />
-      <span v-if="links.length">{{ links.length }} 处引用</span>
+      <RefMenu :items="links" @jump="$emit('jump',$event)"/>
       <DeleteButton
-        label="删除路由"
-        :confirm="
-          links.length
-            ? '请先解除引用：' + links.map((x) => x.label).join('、')
-            : '删除路由 ' + current + '？'
-        "
+        label="删除路由" :disabled="!!links.length"
+        :confirm="'删除路由 '+current+'？'"
         @remove="remove"
       />
     </div>
@@ -99,7 +95,9 @@ import { graphFor, templates } from "./routeGraph.mjs";
 import { references, modelGroups } from "../../composables/modelCatalog.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
-import RouteCanvas from "./RouteCanvas.vue";
+import RefMenu from "./RefMenu.vue"
+import RouteCanvas from "./RouteCanvas.vue"
+defineEmits(["jump"])
 const props = defineProps({ config: Object, sessions: Array });
 const routing = computed(() => props.config.model_routing);
 const adding = ref(false),
