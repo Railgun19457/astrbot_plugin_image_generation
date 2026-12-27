@@ -118,13 +118,6 @@
           </div>
         </SaveBar>
         <v-alert
-          v-if="!library && activeSection === 'sessions'"
-          type="info"
-          variant="tonal"
-          density="compact"
-          >会话绑定与名单操作立即生效</v-alert
-        >
-        <v-alert
           v-if="saveError"
           type="error"
           variant="tonal"
@@ -175,10 +168,10 @@
           @shortcut="addShortcut"
           @generate="useTemplate"
         />
-        <div v-show="!library">
+        <div v-show="!library" class="cfg-stack">
           <ProvidersPanel
             ref="providerPanel"
-            :references="references(draft, knownSessions)"
+            :references="references(draft, draftSessions)"
             @jump="jump"
             @rename="rememberRename"
             @models="openModels"
@@ -191,25 +184,41 @@
             ref="modelsPanel"
             v-show="activeSection === 'models'"
             :config="draft"
-            :sessions="knownSessions"
+            :sessions="draftSessions"
             :initial-provider="modelFilter"
             @providers="selectSection('providers')"
             @jump="jump"
             @rename="renameLogical"
           />
-          <v-tabs v-if="subpages[parent(activeSection)]" :model-value="activeSection" @update:model-value="selectSection">
-<v-tab v-for="(label,key) in subpages[parent(activeSection)]" :key="key" :value="key">{{ label }}</v-tab></v-tabs>
-<RoutingPanel :sessions="knownSessions"
-            v-if="parent(activeSection)==='routing'"
+          <v-tabs
+            v-if="subpages[parent(activeSection)]"
+            color="primary"
+            :model-value="activeSection"
+            @update:model-value="selectSection"
+          >
+            <v-tab
+              v-for="(label, key) in subpages[parent(activeSection)]"
+              :key="key"
+              :value="key"
+              >{{ label }}</v-tab
+            >
+          </v-tabs>
+          <RoutingPanel
+            :sessions="draftSessions"
+            v-if="parent(activeSection) === 'routing'"
             :page="activeSection"
             :config="draft"
             @jump="jump"
           />
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
+            :config="draft"
+            :session-models="sessionModelsDraft"
             :known-sessions="knownSessions"
-            :available-models="availableModels" :choices="savedSnapshot?modelOptions(JSON.parse(savedSnapshot)):[]"
-            :current-model="currentModel"
+            :available-models="availableModels"
+            :choices="modelOptions(draft)"
+            :current-model="draft.generation.model || currentModel"
+            @update:session-models="sessionModelsDraft = $event"
             @sessions-updated="handleSessionsUpdated"
           />
 
@@ -297,7 +306,22 @@ const draft = ref(createEmptyConfig());
 const currentModel = ref("");
 const availableModels = ref([]);
 const knownSessions = ref([]);
+const sessionModelsDraft = ref({});
+const savedSessionModels = ref({});
 const chatProviders = ref([]);
+
+const draftSessions = computed(() =>
+  Object.entries(sessionModelsDraft.value).map(([umo, session_model]) => ({
+    umo,
+    session_model,
+  })),
+);
+const sessionModelsDirty = computed(
+  () =>
+    loaded.value &&
+    JSON.stringify(sessionModelsDraft.value) !==
+      JSON.stringify(savedSessionModels.value),
+);
 
 function createEmptyConfig() {
   return {
@@ -451,6 +475,10 @@ const previewChanges = computed(() => {
     before.api_providers = saved.api_providers;
     next.api_providers = providerPanel.value.preview;
   }
+  if (!library.value && sessionModelsDirty.value) {
+    before.session_models = savedSessionModels.value;
+    next.session_models = sessionModelsDraft.value;
+  }
   return summarize(before, next);
 });
 const changeGroups = computed(() => {
@@ -473,6 +501,8 @@ const modified = computed(() => {
   const result = draftSections(JSON.parse(savedSnapshot.value), draft.value);
   if (providerPanel.value?.dirty && !result.includes("providers"))
     result.push("providers");
+  if (sessionModelsDirty.value && !result.includes("sessions"))
+    result.push("sessions");
   return result;
 });
 const changeLabels = computed(() => {
@@ -493,6 +523,7 @@ const hasDraft = computed(() =>
     templates.value?.editing ||
       saving.value ||
       providerPanel.value?.dirty ||
+      sessionModelsDirty.value ||
       changes.value.length,
   ),
 );
@@ -678,6 +709,10 @@ function renameLogical(from, to) {
     if (command.parameters?.model?.toLowerCase() === from.toLowerCase())
       command.parameters.model = to;
   }
+  for (const [umo, model] of Object.entries(sessionModelsDraft.value)) {
+    if (model?.toLowerCase() === from.toLowerCase())
+      sessionModelsDraft.value[umo] = to;
+  }
 }
 const renames = ref(new Map());
 function rememberRename(from, to) {
@@ -704,6 +739,8 @@ function applyPayload(data) {
   currentModel.value = data.current_model || "";
   availableModels.value = data.available_models || [];
   knownSessions.value = data.known_sessions || [];
+  sessionModelsDraft.value = copy(data.session_models || {});
+  savedSessionModels.value = copy(data.session_models || {});
   chatProviders.value = data.chat_providers || [];
   loaded.value = true;
 }
@@ -759,6 +796,7 @@ function discardChanges() {
   const snapshot = JSON.parse(savedSnapshot.value);
   for (const key of changes.value.filter(here))
     draft.value[key] = snapshot[key];
+  sessionModelsDraft.value = copy(savedSessionModels.value);
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }
 
@@ -870,6 +908,9 @@ async function saveConfig() {
     const data = await saveSections({
       config: pick(draft.value),
       base: pick(serverBaseline.value),
+      session_models: sessionModelsDirty.value
+        ? sessionModelsDraft.value
+        : undefined,
       model_renames: Object.fromEntries(logicalRenames.value),
       provider_renames: Object.fromEntries(
         [...renames.value].filter(([, name]) =>
@@ -926,6 +967,8 @@ async function saveConfig() {
     availableModels.value = data.available_models || [];
     currentModel.value = data.current_model || "";
     knownSessions.value = data.known_sessions || [];
+    sessionModelsDraft.value = copy(data.session_models || {});
+    savedSessionModels.value = copy(data.session_models || {});
     notify(
       data.reloaded
         ? "已加载服务器版本"
@@ -949,51 +992,6 @@ function handleSessionsUpdated(result) {
   if (Array.isArray(result?.known_sessions)) {
     knownSessions.value = result.known_sessions;
   }
-  // Keep instant blacklist/whitelist mutations synced with draft & savedSnapshot
-  // so toggling access in Session Management does not trigger a false dirty state.
-  if (result?.user_limits || result?.safety_audit) {
-    const snap = savedSnapshot.value ? JSON.parse(savedSnapshot.value) : null;
-    for (const [section, fields] of Object.entries({
-      user_limits: ["umo_blacklist", "umo_whitelist"],
-      safety_audit: ["umo_whitelist"],
-    })) {
-      if (result[section])
-        for (const key of fields)
-          serverBaseline.value[section][key] = [
-            ...(result[section][key] || []),
-          ];
-    }
-    if (result.user_limits) {
-      draft.value.user_limits.umo_blacklist = [
-        ...(result.user_limits.umo_blacklist || []),
-      ];
-      draft.value.user_limits.umo_whitelist = [
-        ...(result.user_limits.umo_whitelist || []),
-      ];
-      if (snap?.user_limits) {
-        snap.user_limits.umo_blacklist = [
-          ...(result.user_limits.umo_blacklist || []),
-        ];
-        snap.user_limits.umo_whitelist = [
-          ...(result.user_limits.umo_whitelist || []),
-        ];
-      }
-    }
-    if (result.safety_audit) {
-      draft.value.safety_audit.umo_whitelist = [
-        ...(result.safety_audit.umo_whitelist || []),
-      ];
-      if (snap?.safety_audit) {
-        snap.safety_audit.umo_whitelist = [
-          ...(result.safety_audit.umo_whitelist || []),
-        ];
-      }
-    }
-    if (snap) {
-      savedSnapshot.value = JSON.stringify(snap);
-    }
-  }
-  emit("config-saved");
 }
 
 defineExpose({ selectSection });

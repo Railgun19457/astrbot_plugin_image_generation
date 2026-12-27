@@ -39,25 +39,49 @@ export function modelGroups(config) {
 
 export function modelOptions(config, exactOnly = false) {
   const groups = modelGroups(config);
-  const name=g=>g.defaults.display_name||g.id
-  const title=g=>groups.some(x=>x!==g&&name(x)===name(g))?name(g)+" · "+g.id:name(g)
+  const name = (g) => g.defaults.display_name || g.id;
+  const title = (g) =>
+    groups.some((x) => x !== g && name(x) === name(g))
+      ? name(g) + " · " + g.id
+      : name(g);
   const logical = groups
     .filter((g) => g.channels.length)
     .map((g) => ({
-      title:title(g),aliases:g.defaults.aliases,value: g.id,
+      title: title(g),
+      aliases: g.defaults.aliases,
+      value: g.id,
       subtitle: "按优先级选择供应商",
+      group: "logical",
       props: { disabled: !g.channels.some((c) => c.enabled) },
     }));
   const exact = groups.flatMap((g) =>
     g.channels.map((c) => ({
-      title: c.provider.name+" / "+title(g),aliases:g.defaults.aliases,
+      title: c.provider.name + " / " + title(g),
+      aliases: g.defaults.aliases,
       value: c.key,
       subtitle: "指定供应商",
+      group: "exact",
       props: { disabled: !c.enabled },
     })),
   );
-  const routes=Object.entries(config.model_routing.routes||{}).map(([id,r])=>({value:"@route/"+id,title:r.display_name||id,subtitle:"自动路由 · "+id,route:true}))
-  return exactOnly ? exact : [...routes,...logical, ...exact];
+  const routes = Object.entries(config.model_routing.routes || {}).map(
+    ([id, r]) => ({
+      value: "@route/" + id,
+      title: r.display_name || id,
+      subtitle: "自动路由 · " + id,
+      route: true,
+      group: "route",
+    }),
+  );
+  return exactOnly ? exact : [...routes, ...logical, ...exact];
+}
+
+export function modelLabel(config, value) {
+  if (!value) return "";
+  const hit = modelOptions(config).find(
+    (o) => o.value?.toLowerCase() === String(value).toLowerCase(),
+  );
+  return hit ? hit.title : value;
 }
 
 export function references(config, sessions = []) {

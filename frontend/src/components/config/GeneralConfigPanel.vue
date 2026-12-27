@@ -15,6 +15,8 @@
           </div>
           <v-switch
             v-model="config.enable_llm_tool"
+            color="primary"
+            inset
             multiple
             :aria-label="tool"
             :value="tool"
@@ -22,30 +24,6 @@
             class="flex-grow-0"
           />
         </div>
-      </section>
-      <section class="stat-card panel-card">
-        <h2 class="section-title mb-4">结果投递</h2>
-        <v-radio-group v-model="config.generation.agent_delivery" hide-details>
-          <v-radio
-            v-for="item in delivery"
-            :key="item.title"
-            :value="item.value"
-            class="border rounded-lg pa-3 mb-2"
-            :class="{
-              'bg-surface-light':
-                item.value === config.generation.agent_delivery,
-            }"
-          >
-            <template #label
-              ><div>
-                {{ item.title }}
-                <div class="text-body-2 text-medium-emphasis">
-                  {{ item.text }}
-                </div>
-              </div></template
-            >
-          </v-radio>
-        </v-radio-group>
       </section>
     </template>
     <template v-else-if="section === 'generation'">
@@ -179,6 +157,32 @@
             </div>
           </ConfigField>
         </div>
+      </section>
+
+      <section class="stat-card panel-card">
+        <h2 class="section-title mb-4">结果投递</h2>
+        <v-radio-group v-model="config.generation.agent_delivery" hide-details>
+          <v-radio
+            v-for="item in delivery"
+            :key="item.title"
+            :value="item.value"
+            color="primary"
+            class="border rounded-lg pa-3 mb-2"
+            :class="{
+              'bg-surface-light':
+                item.value === config.generation.agent_delivery,
+            }"
+          >
+            <template #label
+              ><div>
+                {{ item.title }}
+                <div class="text-body-2 text-medium-emphasis">
+                  {{ item.text }}
+                </div>
+              </div></template
+            >
+          </v-radio>
+        </v-radio-group>
       </section>
     </template>
 
@@ -722,7 +726,6 @@
         <div class="cfg-grid">
           <ConfigField
             label="恢复任务最大有效期（分钟）"
-            important
             description="创建时间超过该时长的积压任务在重启时自动取消，防止停机很久后误发旧图；填 0 表示不限制。"
             :disabled="!config.generation_task_history.resume_tasks_on_reload"
           >
@@ -823,7 +826,6 @@
 
           <ConfigField
             label="持久化图片数量上限"
-            important
             description="超出后按生成时间删除最旧图片；填 0 表示不限制。"
           >
             <FormField

@@ -1,18 +1,22 @@
 <template>
   <div class="cfg-stack">
-    <template v-if="!current"
-      ><section class="stat-card panel-card">
+    <template v-if="!current">
+      <section class="stat-card panel-card">
         <div class="card-head">
-          <h2 class="section-title">模型管理</h2>
+          <div>
+            <h2 class="section-title">模型管理</h2>
+          </div>
           <v-btn
             color="primary"
-            variant="tonal"
+            variant="flat"
+            rounded="lg"
             prepend-icon="$plus"
             @click="startNaming()"
             >添加模型</v-btn
           >
         </div>
-        <div class="cfg-grid">
+
+        <div class="cfg-grid mb-4">
           <FormField
             kind="text-field"
             v-model="query"
@@ -29,58 +33,97 @@
             hide-details
           />
         </div>
+
+        <div v-if="!filtered.length" class="empty-state centered">
+          {{ groups.length ? "没有匹配的模型" : "尚未接入模型" }}
+          <v-btn variant="text" color="primary" @click="emit('providers')"
+            >管理供应商</v-btn
+          >
+        </div>
+
+        <div v-else class="provider-grid">
+          <div
+            v-for="group in filtered"
+            :key="group.id"
+            class="provider-card"
+          >
+            <div class="provider-card__head">
+              <div class="provider-card__title-wrap">
+                <div
+                  class="provider-card__name text-truncate"
+                  :title="group.defaults.display_name || group.id"
+                >
+                  {{ group.defaults.display_name || group.id }}
+                </div>
+                <span
+                  class="provider-card__type"
+                  :class="{ 'provider-card__type--muted': !group.channels.length }"
+                >
+                  {{
+                    group.channels.length
+                      ? `${group.channels.filter((c) => c.enabled).length} / ${group.channels.length} 个接入已启用`
+                      : "未接入供应商"
+                  }}
+                </span>
+              </div>
+              <div class="provider-card__actions">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="$edit"
+                  @click="editCommon(group)"
+                  >编辑</v-btn
+                >
+                <DeleteButton
+                  v-if="!group.channels.length"
+                  label="删除"
+                  confirm="删除未接入的模型和全部配置？"
+                  @remove="delete config.models[group.id]"
+                />
+              </div>
+            </div>
+
+            <div class="provider-card__meta">
+              <span>
+                <v-icon icon="$layers" size="16" />
+                {{
+                  group.channels.map((c) => c.provider.name).join(" · ") ||
+                  "暂未绑定供应商"
+                }}
+              </span>
+              <span v-if="group.defaults.aliases?.length">
+                简称：{{ group.defaults.aliases.join("、") }}
+              </span>
+            </div>
+
+            <div v-if="badges(group).length" class="provider-card__models">
+              <span
+                v-for="label in badges(group)"
+                :key="label"
+                class="model-chip"
+              >
+                {{ label }}
+              </span>
+            </div>
+          </div>
+        </div>
       </section>
-      <div v-if="!filtered.length" class="stat-card panel-card empty-state">
-        {{ groups.length ? "没有匹配的模型" : "尚未接入模型" }}
-        <v-btn variant="text" color="primary" @click="emit('providers')"
-          >管理供应商</v-btn
-        >
-      </div>
-      <div class="provider-grid">
-        <button
-          v-for="group in filtered"
-          :key="group.id"
-          class="provider-card text-left"
-          @click="editCommon(group)"
-        >
-          <strong class="text-truncate" style="max-width:100%" :title="group.defaults.display_name||group.id">{{
-            group.defaults.display_name || group.id
-          }}</strong>
-          <div class="text-medium-emphasis">
-            {{
-              group.channels.map((c) => c.provider.name).join(" · ") ||
-                  "未接入"
-            }}
-          </div>
-          <div class="d-flex flex-wrap ga-2 my-4">
-            <v-chip v-for="label in badges(group)" :key="label" size="small">{{
-              label
-            }}</v-chip>
-          </div>
-          <div class="d-flex justify-space-between mt-auto ga-2">
-            <span>{{
-              group.channels.length
-                ? group.channels.filter((c) => c.enabled).length +
-                  " / " +
-                  group.channels.length +
-                  " 个接入已启用"
-                : "未接入"
-            }}</span
-            ><span class="text-primary">模型配置 →</span>
-          </div>
-        </button>
-      </div>
     </template>
     <template v-else>
       <section class="panel-card stat-card">
         <div class="model-heading">
-          <v-btn variant="tonal" prepend-icon="$arrowLeft" @click="common = ''"
-            >返回模型</v-btn
+          <v-btn
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="$arrowLeft"
+            @click="common = ''"
+            >返回列表</v-btn
           >
           <h2 class="section-title">
             {{ current.defaults.display_name || current.id }}
           </h2>
-          <RefMenu :items="links(current)" @jump="emit('jump',$event)"/><v-spacer />
+          <v-spacer />
           <DeleteButton
             v-if="!current.channels.length"
             label="删除模型"
@@ -91,12 +134,16 @@
             "
           />
         </div>
-        <v-tabs v-model="page" color="primary" class="mt-3"
+      </section>
+      <div class="d-flex align-center flex-wrap ga-2">
+        <v-tabs v-model="page" color="primary"
           ><v-tab value="basic">基础配置</v-tab
           ><v-tab value="abilities">模型能力</v-tab
           ><v-tab value="providers">供应商</v-tab></v-tabs
         >
-      </section>
+        <v-spacer />
+        <RefMenu :items="links(current)" @jump="emit('jump', $event)" />
+      </div>
       <section v-if="page !== 'providers'" class="stat-card panel-card">
         <div class="model-heading mb-4">
           <h3 class="section-title">
@@ -261,7 +308,20 @@
       @update:model-value="undoChannel"
     >
       <v-card v-if="selected" class="ig-dialog-card">
-        <v-card-title class="d-flex align-center"><span class="text-truncate">{{ selected.provider.name }}</span><v-spacer/><v-switch class="flex-grow-0" label="启用" :model-value="selected.provider.model_profiles?.[selected.upstream]?.enabled??selected.enabled" @update:model-value="toggleLink"/></v-card-title>
+        <v-card-title class="d-flex align-center"
+          ><span class="text-truncate">{{ selected.provider.name }}</span
+          ><v-spacer /><v-switch
+            class="flex-grow-0"
+            color="primary"
+            inset
+            hide-details
+            label="启用"
+            :model-value="
+              selected.provider.model_profiles?.[selected.upstream]?.enabled ??
+              selected.enabled
+            "
+            @update:model-value="toggleLink"
+        /></v-card-title>
         <v-card-text>
           <div class="d-flex align-center justify-end mb-2"><RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/></div><FormField
             kind="combobox"

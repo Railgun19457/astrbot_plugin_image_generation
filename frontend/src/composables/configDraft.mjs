@@ -31,9 +31,7 @@ export function draftSections(base, draft) {
     } else if (key === "generation") {
       for (const field of Object.keys(draft[key])) {
         if (!same(base[key][field], draft[key][field]))
-          result.add(
-            { agent_delivery: "tools", model: "routing" }[field] || name,
-          );
+          result.add({ model: "routing" }[field] || name);
       }
     } else if (key === "api_providers") {
       const withoutProfiles = (list) =>

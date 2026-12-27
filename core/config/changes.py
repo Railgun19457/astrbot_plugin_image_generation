@@ -183,21 +183,67 @@ def rename_logical_bindings(manager, current, patch, renames):
         key = str(row.get("model") or "").casefold()
         if key in mapping and key not in {"自动", "auto"}:
             row["model"] = mapping[key]
-    return merged
+    return merged, mapping
 
 
-def save_changes(manager, store, base, incoming, renames=None, model_renames=None):
+def _normalize_session_models(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("会话模型绑定格式无效")
+    result = {}
+    for umo, model in raw.items():
+        key = str(umo or "").strip()
+        val = str(model or "").strip()
+        if key and val:
+            result[key] = val
+    return result
+
+
+def save_changes(
+    manager,
+    store,
+    base,
+    incoming,
+    renames=None,
+    model_renames=None,
+    session_models=None,
+):
     current = manager.export_full_config()
-    patch = merge_changes(base, incoming, current)
-    before = sessions = store.all()
+    patch = merge_changes(base, incoming, current) if incoming else {}
+    before = store.all()
+    sessions = (
+        before
+        if session_models is None
+        else _normalize_session_models(session_models)
+    )
     if renames:
-        patch, sessions = migrate_bindings(current, patch, renames, before)
+        patch, sessions = migrate_bindings(current, patch, renames, sessions)
     if model_renames:
-        patch = rename_logical_bindings(manager, current, patch, model_renames)
+        patch, mapping = rename_logical_bindings(manager, current, patch, model_renames)
+        sessions = {
+            umo: mapping.get(model.casefold(), model)
+            for umo, model in sessions.items()
+        }
+    if session_models is not None and sessions != before:
+        merged = {**current, **patch}
+        catalog = manager.draft_catalog(
+            merged["api_providers"], merged.get("models", {})
+        )
+        from ..routing.auto.validation import PREFIX, validate_routes
+
+        routes = validate_routes(merged["model_routing"], catalog)
+        valid = {
+            *{k.casefold() for k in catalog},
+            *{p["logical_id"].casefold() for p in catalog.values()},
+            *{f"{PREFIX}{r}".casefold() for r in routes},
+        }
+        for umo, model in sessions.items():
+            if model != before.get(umo) and model.casefold() not in valid:
+                raise ValueError(f"会话 {umo} 绑定的模型不可用：{model}")
     try:
         if before != sessions:
             store.replace_all(sessions)
-        manager.save_full_config(patch, sessions=sessions)
+        if patch or renames or model_renames:
+            manager.save_full_config(patch, sessions=sessions)
     except Exception:
         if before != sessions:
             store.replace_all(before)

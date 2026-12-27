@@ -2,7 +2,14 @@
   <section class="stat-card panel-card">
     <div class="card-head">
       <h2 class="section-title">快捷指令</h2>
-      <v-btn color="primary" variant="tonal" @click="add">新增指令</v-btn>
+      <v-btn
+        color="primary"
+        variant="flat"
+        rounded="lg"
+        prepend-icon="$plus"
+        @click="add"
+        >新增指令</v-btn
+      >
     </div>
     <FormField
       kind="text-field"
@@ -28,11 +35,15 @@
           }}</strong>
           <span>{{ row.target }}</span
           ><span class="text-medium-emphasis">{{
-            row.parameters?.model || row.description || "—"
+            (row.parameters?.model && modelLabel(config, row.parameters.model)) ||
+            row.description ||
+            "—"
           }}</span>
         </button>
         <v-switch
           v-model="row.enabled"
+          color="primary"
+          inset
           aria-label="启用指令"
           hide-details
           class="flex-grow-0"
@@ -51,9 +62,14 @@
                   v-model="row.enabled"
                   label="启用"
                   color="primary"
+                  inset
                   hide-details
                 /></v-card-title
             ><v-card-text>
+              <div class="shortcut-preview mb-4">
+                <span class="shortcut-preview__label">指令效果预览</span>
+                <code>{{ previewCommand(row) }}</code>
+              </div>
               <h3 class="mb-3">基本信息</h3>
               <div class="cfg-grid">
                 <FormField
@@ -61,7 +77,7 @@
                   v-model="row.aliases"
                   :autofocus="!row.aliases.length"
                   label="指令别名"
-                  hint="输入后按回车，不带 /"
+                  placeholder="输入别名后回车（不带 /）"
                   multiple
                   chips
                   closable-chips
@@ -111,8 +127,7 @@
                     kind="text-field"
                     v-model="row.parameters.pixels"
                     label="像素尺寸"
-                    hint="与比例、分辨率互斥"
-                    placeholder="1216x832"
+                    placeholder="1216x832（与比例/分辨率互斥）"
                   />
                 </div>
                 <h3 class="my-4">提示词</h3>
@@ -144,11 +159,15 @@
                 <div class="cfg-grid">
                   <v-switch
                     v-model="row.parameters.edit"
+                    color="primary"
+                    inset
                     label="编辑"
                     hide-details
                   />
                   <v-switch
                     v-model="row.parameters.gif"
+                    color="primary"
+                    inset
                     label="GIF"
                     hide-details
                   /></div
@@ -183,6 +202,7 @@
 import DeleteButton from "../common/DeleteButton.vue";
 import { shortcutDraft } from "./commands.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
+import { modelLabel } from "../../composables/modelCatalog.mjs";
 import { computed, ref, watch } from "vue";
 const props = defineProps({ config: { type: Object, required: true } });
 const ids = new WeakMap();
@@ -252,12 +272,50 @@ function reset(row) {
   row.parameters = {};
   row.args = "";
 }
+function previewCommand(row) {
+  const alias = row.aliases?.[0] ? "/" + row.aliases[0] : "/快捷指令";
+  if (row.target !== "生图") {
+    return `${alias} → /${row.target}${row.args ? " " + row.args : ""}`;
+  }
+  const p = row.parameters || {};
+  const args = [
+    p.model && modelLabel(props.config, p.model),
+    ...(p.presets || []),
+    ...(p.personas || []),
+    p.pixels || p.ratio,
+    !p.pixels && p.resolution,
+    p.count && String(p.count),
+    p.edit && "编辑",
+    p.gif && "gif",
+  ].filter(Boolean);
+  const head = args.length ? `[${args.join(" ")}] ` : "";
+  const body = p.prompt ? `${p.prompt} <用户输入>` : "<用户输入>";
+  return `${alias} 一只猫 → /生图 ${head}${body}`;
+}
 function add() {
   props.config.shortcuts.unshift(shortcutDraft());
 }
 </script>
 
 <style scoped>
+.shortcut-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--stats-surface);
+  border: 1px solid var(--stats-border);
+}
+.shortcut-preview__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--stats-muted);
+}
+.shortcut-preview code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .command-row {
   flex: 1;
   min-width: 0;

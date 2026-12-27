@@ -434,7 +434,7 @@
         <v-card-text class="ig-dialog-body">
           确定删除选中的 <strong>{{ selectedIndices.length }}</strong> 个{{
             activeKind === "preset" ? "预设模板" : "人设模板"
-          }}吗？删除后立即生效。
+          }}吗？删除后将在点击保存后生效。
         </v-card-text>
         <v-card-actions class="ig-dialog-actions">
           <v-spacer />

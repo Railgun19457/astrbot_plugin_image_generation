@@ -20,6 +20,32 @@ export const types = {
   model: "使用模型",
   reject: "拒绝请求",
 };
+
+export const CORE_NODES = [
+  "has_refs",
+  "keyword",
+  "edit",
+  "gif",
+  "model",
+  "reject",
+];
+
+export const EXTRA_NODES = [
+  "references",
+  "resolution",
+  "ratio",
+  "weight",
+  "pixels",
+  "count",
+  "presets",
+  "personas",
+  "source",
+  "session_type",
+  "user",
+  "session",
+  "available",
+];
+
 export const binary = ["has_refs", "edit", "gif", "available"];
 export const numeric = ["count", "references"];
 export const operations = {
@@ -31,10 +57,7 @@ export const operations = {
   range: "范围",
 };
 export const templates = {
-  blank: "空白",
   has_refs: "文生图与图生图",
-  keyword: "关键词分流",
-  resolution: "分辨率分流",
 };
 export const uid = () => Math.random().toString(36).slice(2, 12);
 export function branch(t, values = []) {
@@ -47,6 +70,7 @@ export function node(type) {
   const settings = {};
   if (type === "model") settings.models = [];
   else if (type === "reject") settings.message = "";
+  else if (type === "available") settings.model = "";
   else if (!binary.includes(type) && type !== "start") {
     settings.branches = [branch(type)];
     if (type === "keyword")
@@ -56,8 +80,13 @@ export function node(type) {
 }
 export function ports(n) {
   const t = n.type,
-    s = n.settings||{};
+    s = n.settings || {};
   if (t === "start") return [{ id: "next", label: "输入请求" }];
+  if (t === "available")
+    return [
+      { id: "yes", label: "可用" },
+      { id: "no", label: "不可用" },
+    ];
   if (binary.includes(t))
     return [
       { id: "yes", label: "是" },
@@ -80,7 +109,7 @@ export function ports(n) {
   if (t !== "weight") outputs.push({ id: "other", label: "其他 / 未匹配" });
   return outputs;
 }
-export function graphFor(type, display_name) {
+export function graphFor(type = "has_refs", display_name = "") {
   const start = node("start"),
     graph = {
       display_name,
@@ -89,22 +118,13 @@ export function graphFor(type, display_name) {
       edges: [],
       layout: {},
     };
-  if (type !== "blank") {
-    const judge = node(type);
-    graph.nodes.push(judge);
-    graph.edges.push({ source: start.id, port: "next", target: judge.id });
-    if (type === "keyword")
-      judge.settings.branches = [
-        branch(type, ["动漫", "anime"]),
-        branch(type, ["摄影", "写实"]),
-      ];
-    if (type === "resolution")
-      judge.settings.branches = [branch(type, ["4K"]), branch(type, ["2K"])];
-    for (const p of ports(judge)) {
-      const target = node("model");
-      graph.nodes.push(target);
-      graph.edges.push({ source: judge.id, port: p.id, target: target.id });
-    }
+  const judge = node(type === "blank" ? "has_refs" : type);
+  graph.nodes.push(judge);
+  graph.edges.push({ source: start.id, port: "next", target: judge.id });
+  for (const p of ports(judge)) {
+    const target = node("model");
+    graph.nodes.push(target);
+    graph.edges.push({ source: judge.id, port: p.id, target: target.id });
   }
   graph.layout = layout(graph);
   return graph;
@@ -121,8 +141,14 @@ export function layout(g) {
       );
   for (const n of g.nodes) {
     const d = depth.get(n.id) || 0;
-    positions[n.id] = { x: d * 286, y: offset[d] || 0 };
-    offset[d] = (offset[d] || 0) + 124 + ports(n).length * 34;
+    const h =
+      n.type === "start" || ["has_refs", "edit", "gif"].includes(n.type)
+        ? 135
+        : n.type === "model" || n.type === "reject" || n.type === "available"
+          ? 185
+          : 150 + (n.settings?.branches?.length || 1) * 96;
+    positions[n.id] = { x: d * 340, y: offset[d] || 0 };
+    offset[d] = (offset[d] || 0) + h + 28;
   }
   return positions;
 }
@@ -154,7 +180,7 @@ export function checkRoutes(config) {
       fail("请设置输出或兜底模型");
     if (g.fallback && !valid.has(g.fallback)) fail("兜底模型不可用");
     for (const n of g.nodes) {
-      const s = n.settings||{};
+      const s = n.settings || {};
       if (
         n.type === "model" &&
         (!s.models.length || s.models.some((k) => !valid.has(k)))

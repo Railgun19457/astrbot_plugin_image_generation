@@ -175,7 +175,7 @@
         </div>
       </section>
 
-      <div class="d-flex align-center flex-wrap"><v-tabs v-model="page" color="primary"
+      <div class="d-flex align-center flex-wrap ga-2"><v-tabs v-model="page" color="primary"
         ><v-tab value="basic">基础配置</v-tab
         ><v-tab value="advanced">高级配置</v-tab></v-tabs
       ><v-spacer/><RefMenu v-if="providers[editor.index]" :items="providerRefs(providers[editor.index])" @jump="emit('jump',$event)"/></div>
@@ -1325,59 +1325,6 @@ function saveEditor(silent = false) {
 </script>
 
 <style scoped>
-.provider-card__head {
-  flex-wrap: wrap;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.provider-card__title-wrap {
-  min-width: 0;
-}
-
-.provider-card__name {
-  font-size: 16.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  word-break: break-word;
-}
-
-.provider-card__type {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 5px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-}
-
-.provider-card__actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.provider-card__meta {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  font-size: 13.5px;
-  color: var(--stats-muted);
-}
-
-.provider-card__meta span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
 .provider-card__url {
   font-size: 13px;
   color: var(--stats-muted);
@@ -1385,12 +1332,6 @@ function saveEditor(silent = false) {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-.provider-card__models {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
 }
 
 .model-picker :deep(.v-field__input) {
@@ -1401,20 +1342,6 @@ function saveEditor(silent = false) {
   overflow: hidden;
   display: block;
   text-overflow: ellipsis;
-}
-.model-chip {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  padding: 4px 10px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: var(--stats-card);
-  border: 1px solid var(--stats-border);
-}
-
-.model-chip--more {
-  color: var(--stats-muted);
 }
 
 /* Inline Editor */

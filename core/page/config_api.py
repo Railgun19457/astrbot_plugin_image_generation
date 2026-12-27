@@ -276,6 +276,7 @@ class PageConfigMixin:
                 incoming,
                 payload.get("provider_renames"),
                 payload.get("model_renames"),
+                payload.get("session_models"),
             )
             await self.plugin.apply_config_update()
         except ConfigConflict as exc:

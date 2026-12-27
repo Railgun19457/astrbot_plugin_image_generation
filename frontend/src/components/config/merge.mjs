@@ -90,6 +90,7 @@ const labels = {
   prompt_templates: "模板",
   personas: "人设",
   preset_templates: "预设",
+  session_models: "会话模型绑定",
 };
 const labelFor = (path) =>
   path.map((k) => (Object.hasOwn(labels, k) ? labels[k] : k)).join(" / ");

@@ -82,10 +82,17 @@
       <v-switch
         v-model="query.edit"
         color="primary"
+        inset
         label="严格编辑"
         hide-details
       />
-      <v-switch v-model="query.gif" color="primary" label="GIF" hide-details />
+      <v-switch
+        v-model="query.gif"
+        color="primary"
+        inset
+        label="GIF"
+        hide-details
+      />
     </div>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
     <div v-if="rows" class="result">

@@ -26,6 +26,8 @@
             <span v-if="!override">{{ labels[k] }}</span
             ><v-switch
               class="flex-grow-0"
+              color="primary"
+              inset
               hide-details
               :aria-label="labels[k]"
               :model-value="enabled(k)"
