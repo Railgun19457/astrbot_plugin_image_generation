@@ -1,6 +1,6 @@
 <template>
   <div class="cfg-stack">
-    <!-- Route Card List View (Unified with Provider & Model Cards) -->
+    <!-- Route Card List View (Reusing ManageCard) -->
     <section v-if="!editing || !graph" class="stat-card panel-card">
       <div class="card-head">
         <div>
@@ -22,51 +22,40 @@
       </div>
 
       <div v-else class="provider-grid">
-        <div
+        <ManageCard
           v-for="[routeId, route] in routeEntries"
           :key="routeId"
-          class="provider-card"
+          :title="route.display_name || routeId"
+          :badge="routeId"
+          :chips="routeModels(route).map((m) => modelLabel(config, m))"
+          :max-chips="5"
         >
-          <div class="provider-card__head">
-            <div class="provider-card__title-wrap">
-              <div
-                class="provider-card__name text-truncate"
-                :title="route.display_name || routeId"
-              >
-                {{ route.display_name || routeId }}
-              </div>
-              <span class="provider-card__type">
-                {{ routeId }}
-              </span>
-            </div>
+          <template #actions>
+            <v-btn
+              size="small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="$edit"
+              @click="editing = routeId"
+            >
+              编辑
+            </v-btn>
+            <v-btn
+              icon="$copy"
+              size="small"
+              variant="text"
+              title="复制路由"
+              @click="duplicateRoute(routeId)"
+            />
+            <DeleteButton
+              label="删除"
+              :disabled="routeLinks(routeId).length > 0"
+              :confirm="`删除路由策略 ${route.display_name || routeId}？`"
+              @remove="removeRoute(routeId)"
+            />
+          </template>
 
-            <div class="provider-card__actions">
-              <v-btn
-                size="small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="$edit"
-                @click="editing = routeId"
-              >
-                编辑
-              </v-btn>
-              <v-btn
-                icon="$copy"
-                size="small"
-                variant="text"
-                title="复制路由"
-                @click="duplicateRoute(routeId)"
-              />
-              <DeleteButton
-                label="删除"
-                :disabled="routeLinks(routeId).length > 0"
-                :confirm="`删除路由策略 ${route.display_name || routeId}？`"
-                @remove="removeRoute(routeId)"
-              />
-            </div>
-          </div>
-
-          <div class="provider-card__meta">
+          <template #meta>
             <span>
               <v-icon icon="$layers" size="16" />
               {{ route.nodes?.length || 0 }} 个节点 ·
@@ -80,76 +69,46 @@
             <span v-if="routeLinks(routeId).length">
               {{ routeLinks(routeId).length }} 处引用
             </span>
-          </div>
-
-          <div v-if="routeModels(route).length" class="provider-card__models">
-            <span
-              v-for="m in routeModels(route).slice(0, 5)"
-              :key="m"
-              class="model-chip"
-            >
-              {{ modelLabel(config, m) }}
-            </span>
-            <span
-              v-if="routeModels(route).length > 5"
-              class="model-chip model-chip--more"
-            >
-              +{{ routeModels(route).length - 5 }}
-            </span>
-          </div>
-        </div>
+          </template>
+        </ManageCard>
       </div>
     </section>
 
-    <!-- Dedicated Route Canvas Editor View -->
+    <!-- Dedicated Route Canvas Editor View (Reusing DetailHeader) -->
     <template v-else>
-      <section class="stat-card panel-card route-editor-head">
-        <div class="route-head-top">
-          <div class="route-head-left">
-            <v-btn
-              variant="tonal"
-              rounded="lg"
-              prepend-icon="$arrowLeft"
-              @click="editing = ''"
-            >
-              返回列表
-            </v-btn>
-            <h2 class="section-title">
-              {{ graph.display_name || editing }}
-            </h2>
-            <span class="provider-card__type mt-0">
-              {{ editing }}
-            </span>
-          </div>
-
-          <div class="route-head-actions">
-            <RefMenu :items="currentLinks" @jump="$emit('jump', $event)" />
-            <DeleteButton
-              label="删除路由"
-              :disabled="currentLinks.length > 0"
-              :confirm="`删除路由策略 ${graph.display_name || editing}？`"
-              @remove="removeRoute(editing)"
+      <DetailHeader
+        :title="graph.display_name || editing"
+        :badge="editing"
+        @back="editing = ''"
+      >
+        <template #actions>
+          <RefMenu :items="currentLinks" @jump="$emit('jump', $event)" />
+          <DeleteButton
+            label="删除路由"
+            :disabled="currentLinks.length > 0"
+            :confirm="`删除路由策略 ${graph.display_name || editing}？`"
+            @remove="removeRoute(editing)"
+          />
+        </template>
+        <template #below>
+          <div class="cfg-grid">
+            <FormField
+              kind="text-field"
+              label="路由名称"
+              density="compact"
+              hide-details
+              v-model="graph.display_name"
+            />
+            <ModelSelector
+              :options="options"
+              label="兜底模型"
+              placeholder="无匹配时返回错误"
+              density="compact"
+              v-model="graph.fallback"
             />
           </div>
-        </div>
-
-        <div class="cfg-grid mt-4">
-          <FormField
-            kind="text-field"
-            label="路由名称"
-            density="compact"
-            hide-details
-            v-model="graph.display_name"
-          />
-          <ModelSelector
-            :options="options"
-            label="兜底模型"
-            placeholder="无匹配时返回错误"
-            density="compact"
-            v-model="graph.fallback"
-          />
-        </div>
-      </section>
+        </template>
+      </DetailHeader>
 
       <RouteCanvas
         :key="editing"
@@ -161,7 +120,7 @@
       />
     </template>
 
-    <!-- Add Route Dialog (Single Default Preset Strategy) -->
+    <!-- Add Route Dialog -->
     <v-dialog v-model="adding" max-width="460">
       <v-card class="ig-dialog-card">
         <v-card-title>新增路由策略</v-card-title>
@@ -207,6 +166,9 @@ import {
   modelGroups,
   modelLabel,
 } from "../../composables/modelCatalog.mjs";
+import { deepClone, ROUTE_PREFIX } from "../../constants/options.mjs";
+import ManageCard from "../common/ManageCard.vue";
+import DetailHeader from "../common/DetailHeader.vue";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import RefMenu from "./RefMenu.vue";
@@ -260,8 +222,9 @@ const options = computed(() =>
 );
 
 function routeLinks(routeId) {
+  const target = (ROUTE_PREFIX + routeId).toLowerCase();
   return references(props.config, props.sessions).filter(
-    (r) => r.value === "@route/" + routeId,
+    (r) => String(r.value || "").toLowerCase() === target,
   );
 }
 
@@ -305,7 +268,7 @@ function duplicateRoute(routeId) {
   for (let i = 2; existing.has(copyId.toLowerCase()); i += 1) {
     copyId = `${stem}_copy_${i}`;
   }
-  const cloned = JSON.parse(JSON.stringify(src));
+  const cloned = deepClone(src);
   cloned.display_name = (src.display_name || routeId) + " 副本";
   routing.value.routes[copyId] = cloned;
 }
@@ -316,32 +279,3 @@ function removeRoute(routeId) {
   if (editing.value === routeId) editing.value = "";
 }
 </script>
-
-<style scoped>
-.route-editor-head {
-  padding: 16px 20px;
-}
-
-.route-head-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.route-head-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.route-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-</style>

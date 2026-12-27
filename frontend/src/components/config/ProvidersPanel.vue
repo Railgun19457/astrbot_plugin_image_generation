@@ -42,50 +42,42 @@
         没有匹配的供应商
       </div>
       <div v-else class="provider-grid">
-        <div
+        <ManageCard
           v-for="{ item, index } in filtered"
           :key="index"
-          class="provider-card"
+          :title="item.name || t('config.providers.unnamed', '未命名供应商')"
+          :badge="templateTitle(item.__template_key)"
+          :chips="item.available_models || []"
         >
-          <div class="provider-card__head">
-            <div class="provider-card__title-wrap">
-              <div class="provider-card__name text-truncate" :title="item.name">
-                {{ item.name || t("config.providers.unnamed", "未命名供应商") }}
-              </div>
-              <span class="provider-card__type">
-                {{ templateTitle(item.__template_key) }}
-              </span>
-            </div>
-            <div class="provider-card__actions">
-              <v-btn
-                size="small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="$edit"
-                @click="openEdit(index)"
-              >
-                {{ t("config.common.edit", "编辑") }}
-              </v-btn>
-              <v-btn
-                icon="$copy"
-                size="small"
-                variant="text"
-                :title="t('config.providers.duplicate', '复制')"
-                :loading="duplicatingProvider === item"
-                :disabled="
-                  !!duplicatingProvider && duplicatingProvider !== item
-                "
-                @click="duplicateProvider(index)"
-              />
-              <DeleteButton
-                label="删除"
-                :confirm="removalText(item)"
-                @remove="removeProvider(index)"
-              />
-            </div>
-          </div>
+          <template #actions>
+            <v-btn
+              size="small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="$edit"
+              @click="openEdit(index)"
+            >
+              {{ t("config.common.edit", "编辑") }}
+            </v-btn>
+            <v-btn
+              icon="$copy"
+              size="small"
+              variant="text"
+              :title="t('config.providers.duplicate', '复制')"
+              :loading="duplicatingProvider === item"
+              :disabled="
+                !!duplicatingProvider && duplicatingProvider !== item
+              "
+              @click="duplicateProvider(index)"
+            />
+            <DeleteButton
+              label="删除"
+              :confirm="removalText(item)"
+              @remove="removeProvider(index)"
+            />
+          </template>
 
-          <div class="provider-card__meta">
+          <template #meta>
             <v-btn
               v-if="item.available_models?.length"
               size="small"
@@ -107,73 +99,38 @@
               {{ (item.api_keys || []).length }}
               {{ t("config.providers.keysUnit", "个密钥") }}
             </span>
-          </div>
+          </template>
 
-          <div
-            v-if="item.base_url && item.__template_key !== 'codex_oauth'"
-            class="provider-card__url"
-            :title="item.base_url"
-          >
-            {{ item.base_url }}
-          </div>
-
-          <div
-            v-if="(item.available_models || []).length"
-            class="provider-card__models"
-          >
-            <span
-              v-for="model in item.available_models.slice(0, 6)"
-              :key="model"
-              class="model-chip"
+          <template #extra>
+            <div
+              v-if="item.base_url && item.__template_key !== 'codex_oauth'"
+              class="provider-card__url"
+              :title="item.base_url"
             >
-              {{ model }}
-            </span>
-            <span
-              v-if="item.available_models.length > 6"
-              class="model-chip model-chip--more"
-            >
-              +{{ item.available_models.length - 6 }}
-            </span>
-          </div>
-        </div>
+              {{ item.base_url }}
+            </div>
+          </template>
+        </ManageCard>
       </div>
     </section>
 
     <!-- Cohesive Inline Provider Editor View -->
     <template v-else>
-      <!-- Editor Top Header Card -->
-      <section class="stat-card panel-card editor-header-card">
-        <div class="editor-header">
-          <div class="editor-header__left">
-            <v-btn
-              variant="tonal"
-              rounded="lg"
-              prepend-icon="$arrowLeft"
-              @click="dirty ? saveEditor() : closeEditor()"
-            >
-              返回列表
-            </v-btn>
-            <div>
-              <div class="editor-header__title-row">
-                <h2 class="section-title">
-                  {{
-                    editor.index >= 0
-                      ? editor.form.name || "编辑供应商"
-                      : "添加新供应商"
-                  }}
-                </h2>
-                <span class="provider-card__type">
-                  {{ templateTitle(editor.templateKey) }}
-                </span>
-              </div>
-            </div>
-          </div>
-
+      <DetailHeader
+        :title="
+          editor.index >= 0
+            ? editor.form.name || '编辑供应商'
+            : '添加新供应商'
+        "
+        :badge="templateTitle(editor.templateKey)"
+        @back="dirty ? saveEditor() : closeEditor()"
+      >
+        <template #actions>
           <v-btn variant="text" @click="closeEditor">{{
             editor.index < 0 ? "取消添加" : "撤销本次编辑"
           }}</v-btn>
-        </div>
-      </section>
+        </template>
+      </DetailHeader>
 
       <div class="d-flex align-center flex-wrap ga-2"><v-tabs v-model="page" color="primary"
         ><v-tab value="basic">基础配置</v-tab
@@ -746,6 +703,8 @@
 
 <script setup>
 import RefMenu from "./RefMenu.vue";
+import ManageCard from "../common/ManageCard.vue";
+import DetailHeader from "../common/DetailHeader.vue";
 import HelpTip from "../common/HelpTip.vue";
 import ProviderKeys from "./ProviderKeys.vue";
 import { useProviderDiscovery } from "../../composables/useProviderDiscovery";

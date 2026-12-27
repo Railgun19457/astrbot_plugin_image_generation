@@ -42,49 +42,36 @@
         </div>
 
         <div v-else class="provider-grid">
-          <div
+          <ManageCard
             v-for="group in filtered"
             :key="group.id"
-            class="provider-card"
+            :title="group.defaults.display_name || group.id"
+            :badge="
+              group.channels.length
+                ? `${group.channels.filter((c) => c.enabled).length} / ${group.channels.length} 个接入已启用`
+                : '未接入供应商'
+            "
+            :badge-muted="!group.channels.length"
+            :chips="badges(group)"
           >
-            <div class="provider-card__head">
-              <div class="provider-card__title-wrap">
-                <div
-                  class="provider-card__name text-truncate"
-                  :title="group.defaults.display_name || group.id"
-                >
-                  {{ group.defaults.display_name || group.id }}
-                </div>
-                <span
-                  class="provider-card__type"
-                  :class="{ 'provider-card__type--muted': !group.channels.length }"
-                >
-                  {{
-                    group.channels.length
-                      ? `${group.channels.filter((c) => c.enabled).length} / ${group.channels.length} 个接入已启用`
-                      : "未接入供应商"
-                  }}
-                </span>
-              </div>
-              <div class="provider-card__actions">
-                <v-btn
-                  size="small"
-                  variant="tonal"
-                  color="primary"
-                  prepend-icon="$edit"
-                  @click="editCommon(group)"
-                  >编辑</v-btn
-                >
-                <DeleteButton
-                  v-if="!group.channels.length"
-                  label="删除"
-                  confirm="删除未接入的模型和全部配置？"
-                  @remove="delete config.models[group.id]"
-                />
-              </div>
-            </div>
+            <template #actions>
+              <v-btn
+                size="small"
+                variant="tonal"
+                color="primary"
+                prepend-icon="$edit"
+                @click="editCommon(group)"
+                >编辑</v-btn
+              >
+              <DeleteButton
+                v-if="!group.channels.length"
+                label="删除"
+                confirm="删除未接入的模型和全部配置？"
+                @remove="delete config.models[group.id]"
+              />
+            </template>
 
-            <div class="provider-card__meta">
+            <template #meta>
               <span>
                 <v-icon icon="$layers" size="16" />
                 {{
@@ -95,35 +82,17 @@
               <span v-if="group.defaults.aliases?.length">
                 别名：{{ group.defaults.aliases.join("、") }}
               </span>
-            </div>
-
-            <div v-if="badges(group).length" class="provider-card__models">
-              <span
-                v-for="label in badges(group)"
-                :key="label"
-                class="model-chip"
-              >
-                {{ label }}
-              </span>
-            </div>
-          </div>
+            </template>
+          </ManageCard>
         </div>
       </section>
     </template>
     <template v-else>
-      <section class="panel-card stat-card">
-        <div class="model-heading">
-          <v-btn
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="$arrowLeft"
-            @click="common = ''"
-            >返回列表</v-btn
-          >
-          <h2 class="section-title">
-            {{ current.defaults.display_name || current.id }}
-          </h2>
-          <v-spacer />
+      <DetailHeader
+        :title="current.defaults.display_name || current.id"
+        @back="common = ''"
+      >
+        <template #actions>
           <DeleteButton
             v-if="!current.channels.length"
             label="删除模型"
@@ -133,8 +102,8 @@
               common = '';
             "
           />
-        </div>
-      </section>
+        </template>
+      </DetailHeader>
       <div class="d-flex align-center flex-wrap ga-2">
         <v-tabs v-model="page" color="primary"
           ><v-tab value="basic">基础配置</v-tab
@@ -190,38 +159,13 @@
           <p v-if="!current.channels.length" class="empty-state">
             尚未接入供应商
           </p>
-          <TransitionGroup
+          <SortableList
             v-else
-            name="channel-list"
-            tag="div"
-            class="channel-list"
+            :items="current.channels"
+            item-key="key"
+            @move="(from, to) => moveChannel(current, from, to - from)"
           >
-            <div
-              v-for="(c, i) in current.channels"
-              :key="c.key"
-              class="channel-row"
-              :class="{ 'channel-row--dragging': dragKey === c.key }"
-              draggable="true"
-              @dragstart="onDragStart(c, i, $event)"
-              @dragenter.prevent="onDragEnter(i)"
-              @dragover.prevent
-              @dragend="onDragEnd"
-            >
-              <span
-                class="drag-handle"
-                title="拖动排序"
-                aria-label="拖动排序"
-              >
-                <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-                  <circle cx="5.5" cy="3.5" r="1.3" />
-                  <circle cx="10.5" cy="3.5" r="1.3" />
-                  <circle cx="5.5" cy="8" r="1.3" />
-                  <circle cx="10.5" cy="8" r="1.3" />
-                  <circle cx="5.5" cy="12.5" r="1.3" />
-                  <circle cx="10.5" cy="12.5" r="1.3" />
-                </svg>
-              </span>
-              <span class="channel-rank">{{ i + 1 }}</span>
+            <template #default="{ item: c }">
               <div class="channel-name">
                 <strong>{{ c.provider.name }}</strong>
                 <div class="text-medium-emphasis text-caption">
@@ -234,45 +178,29 @@
               >
                 {{ c.enabled ? "已启用" : "已停用" }}
               </span>
-              <div class="channel-ops">
-                <v-btn
-                  icon="$arrowUp"
-                  size="small"
-                  variant="text"
-                  aria-label="上移"
-                  :disabled="!i"
-                  @click="moveChannel(current, i, -1)"
-                />
-                <v-btn
-                  icon="$arrowDown"
-                  size="small"
-                  variant="text"
-                  aria-label="下移"
-                  :disabled="i === current.channels.length - 1"
-                  @click="moveChannel(current, i, 1)"
-                />
-                <v-btn
-                  size="small"
-                  variant="tonal"
-                  color="primary"
-                  @click="editChannel(c)"
-                  >配置</v-btn
-                >
-                <DeleteButton
-                  label="移除"
-                  :confirm="
-                    '从模型移除 ' +
-                    c.key +
-                    '？' +
-                    links(current)
-                      .map((r) => r.label)
-                      .join('、')
-                  "
-                  @remove="detach(c)"
-                />
-              </div>
-            </div>
-          </TransitionGroup>
+            </template>
+            <template #actions="{ item: c }">
+              <v-btn
+                size="small"
+                variant="tonal"
+                color="primary"
+                @click="editChannel(c)"
+                >配置</v-btn
+              >
+              <DeleteButton
+                label="移除"
+                :confirm="
+                  '从模型移除 ' +
+                  c.key +
+                  '？' +
+                  links(current)
+                    .map((r) => r.label)
+                    .join('、')
+                "
+                @remove="detach(c)"
+              />
+            </template>
+          </SortableList>
         </section>
         <ChannelComparison
           :key="current.channels.map((c) => c.priority).join()"
@@ -408,6 +336,10 @@ import {
   moveChannel,
   references,
 } from "../../composables/modelCatalog.mjs";
+import { deepClone } from "../../constants/options.mjs";
+import ManageCard from "../common/ManageCard.vue";
+import DetailHeader from "../common/DetailHeader.vue";
+import SortableList from "../common/SortableList.vue";
 import ModelProfile from "./ModelProfile.vue";
 import LogicalFields from "./LogicalFields.vue";
 import ChannelComparison from "./ChannelComparison.vue";
@@ -438,28 +370,9 @@ const selected = ref(null),
   newId = ref("");
 const groups = computed(() => modelGroups(props.config));
 const current = computed(() => groups.value.find((g) => g.id === common.value));
-const drag = ref(-1),
-  dragKey = ref(""),
-  binding = ref(false),
+const binding = ref(false),
   providerName = ref(""),
   upstream = ref("");
-function onDragStart(c, index, event) {
-  drag.value = index;
-  dragKey.value = c.key;
-  if (event?.dataTransfer) {
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", c.key);
-  }
-}
-function onDragEnter(targetIndex) {
-  if (drag.value < 0 || drag.value === targetIndex) return;
-  moveChannel(current.value, drag.value, targetIndex - drag.value);
-  drag.value = targetIndex;
-}
-function onDragEnd() {
-  drag.value = -1;
-  dragKey.value = "";
-}
 const provider = computed(() =>
   props.config.api_providers.find((p) => p.name === providerName.value),
 );
@@ -555,7 +468,7 @@ const filtered = computed(() =>
 );
 const renaming = ref(null);
 const previous = ref(null);
-const clone = (value) => JSON.parse(JSON.stringify(value));
+const clone = deepClone;
 const channelLinks = computed(() => {
   const group = groups.value.find((g) =>
     g.channels.some((c) => c.key === selected.value?.key),
@@ -696,90 +609,16 @@ function create() {
 }
 </script>
 <style scoped>
-
-
-
-
-.model-heading,
-.channel-row {
+.model-heading {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
   overflow-wrap: anywhere;
-}
-.model-heading {
   line-height: 1.5;
-  padding-right: 12px;
-}
-.model-actions {
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.channel-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.channel-row {
-  padding: 12px 14px;
-  border: 1px solid var(--stats-border);
-  border-radius: 12px;
-  background: var(--stats-surface);
-  font-size: 14px;
-  cursor: grab;
-  transition:
-    border-color 0.16s ease,
-    box-shadow 0.16s ease,
-    background-color 0.16s ease,
-    opacity 0.16s ease;
-}
-.channel-row:hover {
-  border-color: var(--stats-border-strong);
-}
-.channel-row--dragging {
-  cursor: grabbing;
-  opacity: 0.6;
-  border-color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.08);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
-}
-.drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--stats-muted);
-  padding: 4px 2px;
-  flex-shrink: 0;
-  cursor: grab;
-}
-.channel-row:hover .drag-handle {
-  color: rgb(var(--v-theme-primary));
-}
-.channel-rank {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-  flex-shrink: 0;
 }
 .channel-name {
   flex: 1;
   min-width: 140px;
-}
-.channel-ops {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.channel-list-move {
-  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 </style>

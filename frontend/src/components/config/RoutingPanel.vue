@@ -387,6 +387,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
+import { FAILURE_KINDS } from "../../constants/options.mjs";
 import { modelLabel, modelOptions } from "../../composables/modelCatalog.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
@@ -426,13 +427,7 @@ const stopRuleCount = computed(
     (props.config.generation_runtime.non_retryable_error_keywords || []).length,
 );
 
-const errors = [
-  { title: "模型不可用", value: "unavailable" },
-  { title: "请求限流", value: "limit" },
-  { title: "连接或超时", value: "network" },
-  { title: "服务异常", value: "server" },
-  { title: "其他可回退错误", value: "other" },
-];
+const errors = FAILURE_KINDS;
 
 const routing = computed(() => props.config.model_routing);
 const channels = computed(() =>

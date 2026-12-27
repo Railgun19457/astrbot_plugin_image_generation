@@ -120,7 +120,7 @@
                     kind="select"
                     v-model="row.parameters.resolution"
                     label="分辨率"
-                    :items="['1K', '1.5K', '2K', '4K']"
+                    :items="resolutionChoices"
                     clearable
                   />
                   <FormField
@@ -199,6 +199,8 @@
   </section>
 </template>
 <script setup>
+import { RESOLUTIONS } from "../../utils";
+import { UNSPECIFIED } from "../../constants/options.mjs";
 import DeleteButton from "../common/DeleteButton.vue";
 import { shortcutDraft } from "./commands.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
@@ -256,6 +258,7 @@ watch(
   { immediate: true },
 );
 const targets = ["生图", "生图模型", "生图任务", "生图取消", "预设"];
+const resolutionChoices = RESOLUTIONS.filter((v) => v !== UNSPECIFIED);
 const inputs = Object.fromEntries(
   ["VCombobox", "VTextarea", "VTextField", "VSelect"].map((k) => [
     k,
