@@ -19,9 +19,11 @@ export function draftSections(base, draft) {
     if (key === "model_routing") {
       for (const k of Object.keys(draft[key]))
         if (!same(base[key]?.[k], draft[key][k]))
-          result.add(k === "routes" ? "auto" : "routing");
-    } else if(key==="generation_runtime"){
-      for(const k of Object.keys(draft[key])) if(!same(base[key]?.[k],draft[key][k]))result.add(/retry/.test(k)?"routing":name)
+          result.add(k === "routes" ? "routing" : "retry");
+    } else if (key === "generation_runtime") {
+      for (const k of Object.keys(draft[key]))
+        if (!same(base[key]?.[k], draft[key][k]))
+          result.add(/retry/.test(k) ? "retry" : name);
     } else if (key === "generation") {
       for (const field of Object.keys(draft[key])) {
         if (!same(base[key][field], draft[key][field]))

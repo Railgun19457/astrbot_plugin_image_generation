@@ -112,17 +112,20 @@ export function references(config, sessions = []) {
       "shortcuts",
     );
   for (const key of config.model_routing.fallback_models)
-    add(key, "全局回退", "routing");
+    add(key, "全局回退", "retry");
   for (const [source, targets] of Object.entries(
     config.model_routing.model_fallbacks,
   )) {
-    add(source, "专属回退来源", "routing");
-    for (const key of targets) add(key, "专属回退 · " + source, "routing");
+    add(source, "专属回退来源", "retry");
+    for (const key of targets) add(key, "专属回退 · " + source, "retry");
   }
-  for(const [id,r] of Object.entries(config.model_routing.routes||{})){
-    const label="路由 · "+(r.display_name||id)
-    add(r.fallback,label+" 兜底","auto")
-    for(const n of r.nodes){add(n.settings?.model,label,"auto");for(const m of n.settings?.models||[])add(m,label,"auto")}
+  for (const [id, r] of Object.entries(config.model_routing.routes || {})) {
+    const label = "路由 · " + (r.display_name || id);
+    add(r.fallback, label + " 兜底", "routing");
+    for (const n of r.nodes) {
+      add(n.settings?.model, label, "routing");
+      for (const m of n.settings?.models || []) add(m, label, "routing");
+    }
   }
   return rows;
 }

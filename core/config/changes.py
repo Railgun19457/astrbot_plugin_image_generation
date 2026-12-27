@@ -169,11 +169,17 @@ def rename_logical_bindings(manager, current, patch, renames):
                 s["model"] = mapping.get(s["model"].casefold(), s["model"])
             if "models" in s:
                 s["models"] = [mapping.get(k.casefold(), k) for k in s["models"]]
-    for chain in [
-        routing.get("fallback_models", []),
-        *routing.get("model_fallbacks", {}).values(),
-    ]:
-        chain[:] = [mapping.get(k.casefold(), k) for k in chain]
+    routing["fallback_models"] = [
+        mapping.get(k.casefold(), k) for k in routing.get("fallback_models", [])
+    ]
+    rules = routing.get("model_fallbacks", {})
+    mapped_rules = {
+        mapping.get(k.casefold(), k): [mapping.get(t.casefold(), t) for t in v]
+        for k, v in rules.items()
+    }
+    if len(mapped_rules) != len(rules):
+        raise ValueError("改名后专属回退规则冲突")
+    routing["model_fallbacks"] = mapped_rules
     for row in [
         merged["generation"],
         *merged["prompt_templates"].get("preset_templates", []),

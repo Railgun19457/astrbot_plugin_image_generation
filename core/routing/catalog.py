@@ -424,7 +424,13 @@ def fallback_plan(catalog, primary, settings):
                 seen.add(k)
                 yield k, "cross_channel"
     if settings.enable_fallback_models:
-        for choice in settings.model_fallbacks.get(primary) or settings.fallback_models:
+        rules = {k.casefold(): v for k, v in settings.model_fallbacks.items()}
+        chain = (
+            rules.get(primary.casefold())
+            or (rules.get(group) if group else None)
+            or settings.fallback_models
+        )
+        for choice in chain:
             keys = route_keys(catalog, choice, settings.model_order)
             for k in keys if settings.enable_cross_channel_retry else keys[:1]:
                 if k in seen or catalog[k]["logical_id"].casefold() == group:

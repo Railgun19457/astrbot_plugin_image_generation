@@ -212,13 +212,15 @@ import DeleteButton from "../common/DeleteButton.vue";
 import RefMenu from "./RefMenu.vue";
 import RouteCanvas from "./RouteCanvas.vue";
 
-defineEmits(["jump"]);
+const emit = defineEmits(["jump", "editing"]);
 const props = defineProps({ config: Object, sessions: Array });
 const routing = computed(() => props.config.model_routing);
 const adding = ref(false),
   id = ref(""),
   name = ref(""),
   editing = ref("");
+
+watch(editing, (val) => emit("editing", Boolean(val)), { immediate: true });
 
 const routeEntries = computed(() => Object.entries(routing.value.routes || {}));
 

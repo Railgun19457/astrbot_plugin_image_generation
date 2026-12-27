@@ -291,8 +291,12 @@ watch(
   },
   { immediate: true },
 );
-const parent = k=>({auto:'routing',retry:'routing',shortcuts:'tools'}[k]||k)
-const subpages={routing:{routing:'基础路由',auto:'自动路由',retry:'重试与回退'},tools:{tools:'LLM 工具',shortcuts:'快捷指令'}}
+const parent = (k) =>
+  ({ auto: "routing", retry: "routing", shortcuts: "tools" })[k] || k;
+const subpages = {
+  routing: { routing: "模型路由", retry: "重试与回退" },
+  tools: { tools: "LLM 工具", shortcuts: "快捷指令" },
+};
 const activeSection = ref("providers");
 const loading = ref(false);
 const saving = ref(false);
@@ -703,8 +707,11 @@ function renameLogical(from, to) {
     }
   }
   routing.fallback_models = routing.fallback_models.map(move);
-  for (const [key, chain] of Object.entries(routing.model_fallbacks))
-    routing.model_fallbacks[key] = chain.map(move);
+  const nextFallbacks = {};
+  for (const [key, chain] of Object.entries(routing.model_fallbacks)) {
+    nextFallbacks[move(key)] = chain.map(move);
+  }
+  routing.model_fallbacks = nextFallbacks;
   for (const command of draft.value.shortcuts) {
     if (command.parameters?.model?.toLowerCase() === from.toLowerCase())
       command.parameters.model = to;
@@ -770,6 +777,7 @@ function openModels(name) {
   modelFilter.value = name;
 }
 function selectSection(section) {
+  if (section === "auto") section = "routing";
   modelFilter.value = "";
   if (section === activeSection.value) return;
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
@@ -978,7 +986,7 @@ async function saveConfig() {
   } catch (error) {
     saveError.value = error?.message || "保存失败，已保留草稿";
     if (/快捷指令/.test(saveError.value)) activeSection.value = "shortcuts";
-    else if (/自动路由/.test(saveError.value)) activeSection.value="auto";
+    else if (/自动路由/.test(saveError.value)) activeSection.value = "routing";
     else if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
     else if (/供应商/.test(saveError.value)) activeSection.value = "providers";
     errorSection.value = activeSection.value;
