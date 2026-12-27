@@ -685,8 +685,10 @@ class GenerationExecutor:
         settings = self.config_manager.model_routing_settings
         previous_result = primary_result
         for cand_key, reason, cand_gen, profile in candidates:
-            if not allows_fallback(previous_result, settings, len(attempt_errors)):
-                break
+            if not allows_fallback(
+                previous_result, settings, len(attempt_errors), reason
+            ):
+                continue
             if (strict_edit or pixels) and not profile:
                 continue
             native_size = ""

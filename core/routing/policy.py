@@ -98,20 +98,12 @@ def failover(manager, key, record):
     return candidates
 
 
-def allows_fallback(result, settings, attempts):
+def allows_fallback(result, settings, attempts, reason="cross_channel"):
     if settings.max_attempts and attempts >= settings.max_attempts:
         return False
-    status = result.http_status if result else None
-    if result and (result.stop_failover or status in (400, 422)):
-        return False
-    if status == 429:
-        kind = "limit"
-    elif status in (408, 504) or (
-        result and result.error_code in ("connect", "timeout")
-    ):
-        kind = "network"
-    elif status and status >= 500:
-        kind = "server"
-    else:
-        kind = "other"
-    return kind in settings.failures
+    from ..adapters.retry import failure_kind
+
+    kinds = settings.failures
+    if reason != "cross_channel" and settings.model_failures is not None:
+        kinds = settings.model_failures
+    return failure_kind(result) in kinds

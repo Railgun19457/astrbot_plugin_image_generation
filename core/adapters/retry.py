@@ -7,6 +7,40 @@ from ..shared.types import GenerationResult
 _STATUS = re.compile(r"API 错误\s*\((\d{3})\)")
 
 
+RETRY_KINDS = ("limit", "network", "server", "other")
+SWITCH_KINDS = (*RETRY_KINDS, "unavailable")
+
+
+def failure_kind(result):
+    if not result:
+        return "other"
+    status = result.http_status
+    if (
+        result.stop_failover
+        or result.images
+        or status in (400, 401, 403, 422)
+        or result.error_code
+        in (
+            "validation",
+            "authentication",
+            "submission_unknown",
+            "partial",
+            "content_filter",
+            "safety",
+        )
+    ):
+        return "stop"
+    if status in (404, 410):
+        return "unavailable"
+    if status == 429:
+        return "limit"
+    if status in (408, 504) or result.error_code in ("connect", "timeout"):
+        return "network"
+    if status and status >= 500:
+        return "server"
+    return "other"
+
+
 def classify(result: GenerationResult, blocked_statuses, blocked_keywords):
     if result.images:
         result.retryable = False
@@ -25,7 +59,7 @@ def classify(result: GenerationResult, blocked_statuses, blocked_keywords):
     if status in (401, 403):
         result.error_code = "authentication"
         result.stop_failover = True
-    if result.stop_failover:
+    if failure_kind(result) not in RETRY_KINDS:
         result.retryable = False
     if result.retryable is None:
         result.retryable = (
@@ -44,6 +78,8 @@ def retry_delay(extra, attempt, key_count):
     """Return whether to rotate credentials and how long to wait in seconds."""
     if extra.get("retry_policy") == "custom":
         return False, extra.get("retry_backoff_ms", 1000) / 1000
+    if extra.get("_retry_interval"):
+        return True, extra["_retry_interval"] / 1000
     keys = max(1, key_count)
     return True, (min(2 ** min(attempt // keys, 4), 10) if attempt % keys == 0 else 0)
 

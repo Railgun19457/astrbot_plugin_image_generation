@@ -168,6 +168,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         model_routing_cfg = self._get_config_section("model_routing")
         api_providers_raw = self._page_settings.get("api_providers", [])
 
+        from ..adapters.retry import RETRY_KINDS
+
+        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
+        kinds = generation_runtime_cfg.get("retry_errors", [])
+        if (
+            type(delay) != int
+            or not 0 <= delay <= 60000
+            or not isinstance(kinds, list)
+            or any(k not in RETRY_KINDS for k in kinds)
+        ):
+            raise ValueError("重试间隔或条件无效")
         fallback_runtime_cfg = generation_runtime_cfg or gen_cfg
         inputs = (
             api_providers_raw,
@@ -306,6 +317,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """Parse image generation behavior settings."""
         # Prefer the standalone runtime and task-history sections, but keep
         # reading old generation.* values when users upgrade from older versions.
+        from ..adapters.retry import RETRY_KINDS
+
+        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
+        kinds = generation_runtime_cfg.get("retry_errors", [])
+        if (
+            type(delay) != int
+            or not 0 <= delay <= 60000
+            or not isinstance(kinds, list)
+            or any(k not in RETRY_KINDS for k in kinds)
+        ):
+            raise ValueError("重试间隔或条件无效")
         fallback_runtime_cfg = runtime_cfg or cfg
         fallback_history_cfg = history_cfg or cfg
         return GenerationSettings(
@@ -441,14 +463,19 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             raise ValueError("模型专属回退应为模型到候选模型列表的映射")
 
         failures = cfg.get("failures", ["limit", "network", "server", "other"])
-        if not isinstance(failures, list) or any(
-            v not in ("limit", "network", "server", "other") for v in failures
-        ):
-            raise ValueError("未知回退错误类型")
+        from ..adapters.retry import SWITCH_KINDS
+
+        model_failures = cfg.get("model_failures", failures)
+        for values in (failures, model_failures):
+            if not isinstance(values, list) or any(
+                v not in SWITCH_KINDS for v in values
+            ):
+                raise ValueError("未知回退错误类型")
         if cfg.get("strategy", "match") not in ("match", "priority"):
             raise ValueError("未知自动路由策略")
         return ModelRoutingSettings(
             failures=failures,
+            model_failures=model_failures,
             max_attempts=self._get_int(cfg, "max_attempts", 0, min_value=0),
             enable_cross_channel_retry=self._get_bool(
                 cfg,

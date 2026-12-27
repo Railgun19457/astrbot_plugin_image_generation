@@ -54,7 +54,7 @@
       </section></template><template v-else>
       <section class="stat-card panel-card">
         <h2 class="section-title mb-2">
-          故障回退
+          重试与回退
           <HelpTip
             text="指令或模板指定供应商时锁定该供应商，仅指定模型时可切换同模型供应商。受理状态不明时停止重试。"
           />
@@ -83,16 +83,54 @@
             type="number"
             min="0"
           />
-          <FormField
-            kind="select"
-            label="允许回退的错误"
-            :items="errors"
-            multiple
-            chips
-            v-model="routing.failures"
-          />
         </div>
-        <template v-if="routing.enable_fallback_models">
+        <div class="cfg-grid my-4"><FormField kind="text-field" label="原供应商最多尝试次数（含首次）" type="number" min="1" max="10" v-model.number="config.generation_runtime.max_retry_attempts"/>
+<FormField kind="text-field" label="重试间隔（毫秒）" placeholder="0 使用自动退避" type="number" min="0" max="60000" v-model.number="config.generation_runtime.retry_interval_ms"/></div>
+<v-table><thead><tr><th>错误类型</th><th>原供应商重试</th><th>换供应商</th><th>换模型</th></tr></thead><tbody>
+<tr v-for="e in errors" :key="e.value"><td>{{e.title}}</td>
+<td><v-checkbox v-if="e.value!=='unavailable'" hide-details :aria-label="e.title+'原地重试'" v-model="config.generation_runtime.retry_errors" :value="e.value"/><span v-else>—</span></td>
+<td><v-checkbox hide-details :aria-label="e.title+'换供应商'" :disabled="!routing.enable_cross_channel_retry" v-model="routing.failures" :value="e.value"/></td>
+<td><v-checkbox hide-details :aria-label="e.title+'换模型'" :disabled="!routing.enable_fallback_models" v-model="routing.model_failures" :value="e.value"/></td></tr>
+<tr><td>参数、鉴权、审核拒绝或受理状态不明</td><td colspan="3">停止，避免重复提交</td></tr></tbody></v-table>
+        <h3 class="mt-5 mb-3">原供应商额外停止条件</h3>
+        <div class="cfg-subblock">
+          <ConfigField
+            label="不可重试 HTTP 状态码"
+            description="命中这些 HTTP 状态码时停止原地重试（输入数字后按回车）。"
+          >
+            <FormField
+              kind="combobox"
+              v-model="nonRetryableCodesModel"
+              placeholder="例如: 400, 401, 403"
+              multiple
+              chips
+              closable-chips
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+          </ConfigField>
+        </div>
+
+        <div class="cfg-subblock">
+          <ConfigField
+            label="不可重试错误关键词"
+            description="错误文本包含任一关键词时停止原地重试。"
+          >
+            <FormField
+              kind="combobox"
+              v-model="config.generation_runtime.non_retryable_error_keywords"
+              placeholder="输入关键词后按回车添加"
+              multiple
+              chips
+              closable-chips
+              variant="outlined"
+              density="comfortable"
+              hide-details
+            />
+          </ConfigField>
+        </div>
+<template v-if="routing.enable_fallback_models">
           <h3 class="text-subtitle-1 mt-3 mb-2">全局回退顺序</h3>
           <OrderedModels
             v-model="routing.fallback_models"
@@ -146,11 +184,27 @@ import { modelOptions, modelGroups } from "../../composables/modelCatalog.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import HelpTip from "../common/HelpTip.vue";
+import ConfigField from "./ConfigField.vue";
 import OrderedModels from "./OrderedModels.vue";
 import RoutePreview from "./RoutePreview.vue";
 defineEmits(["models"]);
 const props = defineProps({ config: Object, page: String });
+const nonRetryableCodesModel = computed({
+  get: () =>
+    (props.config.generation_runtime.non_retryable_status_codes || []).map(
+      String,
+    ),
+  set: (val) => {
+    props.config.generation_runtime.non_retryable_status_codes = (
+      Array.isArray(val) ? val : []
+    )
+      .map((item) => Number.parseInt(String(item), 10))
+      .filter((num) => Number.isFinite(num) && num >= 100);
+  },
+});
+
 const errors = [
+ {title:"模型不可用",value:"unavailable"},
   { title: "请求限流", value: "limit" },
   { title: "连接或超时", value: "network" },
   { title: "服务异常", value: "server" },

@@ -209,22 +209,6 @@
           </ConfigField>
 
           <ConfigField
-            label="默认重试次数"
-            description="单次模型请求失败后的最大重试次数，供应商配置可单独覆盖。"
-          >
-            <FormField
-              kind="text-field"
-              v-model.number="config.generation_runtime.max_retry_attempts"
-              type="number"
-              :min="0"
-              :max="10"
-              variant="outlined"
-              density="comfortable"
-              hide-details
-            />
-          </ConfigField>
-
-          <ConfigField
             label="最大并发生图请求数"
             description="同时调用图像接口的 HTTP 请求上限。"
           >
@@ -313,44 +297,6 @@
           </div>
         </div>
 
-        <h3 class="mt-5 mb-3">停止重试条件</h3>
-        <div class="cfg-subblock">
-          <ConfigField
-            label="不可重试 HTTP 状态码"
-            description="命中这些 HTTP 状态码时立即失败，不再重试（输入数字后按回车）。"
-          >
-            <FormField
-              kind="combobox"
-              v-model="nonRetryableCodesModel"
-              placeholder="例如: 400, 401, 403"
-              multiple
-              chips
-              closable-chips
-              variant="outlined"
-              density="comfortable"
-              hide-details
-            />
-          </ConfigField>
-        </div>
-
-        <div class="cfg-subblock">
-          <ConfigField
-            label="不可重试错误关键词"
-            description="错误文本包含任一关键词时立即失败，不再重试。"
-          >
-            <FormField
-              kind="combobox"
-              v-model="config.generation_runtime.non_retryable_error_keywords"
-              placeholder="输入关键词后按回车添加"
-              multiple
-              chips
-              closable-chips
-              variant="outlined"
-              density="comfortable"
-              hide-details
-            />
-          </ConfigField>
-        </div>
       </section>
     </template>
 
@@ -997,20 +943,6 @@ const safetyWhitelistModel = computed({
   get: () => props.config.safety_audit.umo_whitelist || [],
   set: (val) => {
     props.config.safety_audit.umo_whitelist = normalizeUmoList(val);
-  },
-});
-
-const nonRetryableCodesModel = computed({
-  get: () =>
-    (props.config.generation_runtime.non_retryable_status_codes || []).map(
-      String,
-    ),
-  set: (val) => {
-    props.config.generation_runtime.non_retryable_status_codes = (
-      Array.isArray(val) ? val : []
-    )
-      .map((item) => Number.parseInt(String(item), 10))
-      .filter((num) => Number.isFinite(num) && num >= 100);
   },
 });
 

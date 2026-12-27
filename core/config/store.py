@@ -110,6 +110,8 @@ def default_page_settings() -> dict[str, Any]:
         },
         "generation_runtime": {
             "timeout": DEFAULT_TIMEOUT,
+            "retry_interval_ms": 0,
+            "retry_errors": ["limit", "network", "server", "other"],
             "max_retry_attempts": DEFAULT_MAX_RETRY_ATTEMPTS,
             "debug_request_logging": False,
             "show_user_error_details": False,
@@ -166,6 +168,7 @@ def default_page_settings() -> dict[str, Any]:
             "auto_route": False,
             "strategy": "match",
             "max_attempts": 0,
+            "model_failures": ["limit", "network", "server", "other", "unavailable"],
             "failures": ["limit", "network", "server", "other"],
             "prefer_session": True,
             "show_route": False,

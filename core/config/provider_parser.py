@@ -155,7 +155,13 @@ class ConfigProviderParserMixin:
                 list(DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS),
             ),
             capability_options=self._parse_capability_options(provider_item),
-            extra=self._parse_provider_extra(adapter_type, provider_item),
+            extra={
+                **self._parse_provider_extra(adapter_type, provider_item),
+                "_retry_errors": gen_cfg.get(
+                    "retry_errors", ["limit", "network", "server", "other"]
+                ),
+                "_retry_interval": gen_cfg.get("retry_interval_ms", 0),
+            },
         )
 
     def _parse_adapter_type(self, provider_item: dict[str, Any]) -> AdapterType | None:

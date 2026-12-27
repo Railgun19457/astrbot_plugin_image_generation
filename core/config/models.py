@@ -154,6 +154,7 @@ class ModelRoutingSettings:
     fallback_models: list[str] = field(default_factory=list)
     model_order: list[str] = field(default_factory=list)
     max_attempts: int = 0
+    model_failures: list[str] | None = None
     failures: list[str] = field(
         default_factory=lambda: ["limit", "network", "server", "other"]
     )

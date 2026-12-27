@@ -318,7 +318,7 @@ function createEmptyConfig() {
     },
     generation_runtime: {
       timeout: 180,
-      max_retry_attempts: 3,
+      retry_interval_ms:0,retry_errors:["limit","network","server","other"],max_retry_attempts: 3,
       debug_request_logging: false,
       show_user_error_details: false,
       non_retryable_status_codes: [400, 401, 403, 404, 405, 422],
@@ -373,7 +373,7 @@ function createEmptyConfig() {
       auto_route: false,
       strategy: "match",
       max_attempts: 0,
-      failures: ["limit", "network", "server", "other"],
+      model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other"],
       prefer_session: true,
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
