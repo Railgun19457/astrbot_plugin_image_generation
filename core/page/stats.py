@@ -128,7 +128,11 @@ class PageStatsMixin:
         model_counter: Counter[str] = Counter()
         model_success_counter: Counter[str] = Counter()
         model_terminal_counter: Counter[str] = Counter()
+        model_image_counter: Counter[str] = Counter()
         user_counter: Counter[str] = Counter()
+        user_success_counter: Counter[str] = Counter()
+        user_terminal_counter: Counter[str] = Counter()
+        user_image_counter: Counter[str] = Counter()
         stamps: list[datetime] = []
         total_tasks = 0
         total_images = 0
@@ -144,19 +148,23 @@ class PageStatsMixin:
                 stamps.append(stamp)
             total_tasks += 1
             model_name = record.model or "unknown"
+            user_name = str(record.unified_msg_origin or "").strip() or "anonymous"
+            img_count = record.result_count or len(record.result_paths)
             status_counter[record.status.value] += 1
             source_counter[record.source or "unknown"] += 1
             model_counter[model_name] += 1
-            user_counter[
-                str(record.unified_msg_origin or "").strip() or "anonymous"
-            ] += 1
+            user_counter[user_name] += 1
+            model_image_counter[model_name] += img_count
+            user_image_counter[user_name] += img_count
             if record.is_active:
                 active_count += 1
             if record.status == GenerationTaskStatus.SUCCEEDED:
                 model_success_counter[model_name] += 1
+                user_success_counter[user_name] += 1
             if record.status in TERMINAL_GENERATION_STATUSES:
                 model_terminal_counter[model_name] += 1
-            total_images += record.result_count or len(record.result_paths)
+                user_terminal_counter[user_name] += 1
+            total_images += img_count
             for index in range(1, len(record.result_paths) + 1):
                 if self._result_image_path(record, index):
                     available_images += 1
@@ -206,6 +214,7 @@ class PageStatsMixin:
                 {
                     "name": name,
                     "count": count,
+                    "image_count": model_image_counter.get(name, 0),
                     "success_count": model_success_counter.get(name, 0),
                     "terminal_count": model_terminal_counter.get(name, 0),
                     "success_rate": (
@@ -224,6 +233,28 @@ class PageStatsMixin:
                 for name, count in model_counter.most_common(10)
                 if name
             ],
-            "user_distribution": self._count_top(user_counter, limit=10),
+            "user_distribution": [
+                {
+                    "name": name,
+                    "count": count,
+                    "image_count": user_image_counter.get(name, 0),
+                    "success_count": user_success_counter.get(name, 0),
+                    "terminal_count": user_terminal_counter.get(name, 0),
+                    "success_rate": (
+                        round(
+                            (
+                                user_success_counter.get(name, 0)
+                                / user_terminal_counter[name]
+                            )
+                            * 100,
+                            1,
+                        )
+                        if user_terminal_counter.get(name, 0)
+                        else 0.0
+                    ),
+                }
+                for name, count in user_counter.most_common(10)
+                if name
+            ],
             "trend": trend_points,
         }

@@ -209,20 +209,12 @@
                 <!-- Available Model Check -->
                 <template v-else-if="data.n.type === 'available'">
                   <div class="cf-field nodrag nopan nowheel">
-                    <select
-                      class="cf-input"
-                      :value="data.n.settings.model || ''"
-                      @change="data.n.settings.model = $event.target.value"
-                    >
-                      <option value="">选择待检查模型...</option>
-                      <option
-                        v-for="opt in options"
-                        :key="opt.value"
-                        :value="opt.value"
-                      >
-                        {{ opt.title }}
-                      </option>
-                    </select>
+                    <InlineSelect
+                      v-model="data.n.settings.model"
+                      :items="options"
+                      placeholder="选择待检查模型..."
+                      searchable
+                    />
                   </div>
                   <div
                     v-for="p in data.ports"
@@ -278,22 +270,17 @@
                         ×
                       </button>
                     </div>
-                    <select
-                      class="cf-input"
-                      value=""
-                      @change="addModelCandidate(data.n, $event)"
-                    >
-                      <option value="">＋ 添加候选模型...</option>
-                      <option
-                        v-for="opt in options.filter(
+                    <InlineSelect
+                      action-mode
+                      searchable
+                      placeholder="＋ 添加候选模型..."
+                      :items="
+                        options.filter(
                           (o) => !data.n.settings.models.includes(o.value),
-                        )"
-                        :key="opt.value"
-                        :value="opt.value"
-                      >
-                        {{ opt.title }}
-                      </option>
-                    </select>
+                        )
+                      "
+                      @select="addModelCandidate(data.n, $event)"
+                    />
                   </div>
                 </template>
 
@@ -396,15 +383,11 @@
                       v-else-if="numeric.includes(data.n.type)"
                       class="cf-inline-row nodrag nopan nowheel"
                     >
-                      <select class="cf-input cf-input--sm" v-model="b.op">
-                        <option
-                          v-for="(lbl, opKey) in operations"
-                          :key="opKey"
-                          :value="opKey"
-                        >
-                          {{ lbl }}
-                        </option>
-                      </select>
+                      <InlineSelect
+                        v-model="b.op"
+                        compact
+                        :items="opItems"
+                      />
                       <input
                         type="number"
                         min="0"
@@ -425,11 +408,11 @@
                     <!-- Keyword / Tag Match Branch Input -->
                     <template v-else>
                       <div class="cf-inline-row nodrag nopan nowheel">
-                        <select class="cf-input cf-input--sm" v-model="b.mode">
-                          <option value="any">任一</option>
-                          <option value="all">全部</option>
-                          <option value="none">不包含</option>
-                        </select>
+                        <InlineSelect
+                          v-model="b.mode"
+                          compact
+                          :items="modeItems"
+                        />
                         <input
                           type="text"
                           class="cf-input"
@@ -592,6 +575,7 @@ import { Background } from "@vue-flow/background";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import RoutePreview from "./RoutePreview.vue";
+import InlineSelect from "./InlineSelect.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import {
   types,
@@ -624,6 +608,16 @@ const filter = ref("");
 const trace = ref([]);
 const selected = ref(props.graph.nodes[1]?.id || props.graph.nodes[0]?.id);
 const multi = ref([]);
+
+const opItems = Object.entries(operations).map(([value, title]) => ({
+  value,
+  title,
+}));
+const modeItems = [
+  { value: "any", title: "任一" },
+  { value: "all", title: "全部" },
+  { value: "none", title: "不包含" },
+];
 
 const contextMenu = reactive({
   open: false,
@@ -880,12 +874,10 @@ function link(source, port, target) {
 }
 
 // Inline node editing helpers
-function addModelCandidate(n, event) {
-  const val = event.target.value;
+function addModelCandidate(n, val) {
   if (val && !n.settings.models.includes(val)) {
     n.settings.models.push(val);
   }
-  event.target.value = "";
 }
 
 function moveModel(n, idx, delta) {

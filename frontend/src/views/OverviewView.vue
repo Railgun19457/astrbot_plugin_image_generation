@@ -121,9 +121,8 @@
           </div>
         </div>
         <RankingList
-          :items="stats?.user_distribution || []"
+          :items="userItems"
           :empty-text="t('overview.noData', '暂无统计数据')"
-          class="user-ranking"
         />
       </section>
     </div>
@@ -218,13 +217,31 @@ const modelMeta = computed(() =>
   }),
 );
 
+const formatRankingMeta = (item) => {
+  const parts = [
+    t("overview.modelSuccessRate", "成功率 {rate}%", {
+      rate: item.success_rate ?? 0,
+    }),
+  ];
+  if (typeof item.image_count === "number") {
+    parts.push(`出图 ${item.image_count} 张`);
+  }
+  return parts.join(" · ");
+};
+
 const modelItems = computed(() =>
   (stats.value?.model_distribution || []).map((item) => ({
     name: item.name,
     count: item.count,
-    meta: t("overview.modelSuccessRate", "成功率 {rate}%", {
-      rate: item.success_rate ?? 0,
-    }),
+    meta: formatRankingMeta(item),
+  })),
+);
+
+const userItems = computed(() =>
+  (stats.value?.user_distribution || []).map((item) => ({
+    name: item.name,
+    count: item.count,
+    meta: formatRankingMeta(item),
   })),
 );
 
@@ -266,9 +283,5 @@ onMounted(load);
 <style scoped>
 .trend-panel {
   margin-bottom: 20px;
-}
-
-.user-ranking {
-  --ranking-accent: #139c87;
 }
 </style>
