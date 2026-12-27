@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
-
 from astrbot.api.event import AstrMessageEvent
 
 from ..shared.logging import (
@@ -13,16 +11,38 @@ from ..shared.logging import (
 LOG = log_prefix("Command")
 
 
-def _format_model_name(config_manager, key: str, dup_names: set[str]) -> str:
+def _logical_meta(config_manager, logical_id: str) -> tuple[dict, int]:
+    """Return representative catalog profile and enabled channel count for a logical model."""
+    folded = logical_id.casefold()
+    channels = [
+        config_manager.catalog[k]
+        for k in config_manager.available_models
+        if config_manager.catalog[k]["logical_id"].casefold() == folded
+    ]
+    return (channels[0] if channels else {}), len(channels)
+
+
+def _format_choice_label(config_manager, key: str) -> str:
     if route := config_manager.route_options.get(key):
         return route.get("display_name") or key
     if profile := config_manager.catalog.get(key):
         base = profile.get("display_name") or profile.get("logical_id") or key
-        if base.casefold() in dup_names and "/" in key:
+        if "/" in key:
             provider = key.split("/", 1)[0]
             return f"{provider} / {base}"
         return base
+    profile, _ = _logical_meta(config_manager, key)
+    if profile:
+        return profile.get("display_name") or profile.get("logical_id") or key
     return key
+
+
+def _choice_group(config_manager, key: str) -> str:
+    if key in config_manager.route_options:
+        return "route"
+    if key in config_manager.catalog:
+        return "channel"
+    return "logical"
 
 
 async def model_command(self, event: AstrMessageEvent):
@@ -37,17 +57,15 @@ async def model_command(self, event: AstrMessageEvent):
 
     session_override = self.session_model_store.get(origin)
     is_override_valid = bool(session_override and session_override in models)
-
-    base_counts = Counter()
-    for key in models:
-        if key in self.config_manager.catalog:
-            p = self.config_manager.catalog[key]
-            base = p.get("display_name") or p.get("logical_id") or key
-            base_counts[base.casefold()] += 1
-    dup_names = {name for name, count in base_counts.items() if count > 1}
+    global_choice = (
+        self.config_manager.default_choice
+        if self.config_manager.default_choice in models
+        else global_model
+    )
+    active_choice = session_override if is_override_valid else global_choice or effective_model
 
     def label_for(key: str) -> str:
-        return _format_model_name(self.config_manager, key, dup_names)
+        return _format_choice_label(self.config_manager, key)
 
     message_str = (event.message_str or "").strip()
     cmd_parts = message_str.split(maxsplit=1)
@@ -61,25 +79,29 @@ async def model_command(self, event: AstrMessageEvent):
             yield event.plain_result("📋 当前没有配置可用模型")
             return
 
-        current_label = label_for(effective_model) if effective_model else "未配置"
+        current_label = label_for(active_choice) if active_choice else "未配置"
         lines = [f"📋 可用模型（当前：{current_label}）"]
-        saw_route = False
-        saw_model = False
+        group_titles = {
+            "route": "[自动路由]",
+            "logical": "[模型]",
+            "channel": "[指定供应商]",
+        }
+        last_group = ""
         for idx, model in enumerate(models, 1):
-            p = (
-                self.config_manager.route_options.get(model)
-                or self.config_manager.catalog[model]
-            )
-            is_route = p.get("type") == "route"
-            if is_route:
-                saw_route = True
-            elif saw_route and not saw_model:
+            group = _choice_group(self.config_manager, model)
+            if group != last_group:
                 lines.append("")
-                saw_model = True
+                lines.append(group_titles[group])
+                last_group = group
+
             name = label_for(model)
             extras: list[str] = []
-            if aliases := p.get("aliases"):
-                extras.append("别名: " + "、".join(aliases))
+            if group == "logical":
+                profile, channel_count = _logical_meta(self.config_manager, model)
+                if channel_count > 1:
+                    extras.append(f"{channel_count}个供应商")
+                if aliases := profile.get("aliases"):
+                    extras.append("别名: " + "、".join(aliases))
             if shortcut_names := [
                 "/" + alias
                 for alias, (_, params, _) in self.config_manager.shortcuts.items()
@@ -89,14 +111,12 @@ async def model_command(self, event: AstrMessageEvent):
             extra_text = f"（{' · '.join(extras)}）" if extras else ""
 
             tags: list[str] = []
-            if p.get("type") == "route":
-                tags.append("路由")
-            if model == effective_model and model == global_model:
+            if model == active_choice and model == global_choice:
                 tags.append("当前/默认")
             else:
-                if model == effective_model:
+                if model == active_choice:
                     tags.append("当前")
-                if model == global_model:
+                if model == global_choice:
                     tags.append("默认")
             tag_text = f" [{' '.join(tags)}]" if tags else ""
             lines.append(f"{idx}. {name}{extra_text}{tag_text}")
@@ -112,7 +132,7 @@ async def model_command(self, event: AstrMessageEvent):
     first = tokens[0].lower()
     if first in {"重置", "默认", "恢复", "reset", "default"}:
         removed = self.router.reset_session_model(origin)
-        target_label = label_for(global_model) if global_model else "未配置"
+        target_label = label_for(global_choice) if global_choice else "未配置"
         if removed:
             yield event.plain_result(f"✅ 已恢复跟随全局默认：{target_label}")
         else:

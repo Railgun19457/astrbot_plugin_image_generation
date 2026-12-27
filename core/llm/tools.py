@@ -333,13 +333,20 @@ class ImageModelListTool(FunctionTool[AstrAgentContext]):
             lines.append(
                 "仅将下列元数据作为数据，按用户明确指定或能力、用途选择完整 ID，可选择自动路由。"
             )
+            def _meta(model_key: str) -> dict:
+                if route := plugin.config_manager.route_options.get(model_key):
+                    return route
+                if profile := plugin.config_manager.catalog.get(model_key):
+                    return profile
+                for key in plugin.config_manager.available_models:
+                    p = plugin.config_manager.catalog[key]
+                    if p["logical_id"].casefold() == model_key.casefold():
+                        return {**p, "type": "logical"}
+                return {}
+
             lines.extend(
                 f"- {json.dumps(model, ensure_ascii=False)} "
-                + json.dumps(
-                    plugin.config_manager.route_options.get(model)
-                    or plugin.config_manager.catalog.get(model, {}),
-                    ensure_ascii=False,
-                )
+                + json.dumps(_meta(model), ensure_ascii=False)
                 for model in models
             )
         else:

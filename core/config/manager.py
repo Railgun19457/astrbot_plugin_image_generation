@@ -841,6 +841,19 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         }
 
     @property
+    def logical_models(self) -> list[str]:
+        """Return distinct logical model IDs that have at least one enabled channel."""
+        seen: set[str] = set()
+        result: list[str] = []
+        for key in self.available_models:
+            logical_id = self.catalog[key]["logical_id"]
+            folded = logical_id.casefold()
+            if folded not in seen:
+                seen.add(folded)
+                result.append(logical_id)
+        return result
+
+    @property
     def choices(self):
         routes = sorted(
             self.route_options,
@@ -850,7 +863,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 k.casefold(),
             ),
         )
-        return [*routes, *self.available_models]
+        return [*routes, *self.logical_models, *self.available_models]
 
     @property
     def available_models(self) -> list[str]:
