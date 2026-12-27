@@ -8,7 +8,11 @@ from .catalog import AUTO
 
 def route_id(manager, choice):
     if choice.casefold() in AUTO:
-        key = manager.default_route
+        key = (
+            manager.default_choice[len(PREFIX) :]
+            if manager.default_choice.startswith(PREFIX)
+            else next(iter(manager.routes), "")
+        )
     elif choice.startswith(PREFIX):
         key = choice[len(PREFIX) :]
     else:

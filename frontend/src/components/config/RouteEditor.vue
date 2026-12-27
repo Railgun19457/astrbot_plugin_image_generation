@@ -13,33 +13,12 @@
           prepend-icon="$plus"
           @click="openAdd"
         >
-          新增自动路由
+          新增路由策略
         </v-btn>
       </div>
 
-      <div v-if="routeEntries.length" class="route-global-bar mb-4">
-        <FormField
-          kind="select"
-          label="自动 / auto 指向"
-          :items="routeSelectItems"
-          v-model="routing.default_route"
-          hide-details
-          class="route-global-bar__select"
-        />
-        <div class="route-global-bar__switch">
-          <span>指令显示选模结果</span>
-          <v-switch
-            v-model="routing.show_route"
-            color="primary"
-            inset
-            hide-details
-            class="flex-grow-0"
-          />
-        </div>
-      </div>
-
       <div v-if="!routeEntries.length" class="empty-state centered">
-        尚未配置自动路由策略，点击右上角「新增自动路由」创建默认分流策略。
+        尚未配置自动路由策略，点击右上角「新增路由策略」创建默认分流策略。
       </div>
 
       <div v-else class="provider-grid">
@@ -56,18 +35,8 @@
               >
                 {{ route.display_name || routeId }}
               </div>
-              <span
-                class="provider-card__type"
-                :class="{
-                  'provider-card__type--muted':
-                    routing.default_route !== routeId,
-                }"
-              >
-                {{
-                  routing.default_route === routeId
-                    ? `默认 auto · ${routeId}`
-                    : routeId
-                }}
+              <span class="provider-card__type">
+                {{ routeId }}
               </span>
             </div>
 
@@ -91,7 +60,7 @@
               <DeleteButton
                 label="删除"
                 :disabled="routeLinks(routeId).length > 0"
-                :confirm="`删除路由 ${route.display_name || routeId}？`"
+                :confirm="`删除路由策略 ${route.display_name || routeId}？`"
                 @remove="removeRoute(routeId)"
               />
             </div>
@@ -148,35 +117,17 @@
             <h2 class="section-title">
               {{ graph.display_name || editing }}
             </h2>
-            <span
-              class="provider-card__type mt-0"
-              :class="{
-                'provider-card__type--muted': routing.default_route !== editing,
-              }"
-            >
-              {{
-                routing.default_route === editing
-                  ? `默认 auto · ${editing}`
-                  : editing
-              }}
+            <span class="provider-card__type mt-0">
+              {{ editing }}
             </span>
           </div>
 
           <div class="route-head-actions">
-            <v-btn
-              v-if="routing.default_route !== editing"
-              size="small"
-              variant="tonal"
-              color="primary"
-              @click="routing.default_route = editing"
-            >
-              设为默认 auto
-            </v-btn>
             <RefMenu :items="currentLinks" @jump="$emit('jump', $event)" />
             <DeleteButton
               label="删除路由"
               :disabled="currentLinks.length > 0"
-              :confirm="`删除路由 ${graph.display_name || editing}？`"
+              :confirm="`删除路由策略 ${graph.display_name || editing}？`"
               @remove="removeRoute(editing)"
             />
           </div>
@@ -213,7 +164,7 @@
     <!-- Add Route Dialog (Single Default Preset Strategy) -->
     <v-dialog v-model="adding" max-width="460">
       <v-card class="ig-dialog-card">
-        <v-card-title>新增自动路由</v-card-title>
+        <v-card-title>新增路由策略</v-card-title>
         <v-card-text class="cfg-stack">
           <FormField
             kind="text-field"
@@ -270,12 +221,6 @@ const adding = ref(false),
   editing = ref("");
 
 const routeEntries = computed(() => Object.entries(routing.value.routes || {}));
-const routeSelectItems = computed(() =>
-  routeEntries.value.map(([value, r]) => ({
-    value,
-    title: r.display_name ? `${r.display_name} · ${value}` : value,
-  })),
-);
 
 watch(
   routeEntries,
@@ -341,7 +286,6 @@ function openAdd() {
 function add() {
   if (!ok.value) return;
   routing.value.routes[id.value] = graphFor("has_refs", name.value || id.value);
-  routing.value.default_route ||= id.value;
   editing.value = id.value;
   adding.value = false;
   id.value = "";
@@ -367,39 +311,10 @@ function removeRoute(routeId) {
   if (routeLinks(routeId).length) return;
   delete routing.value.routes[routeId];
   if (editing.value === routeId) editing.value = "";
-  if (routing.value.default_route === routeId) {
-    routing.value.default_route = Object.keys(routing.value.routes)[0] || "";
-  }
 }
 </script>
 
 <style scoped>
-.route-global-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  border-radius: 14px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-}
-
-.route-global-bar__select {
-  min-width: min(100%, 260px);
-  flex: 1 1 260px;
-  max-width: 420px;
-}
-
-.route-global-bar__switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  font-weight: 500;
-}
-
 .route-editor-head {
   padding: 16px 20px;
 }

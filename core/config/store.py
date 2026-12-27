@@ -166,11 +166,9 @@ def default_page_settings() -> dict[str, Any]:
         "shortcuts": [],
         "model_routing": {
             "routes": {},
-            "default_route": "",
             "max_attempts": 0,
             "model_failures": ["limit", "network", "server", "other", "unavailable"],
             "failures": ["limit", "network", "server", "other", "unavailable"],
-            "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
             "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
             "fallback_models": [],

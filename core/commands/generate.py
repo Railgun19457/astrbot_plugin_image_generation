@@ -113,7 +113,5 @@ async def generate_image_command(self, event: AstrMessageEvent):
         task_id=task_id,
         model=session_model_key,
     )
-    if record.route_scope == "auto" and self.config_manager.show_route:
-        msg = f"{msg or ''}\n自动路由：{record.route_id} → {session_model_key}".strip()
     if msg:
         yield event.plain_result(msg)

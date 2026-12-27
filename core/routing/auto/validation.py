@@ -201,7 +201,4 @@ def validate_routes(routing, catalog):
         )
         taken.add((PREFIX + key).casefold())
         validate_graph(route, catalog)
-    require(
-        not routes or routing.get("default_route") in routes, "请选择 auto 对应的路由"
-    )
     return routes

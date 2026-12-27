@@ -394,7 +394,7 @@ function createEmptyConfig() {
       resume_task_max_age_minutes: 60,
     },
     model_routing: {
-      routes:{},default_route:"",show_route:false,
+      routes: {},
       max_attempts: 0,
       model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other","unavailable"],
 

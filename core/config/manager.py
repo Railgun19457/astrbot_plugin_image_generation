@@ -182,9 +182,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self._all_provider_configs = providers
             self.catalog = catalog
         all_provider_configs = self._all_provider_configs
-        self.show_route = model_routing_cfg.get("show_route") is True
         self.routes = validate_routes(model_routing_cfg, self.catalog)
-        self.default_route = model_routing_cfg.get("default_route", "")
         self.default_choice = self._get_str(gen_cfg, "model", "")
         model_routing_settings = self.parse_model_routing_settings(model_routing_cfg)
 
