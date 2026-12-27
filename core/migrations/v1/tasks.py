@@ -15,18 +15,6 @@ def upgrade(data):
     if type(data.get("version", 1)) is not int or data.get("version", 1) != 1:
         raise ValueError("不支持的生图记录版本")
     tasks = rows(data["tasks"])
-    if "snapshot_id" in data:
-        # The previous checkpoint writer already stored receipts and quota
-        # ownership. Only move its version marker to the file level.
-        if not isinstance(data["snapshot_id"], str) or not data["snapshot_id"]:
-            raise ValueError("生图记录快照 ID 无效")
-        for task in tasks:
-            version = task.pop("schema_version", None)
-            if type(version) is not int or version != 2:
-                raise ValueError("不支持的生图任务版本")
-            normalize_quota(task)
-        data.pop("version", None)
-        return {**data, "schema_version": 1, "tasks": tasks}
 
     for task in tasks:
         task["items"] = rows(task.get("items", []))

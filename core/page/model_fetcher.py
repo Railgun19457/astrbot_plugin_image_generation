@@ -25,11 +25,12 @@ DEFAULT_BASE_URLS: dict[str, str] = {
     "gemini": GEMINI_DEFAULT_BASE_URL,
     "openai": OPENAI_DEFAULT_BASE_URL,
     "openai_chat": OPENAI_DEFAULT_BASE_URL,
-    "siliconflow": SILICONFLOW_DEFAULT_BASE_URL,
+    "siliconflow_adapter": SILICONFLOW_DEFAULT_BASE_URL,
     "volcengine_ark": VOLCENGINE_ARK_DEFAULT_BASE_URL,
     "gitee_ai": GITEE_AI_DEFAULT_BASE_URL,
     "modelscope": "https://api-inference.modelscope.cn",
     "agnes_ai": "https://apihub.agnes-ai.com",
+    "grok": "https://api.x.ai",
     "comfyui": "http://127.0.0.1:8188",
 }
 
@@ -72,7 +73,11 @@ def _resolve_base_url(template_key: str, provider: dict[str, Any]) -> str:
     if raw:
         return raw
     if template_key == "agnes_ai":
-        region = str(provider.get("region") or "").strip().lower()
+        region = (
+            str(provider.get("api_region") or provider.get("region") or "")
+            .strip()
+            .lower()
+        )
         if region in {"cn", "china"}:
             return "https://api.agnes-ai.cn"
     return DEFAULT_BASE_URLS.get(template_key, "")

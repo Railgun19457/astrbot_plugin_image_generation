@@ -58,7 +58,8 @@ def validate_bindings(cfg, routes, sessions):
         *chains,
         *(v for row in chains.values() for v in row),
     ]:
-        if k.startswith(PREFIX):
+        folded = str(k).casefold()
+        if folded.startswith(PREFIX.casefold()) or folded in ("自动", "auto"):
             raise ValueError("自动路由不能用作回退模型")
 
 

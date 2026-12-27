@@ -106,6 +106,7 @@ class CommandHelpers:
         task_ref: str,
         *,
         include_finished: bool = False,
+        allow_other_sessions: bool = False,
     ) -> GenerationTask | None:
         """Resolve a task id or active list number into a task for one session."""
         task_ref = task_ref.strip()
@@ -125,7 +126,7 @@ class CommandHelpers:
         record = self.task_manager.get_generation_task(task_ref)
         if (
             record
-            and record.unified_msg_origin == unified_msg_origin
+            and (allow_other_sessions or record.unified_msg_origin == unified_msg_origin)
             and (include_finished or record.is_active)
         ):
             return record

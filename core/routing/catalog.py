@@ -325,10 +325,6 @@ def route_keys(catalog, choice, order=()):
     )
 
 
-def resolve_choice(catalog, choice):
-    return next(iter(channels(catalog, choice)), choice)
-
-
 def select_size(profile, ratio, resolution, pixels=""):
     """Return the actual WxH override, or empty to keep adapter defaults."""
     sizes = profile["sizes"]

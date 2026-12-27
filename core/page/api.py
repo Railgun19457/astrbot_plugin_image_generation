@@ -90,12 +90,6 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Submit image generation task from Page",
             ),
             (
-                "/page/model",
-                self.page_switch_model,
-                ["POST"],
-                "Switch the active image generation model from Page",
-            ),
-            (
                 "/page/config",
                 self.page_get_config,
                 ["GET"],
@@ -653,35 +647,5 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "message": result.message,
                 "task_id": result.task_id,
                 "task": self._page_task_payload(record) if record else None,
-            }
-        )
-
-    async def page_switch_model(self):
-        """Switch the active generation model from the Dashboard Page.
-
-        Persists the chosen model and reloads the runtime helpers so later
-        requests use it, without submitting a generation task.
-
-        Returns:
-            A JSON response with the model now in use, or an error response.
-        """
-        plugin = self.plugin
-        payload = await request.json(default={})
-        if not isinstance(payload, dict):
-            return error_response("请求体必须是 JSON 对象", status_code=400)
-        model = str(payload.get("model") or "").strip()
-        if not model:
-            return error_response("缺少 model 参数", status_code=400)
-
-        if model not in plugin.config_manager.choices:
-            return error_response(f"未知模型: {model}", status_code=400)
-
-        current_model = plugin.router.resolve_session_model()[0]
-        if model != current_model:
-            await plugin.switch_generation_model(model)
-        return json_response(
-            {
-                "current_model": model,
-                "switched": model != current_model,
             }
         )

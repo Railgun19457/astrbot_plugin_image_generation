@@ -26,7 +26,7 @@ def upgrade(data):
             ):
                 common[field] = rows[0][field]
         if common:
-            if logical in models:
+            if any(k.casefold() == logical.casefold() for k in models):
                 raise ValueError("已有同名逻辑模型，请检查旧配置")
             models[logical] = common
             for row in rows:

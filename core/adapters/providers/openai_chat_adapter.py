@@ -169,7 +169,9 @@ class OpenAIChatAdapter(BaseImageAdapter):
         try:
             session = self._get_session()
             async with session.get(
-                url, timeout=self._get_download_timeout()
+                url,
+                timeout=self._get_download_timeout(),
+                proxy=self.proxy,
             ) as response:
                 if response.status == 200:
                     return await response.read()

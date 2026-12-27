@@ -247,7 +247,6 @@ class PageConfigMixin:
             "schema": self._plugin_config_schema(),
             "current_model": current_model,
             "available_models": self.plugin.config_manager.choices,
-            "model_capabilities": self._model_capabilities(),
             "session_models": self.plugin.session_model_store.all(),
             "known_sessions": await self._collect_known_sessions(),
             "chat_providers": self._list_chat_providers(),
@@ -367,141 +366,31 @@ class PageConfigMixin:
         return json_response({"ok": True, **result})
 
     async def page_update_session_models(self):
-        """Manage per-session model bindings, access lists, and daily usage."""
+        """Reset per-session runtime daily usage and cooldown from the Dashboard Page."""
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
 
-        action = str(payload.get("action") or "set").strip().lower()
-        available_models = set(self.plugin.config_manager.choices)
-        config_mutated = False
-
-        if action == "set":
-            umo = str(payload.get("umo") or "").strip()
-            model = str(payload.get("model") or "").strip()
-            if not umo:
-                return error_response("缺少会话 UMO", status_code=400)
-            if model and model not in available_models:
-                return error_response(f"未知模型: {model}", status_code=400)
-            if model:
-                self.plugin.session_model_store.set(umo, model)
-            else:
-                self.plugin.session_model_store.delete(umo)
-        elif action == "delete":
-            umo = str(payload.get("umo") or "").strip()
-            if not umo:
-                return error_response("缺少会话 UMO", status_code=400)
-            self.plugin.session_model_store.delete(umo)
-        elif action == "clear_invalid":
-            self.plugin.session_model_store.clear_invalid(available_models)
-        elif action == "reset_all":
-            self.plugin.session_model_store.replace_all({})
-        elif action == "replace":
-            sessions = payload.get("sessions")
-            if not isinstance(sessions, dict):
-                return error_response("sessions 必须是对象", status_code=400)
-            invalid = [
-                str(model)
-                for model in sessions.values()
-                if str(model or "").strip()
-                and str(model or "").strip() not in available_models
-            ]
-            if invalid:
-                return error_response(
-                    f"包含未知模型: {', '.join(invalid[:3])}",
-                    status_code=400,
-                )
-            self.plugin.session_model_store.replace_all(sessions)
-        elif action == "batch_set_model":
-            raw_umos = payload.get("umos")
-            umos = [
-                str(u or "").strip()
-                for u in (raw_umos if isinstance(raw_umos, list) else [])
-                if str(u or "").strip()
-            ]
-            if not umos:
-                return error_response("请至少选择一个会话", status_code=400)
-            model = str(payload.get("model") or "").strip()
-            if model and model not in available_models:
-                return error_response(f"未知模型: {model}", status_code=400)
-            for umo in dict.fromkeys(umos):
-                if model:
-                    self.plugin.session_model_store.set(umo, model)
-                else:
-                    self.plugin.session_model_store.delete(umo)
-        elif action == "batch_access":
-            raw_umos = payload.get("umos")
-            umos = list(
-                dict.fromkeys(
-                    str(u or "").strip()
-                    for u in (raw_umos if isinstance(raw_umos, list) else [])
-                    if str(u or "").strip()
-                )
-            )
-            if not umos:
-                return error_response("请至少选择一个会话", status_code=400)
-            mode = str(payload.get("mode") or "").strip().lower()
-            full_cfg = self.plugin.config_manager.export_full_config()
-            limits = full_cfg.setdefault("user_limits", {})
-            safety = full_cfg.setdefault("safety_audit", {})
-            blacklist = list(limits.get("umo_blacklist") or [])
-            whitelist = list(limits.get("umo_whitelist") or [])
-            safety_wl = list(safety.get("umo_whitelist") or [])
-            target_set = set(umos)
-
-            if mode == "blacklist":
-                whitelist = [u for u in whitelist if u not in target_set]
-                for umo in umos:
-                    if umo not in blacklist:
-                        blacklist.append(umo)
-                limits["umo_blacklist"] = blacklist
-                limits["umo_whitelist"] = whitelist
-            elif mode == "whitelist":
-                blacklist = [u for u in blacklist if u not in target_set]
-                for umo in umos:
-                    if umo not in whitelist:
-                        whitelist.append(umo)
-                limits["umo_blacklist"] = blacklist
-                limits["umo_whitelist"] = whitelist
-            elif mode == "normal":
-                limits["umo_blacklist"] = [u for u in blacklist if u not in target_set]
-                limits["umo_whitelist"] = [u for u in whitelist if u not in target_set]
-            elif mode == "safety_whitelist_add":
-                for umo in umos:
-                    if umo not in safety_wl:
-                        safety_wl.append(umo)
-                safety["umo_whitelist"] = safety_wl
-            elif mode == "safety_whitelist_remove":
-                safety["umo_whitelist"] = [u for u in safety_wl if u not in target_set]
-            else:
-                return error_response(f"不支持的权限模式: {mode}", status_code=400)
-
-            self.plugin.config_manager.save_full_config(full_cfg)
-            await self.plugin.apply_config_update()
-            config_mutated = True
-        elif action == "batch_reset_usage":
-            raw_umos = payload.get("umos")
-            umos = [
-                str(u or "").strip()
-                for u in (raw_umos if isinstance(raw_umos, list) else [])
-                if str(u or "").strip()
-            ]
-            if not umos:
-                return error_response("请至少选择一个会话", status_code=400)
-            self.plugin.usage_manager.reset_session_today_usage(umos)
-        else:
+        action = str(payload.get("action") or "").strip().lower()
+        if action != "batch_reset_usage":
             return error_response(f"不支持的操作: {action}", status_code=400)
 
-        response: dict[str, Any] = {
-            "ok": True,
-            "session_models": self.plugin.session_model_store.all(),
-            "known_sessions": await self._collect_known_sessions(),
-        }
-        if config_mutated:
-            latest = self.plugin.config_manager.export_full_config()
-            response["user_limits"] = latest.get("user_limits", {})
-            response["safety_audit"] = latest.get("safety_audit", {})
-        return json_response(response)
+        raw_umos = payload.get("umos")
+        umos = [
+            str(u or "").strip()
+            for u in (raw_umos if isinstance(raw_umos, list) else [])
+            if str(u or "").strip()
+        ]
+        if not umos:
+            return error_response("请至少选择一个会话", status_code=400)
+        self.plugin.usage_manager.reset_session_today_usage(umos)
+
+        return json_response(
+            {
+                "ok": True,
+                "known_sessions": await self._collect_known_sessions(),
+            }
+        )
 
     async def page_upload_config_file(self, kind: str = "preset"):
         """Upload one preset or persona reference image into AstrBot config storage."""

@@ -442,10 +442,13 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for k, v in model_fallbacks.items()
         ):
             raise ValueError("模型专属回退应为模型到候选模型列表的映射")
+        if len({k.casefold() for k in model_fallbacks}) != len(model_fallbacks):
+            raise ValueError("模型专属回退存在重复的模型键")
 
-        failures = cfg.get("failures", ["limit", "network", "server", "other"])
         from ..adapters.retry import SWITCH_KINDS
 
+        default_failures = list(SWITCH_KINDS)
+        failures = cfg.get("failures", default_failures)
         model_failures = cfg.get("model_failures", failures)
         for values in (failures, model_failures):
             if not isinstance(values, list) or any(
@@ -781,14 +784,23 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """
         normalized = str(model_setting or "").strip()
         if normalized:
-            matched = self._match_adapter_config(
-                self._all_provider_configs,
-                normalized,
-                require_listed_model=require_listed_model,
-                model_order=self._plugin_config.model_routing_settings.model_order,
-            )
-            if matched is not None:
-                return matched
+            target = normalized
+            if "/" not in normalized and self.catalog:
+                candidates = route_keys(
+                    self.catalog,
+                    normalized,
+                    self._plugin_config.model_routing_settings.model_order,
+                )
+                target = candidates[0] if candidates else ""
+            if target:
+                matched = self._match_adapter_config(
+                    self._all_provider_configs,
+                    target,
+                    require_listed_model=require_listed_model,
+                    model_order=self._plugin_config.model_routing_settings.model_order,
+                )
+                if matched is not None:
+                    return matched
         return self._plugin_config.adapter_config if fallback_to_default else None
 
     def resolve_failover_candidates(

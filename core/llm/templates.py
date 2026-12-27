@@ -207,20 +207,26 @@ class PresetEditTool(FunctionTool[AstrAgentContext]):
             size = str(kwargs.get("resolution", "") or "").strip()
             if error := validate_preset_options(ratio, size):
                 return f"❌ {error}"
-            plugin.config_manager.save_preset_template(
-                name=name,
-                prompt=prompt,
-                aspect_ratio=ratio,
-                resolution=size,
-                image=str(kwargs.get("reference_image", "") or "").strip(),
-            )
+            try:
+                plugin.config_manager.save_preset_template(
+                    name=name,
+                    prompt=prompt,
+                    aspect_ratio=ratio,
+                    resolution=size,
+                    image=str(kwargs.get("reference_image", "") or "").strip(),
+                )
+            except ValueError as exc:
+                return f"❌ 预设保存失败: {exc}"
             return f"✅ 预设已保存: {name}"
 
         if action == "delete_preset":
             matched_name = find_named_entry(plugin.config_manager.presets, name)
             if not matched_name:
                 return f"❌ 预设不存在: {name}"
-            plugin.config_manager.delete_preset(matched_name)
+            try:
+                plugin.config_manager.delete_preset(matched_name)
+            except ValueError as exc:
+                return f"❌ 无法删除预设: {exc}"
             return f"✅ 预设已删除: {matched_name}"
 
         return "❌ 不支持的操作，请使用 create_preset 或 delete_preset"

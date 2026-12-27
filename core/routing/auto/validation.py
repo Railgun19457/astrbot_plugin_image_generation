@@ -28,11 +28,13 @@ def require(ok, reason):
 
 
 def validate_graph(route, catalog):
-    valid = {p["logical_id"] for p in catalog.values() if p["enabled"]}
+    valid = {p["logical_id"].casefold() for p in catalog.values() if p["enabled"]}
 
     def model(key):
         require(
-            isinstance(key, str) and key in valid and not key.startswith(PREFIX),
+            isinstance(key, str)
+            and key.casefold() in valid
+            and not key.casefold().startswith(PREFIX.casefold()),
             f"模型不可用或不是普通模型：{key}",
         )
 

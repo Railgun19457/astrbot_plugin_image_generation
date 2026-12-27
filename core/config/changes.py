@@ -95,10 +95,10 @@ def migrate_bindings(current, patch, renames, sessions):
             raise ValueError("供应商名称复用或已变更，请分次保存")
         for model in previous[old].get("available_models", []):
             if model in providers[new].get("available_models", []):
-                keys[f"{old}/{model}"] = f"{new}/{model}"
+                keys[f"{old}/{model}".casefold()] = f"{new}/{model}"
 
     def move(value):
-        return keys.get(value, value)
+        return keys.get(value.casefold(), value) if isinstance(value, str) else value
 
     merged = deepcopy({**current, **patch})
     for row in [
@@ -109,8 +109,8 @@ def migrate_bindings(current, patch, renames, sessions):
         if isinstance(row, dict) and "model" in row:
             row["model"] = move(row["model"])
     for command in merged.get("shortcuts", []):
-        params = command.get("parameters", {})
-        if "model" in params:
+        params = command.get("parameters") or {}
+        if isinstance(params, dict) and "model" in params:
             params["model"] = move(params["model"])
     routing = merged["model_routing"]
     for field in ("model_order", "fallback_models"):
@@ -184,7 +184,7 @@ def rename_logical_bindings(manager, current, patch, renames):
         merged["generation"],
         *merged["prompt_templates"].get("preset_templates", []),
         *merged["prompt_templates"].get("personas", []),
-        *(s.get("parameters", {}) for s in merged.get("shortcuts", [])),
+        *(s.get("parameters") or {} for s in merged.get("shortcuts", [])),
     ]:
         key = str(row.get("model") or "").casefold()
         if key in mapping and key not in {"自动", "auto"}:
@@ -235,16 +235,29 @@ def save_changes(
             merged["api_providers"], merged.get("models", {})
         )
         from ..routing.auto.validation import PREFIX, validate_routes
+        from ..routing.preview import validate_bindings
 
         routes = validate_routes(merged["model_routing"], catalog)
-        valid = {
-            *{k.casefold() for k in catalog},
-            *{p["logical_id"].casefold() for p in catalog.values()},
-            *{f"{PREFIX}{r}".casefold() for r in routes},
-        }
+        canonical: dict[str, str] = {}
+        for k, p in catalog.items():
+            if not p.get("enabled"):
+                continue
+            canonical[k.casefold()] = k
+            canonical.setdefault(p["logical_id"].casefold(), p["logical_id"])
+        for r in routes:
+            route_key = f"{PREFIX}{r}"
+            canonical[route_key.casefold()] = route_key
+        normalized_sessions: dict[str, str] = {}
         for umo, model in sessions.items():
-            if model != before.get(umo) and model.casefold() not in valid:
+            if model == before.get(umo):
+                normalized_sessions[umo] = model
+                continue
+            resolved = canonical.get(model.casefold())
+            if not resolved:
                 raise ValueError(f"会话 {umo} 绑定的模型不可用：{model}")
+            normalized_sessions[umo] = resolved
+        sessions = normalized_sessions
+        validate_bindings(merged, routes, sessions)
     try:
         if before != sessions:
             store.replace_all(sessions)

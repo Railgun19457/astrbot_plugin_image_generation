@@ -22,10 +22,12 @@ async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
     task_id = (task_id or "").strip()
 
     if task_id:
+        is_admin = self.commands.is_usage_limit_admin(event)
         record = self.commands.resolve_task_reference(
             user_id,
             task_id,
             include_finished=True,
+            allow_other_sessions=is_admin,
         )
         if not record:
             if task_id.isdigit():

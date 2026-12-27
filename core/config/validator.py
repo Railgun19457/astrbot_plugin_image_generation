@@ -28,7 +28,6 @@ SCHEMA_DEFAULT_FACTORIES: dict[str, Any] = {
 MIN_NUMBER_VALUES: dict[str, int | float] = {
     "api_providers.*.timeout": 0,
     "api_providers.*.max_retry_attempts": 0,
-    "api_providers.*.steps": 0,
     "api_providers.*.async_poll_interval": 1,
     "api_providers.*.async_poll_timeout": 1,
     "generation_runtime.timeout": 1,
@@ -47,7 +46,6 @@ MIN_NUMBER_VALUES: dict[str, int | float] = {
     "generation.max_images_per_message": 1,
     "user_limits.rate_limit_seconds": 0,
     "user_limits.max_image_size_mb": 1,
-    "user_limits.daily_limit_count": 1,
     "user_limits.group_daily_limit_count": 1,
     "user_limits.user_daily_limit_count": 1,
     "safety_audit.prompt_audit.max_retry_attempts": 1,
