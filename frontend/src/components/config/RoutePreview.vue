@@ -2,7 +2,6 @@
   <section class="stat-card panel-card">
     <div class="card-head compact">
       <div>
-        <div class="eyebrow-label">Routing preview</div>
         <h2 class="section-title">自动选模试算</h2>
         <p class="section-subtitle">
           按当前草稿检查能力与排序，不请求供应商，不消耗额度。实际调用仍需有效密钥。

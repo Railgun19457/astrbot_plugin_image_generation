@@ -1,6 +1,8 @@
 <template>
-  <details class="stat-card panel-card">
-    <summary>通用模板 · 导入与导出</summary>
+  <v-expansion-panels>
+    <v-expansion-panel class="stat-card">
+      <v-expansion-panel-title>协议模板导入与导出</v-expansion-panel-title>
+      <v-expansion-panel-text>
     <p class="section-subtitle my-3">
       导出仅保留通用协议骨架。地址、模型、私有字段及嵌套凭据将替换为虚构示例；请勿作为备份。导入不发起请求，使用前请核对所有接口与鉴权。
     </p>
@@ -67,7 +69,9 @@
         >导出 {{ item.name }} 骨架</v-btn
       >
     </div>
-  </details>
+      </v-expansion-panel-text>
+    </v-expansion-panel>
+  </v-expansion-panels>
 </template>
 
 <script setup>

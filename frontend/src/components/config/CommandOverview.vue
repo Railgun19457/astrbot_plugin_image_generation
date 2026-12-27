@@ -24,14 +24,14 @@
                 <v-text-field v-model.number="row.parameters.count" label="数量" type="number" min="1" />
                 <v-text-field v-model="row.parameters.ratio" label="比例" placeholder="16:9" />
                 <v-select v-model="row.parameters.resolution" label="分辨率" :items="['1K','1.5K','2K','4K']" clearable />
-                <v-text-field v-model="row.parameters.pixels" label="像素尺寸（与比例、分辨率互斥）" placeholder="1216x832" />
+                <v-text-field v-model="row.parameters.pixels" label="像素尺寸" hint="与比例、分辨率互斥" placeholder="1216x832" />
                 <v-textarea v-model="row.parameters.prompt" label="前置提示词" rows="2" />
-                <v-checkbox v-model="row.parameters.edit" label="编辑" hide-details />
-                <v-checkbox v-model="row.parameters.gif" label="GIF" hide-details />
+                <v-switch v-model="row.parameters.edit" label="编辑" hide-details />
+                <v-switch v-model="row.parameters.gif" label="GIF" hide-details />
               </template>
               <v-text-field v-else v-model="row.args" label="默认子命令和参数" />
             </div>
-            <v-btn color="error" variant="text" @click="config.shortcuts.splice(i,1)">删除指令</v-btn>
+            <DeleteButton label="删除快捷指令" confirm="从草稿移除此快捷指令及全部别名？" @remove="config.shortcuts.splice(i,1)" />
           </v-expansion-panel-text>
         </v-expansion-panel>
       </v-expansion-panels>
@@ -39,6 +39,7 @@
   </section>
 </template>
 <script setup>
+import DeleteButton from "../common/DeleteButton.vue";
 import { shortcutDraft } from "./commands.mjs";
 import { computed } from "vue";
 const props = defineProps({ config: { type:Object, required:true } });

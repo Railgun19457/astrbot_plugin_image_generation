@@ -5,7 +5,6 @@
     <section v-if="!editor.open" class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">Providers</div>
           <h2 class="section-title">
             {{ t("config.providers.title", "图像模型供应商") }}
           </h2>
@@ -73,14 +72,7 @@
                 :disabled="!!duplicatingProvider && duplicatingProvider !== item"
                 @click="duplicateProvider(index)"
               />
-              <v-btn
-                icon="$delete"
-                size="small"
-                variant="text"
-                color="error"
-                :title="t('config.common.delete', '删除')"
-                @click="removeProvider(index)"
-              />
+              <DeleteButton label="删除" :confirm="'将从草稿中删除供应商「' + item.name + '」及其渠道。保存前可撤销。'" @remove="removeProvider(index)" />
             </div>
           </div>
 
@@ -186,7 +178,6 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Connection</div>
             <h3 class="section-title">基础连接配置</h3>
             <p class="section-subtitle">
               配置供应商显示名称、接口地址与可选网络代理。
@@ -244,7 +235,6 @@
       <section v-if="hasField('api_keys')" class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Credentials</div>
             <h3 class="section-title">
               {{ fieldLabel("api_keys", "API 密钥") }}
             </h3>
@@ -298,14 +288,7 @@
               density="comfortable"
               hide-details
             />
-            <v-btn
-              icon="$delete"
-              size="small"
-              variant="text"
-              color="error"
-              title="删除该密钥"
-              @click="editor.form.api_keys.splice(kIdx, 1)"
-            />
+            <DeleteButton label="删除该密钥" @remove="editor.form.api_keys.splice(kIdx, 1)" />
           </div>
         </div>
       </section>
@@ -471,7 +454,6 @@
       <section v-if="hasField('available_models')" class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Models</div>
             <h3 class="section-title">
               {{ fieldLabel("available_models", "可用模型列表") }}
               <span class="count-tag">
@@ -688,7 +670,6 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Capabilities & Runtime</div>
             <h3 class="section-title">模型能力与超时重试</h3>
             <p class="section-subtitle">
               声明该供应商支持的生图能力，并可按需覆盖全局超时与重试次数。
@@ -702,28 +683,9 @@
             :label="fieldLabel('capability_options', '模型能力')"
             :description="fieldHint('capability_options')"
           >
-            <div class="cap-toggle-grid">
-              <button
-                v-for="opt in fieldMeta('capability_options').options || []"
-                :key="opt"
-                type="button"
-                class="cap-toggle-pill"
-                :class="{
-                  'cap-toggle-pill--active':
-                    (editor.form.capability_options || []).includes(opt),
-                }"
-                @click="toggleCapability(opt)"
-              >
-                <v-icon
-                  :icon="
-                    (editor.form.capability_options || []).includes(opt)
-                      ? '$check'
-                      : '$plus'
-                  "
-                  size="16"
-                />
-                <span>{{ opt }}</span>
-              </button>
+            <div class="d-flex flex-wrap ga-3">
+              <v-checkbox v-for="opt in fieldMeta('capability_options').options || []" :key="opt"
+                v-model="editor.form.capability_options" :label="opt" :value="opt" hide-details />
             </div>
           </ConfigField>
 
@@ -770,7 +732,6 @@
       <section v-if="extraFieldKeys.length" class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Adapter Options</div>
             <h3 class="section-title">
               {{ t("config.providers.extraSection", "适配器专属参数") }}
             </h3>
@@ -971,6 +932,7 @@
 </template>
 
 <script setup>
+import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, onBeforeUnmount, reactive, ref } from "vue";
 import { apiGet, apiPost } from "../../api";
 import { t } from "../../i18n";
@@ -1287,17 +1249,6 @@ function addManualModels() {
   }
   editor.form.available_models = current;
   manualModelInput.value = "";
-}
-
-function toggleCapability(cap) {
-  const list = [...(editor.form.capability_options || [])];
-  const idx = list.indexOf(cap);
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
-    list.push(cap);
-  }
-  editor.form.capability_options = list;
 }
 
 const remoteImageCount = computed(
@@ -1984,36 +1935,8 @@ function saveEditor(silent = false) {
   gap: 10px;
 }
 
-.cap-toggle-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1.5px solid var(--stats-border-strong);
-  background: var(--stats-surface);
-  color: var(--stats-muted);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease,
-    color 0.14s ease;
-}
 
-.cap-toggle-pill:hover {
-  border-color: rgb(var(--v-theme-primary));
-  color: var(--stats-text);
-}
 
-.cap-toggle-pill--active {
-  border-color: rgb(var(--v-theme-primary));
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-}
 
 .mono-textarea :deep(textarea) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

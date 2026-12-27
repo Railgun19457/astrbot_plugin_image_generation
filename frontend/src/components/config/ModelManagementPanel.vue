@@ -6,7 +6,6 @@
     <section class="stat-card panel-card">
       <div class="card-head compact">
         <div>
-          <div class="eyebrow-label">Routing policy</div>
           <h2 class="section-title">
             自动选模与故障回退
           </h2>
@@ -92,7 +91,6 @@
     >
       <div class="card-head compact">
         <div>
-          <div class="eyebrow-label">Cross-Channel Retry</div>
           <h3 class="section-title">
             {{ t("config.models.multiChannelTitle", "同模型多渠道优先级") }}
           </h3>
@@ -211,7 +209,6 @@
     >
       <div class="card-head compact">
         <div>
-          <div class="eyebrow-label">Fallback Chain</div>
           <h3 class="section-title">
             {{ t("config.models.globalFallbackTitle", "全局回退模型链") }}
           </h3>
@@ -320,14 +317,7 @@
               title="下移"
               @click="moveFallback(idx, idx + 1)"
             />
-            <v-btn
-              icon="$delete"
-              size="small"
-              variant="text"
-              color="error"
-              title="移出回退链"
-              @click="removeGlobalFallback(idx)"
-            />
+            <DeleteButton label="移出回退链" @remove="removeGlobalFallback(idx)" />
           </div>
         </div>
       </div>
@@ -339,7 +329,6 @@
     <section class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">All Models</div>
           <h3 class="section-title">
             {{ t("config.models.allTitle", "全部可用模型") }}
             <span class="count-tag">{{ orderedModels.length }}</span>
@@ -526,7 +515,7 @@
     <v-dialog v-model="editing" max-width="820" scrollable>
       <v-card v-if="selected" class="ig-dialog-card">
         <div class="ig-dialog-head">
-          <div><div class="eyebrow-label">{{ selected.providerName }}</div>
+          <div>
             <h3 class="ig-dialog-title">{{ selected.modelName }}</h3></div>
           <v-btn icon="$close" variant="text" aria-label="关闭" @click="editing = false" />
         </div>
@@ -658,13 +647,7 @@
                     :disabled="idx === perModelEditor.targets.length - 1"
                     @click="movePerModelTarget(idx, idx + 1)"
                   />
-                  <v-btn
-                    icon="$delete"
-                    size="small"
-                    variant="text"
-                    color="error"
-                    @click="perModelEditor.targets.splice(idx, 1)"
-                  />
+                  <DeleteButton label="移出回退链" @remove="perModelEditor.targets.splice(idx, 1)" />
                 </div>
               </div>
             </div>
@@ -694,6 +677,7 @@
 </template>
 
 <script setup>
+import DeleteButton from "../common/DeleteButton.vue";
 import { computed, reactive, ref } from "vue";
 import { t } from "../../i18n";
 import ConfigField from "./ConfigField.vue";

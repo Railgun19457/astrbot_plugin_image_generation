@@ -5,7 +5,6 @@
     <section class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">{{ activeKind === "preset" ? "Presets" : "Personas" }}</div>
           <h2 class="section-title">{{ activeKind === "preset" ? "预设" : "人设" }} · {{ activeKind === "preset" ? presetList.length : personaList.length }}</h2>
           <p class="section-subtitle">
             {{
@@ -222,14 +221,7 @@
                 title="复制"
                 @click="duplicateItem(activeKind, entry.index)"
               />
-              <v-btn
-                icon="$delete"
-                size="x-small"
-                variant="text"
-                color="error"
-                title="删除"
-                @click="removeItem(entry.index)"
-              />
+              <DeleteButton label="删除" @remove="removeItem(entry.index)" />
             </div>
           </div>
 
@@ -478,6 +470,7 @@
 </template>
 
 <script setup>
+import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiGet, uploadFile } from "../../api";
 import { t } from "../../i18n";
@@ -924,27 +917,7 @@ function removeItem(index) {
   flex-wrap: wrap;
 }
 
-.toggle-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 15px;
-  border-radius: 12px;
-  border: 1.5px solid var(--stats-border-strong);
-  background: var(--stats-surface);
-  color: var(--stats-muted);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
 
-.toggle-pill--active {
-  border-color: rgb(var(--v-theme-primary));
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-}
 
 .tpl-tab-row {
   margin-top: 4px;

@@ -24,7 +24,7 @@
         </div>
         <v-btn v-if="!row" variant="tonal" @click="create">自定义此模型</v-btn>
         <div v-else class="cfg-grid">
-          <v-text-field v-model="row.logical_id" label="逻辑模型 ID" :placeholder="model" hint="留空按上游 ID 分组，相同 ID 共用渠道。" persistent-hint />
+          <v-text-field v-model="row.logical_id" label="逻辑模型 ID" :placeholder="model" hint="留空按上游 ID 分组，相同 ID 共用渠道。" />
           <v-text-field v-model="row.display_name" label="显示名称" />
           <v-text-field v-model="row.description" label="用途描述" />
           <v-combobox
@@ -45,7 +45,7 @@
               clearable
               label="默认像素尺寸"
               hint="未指定时采用原生尺寸列表首项"
-              persistent-hint
+             
             />
             <v-select
               v-model="row.size_policy"

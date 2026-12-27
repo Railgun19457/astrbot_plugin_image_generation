@@ -5,40 +5,18 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">LLM Tools</div>
             <h2 class="section-title">LLM 工具开关</h2>
-            <p class="section-subtitle">
-              控制注册给对话模型的生图相关工具（与 AstrBot 插件面板设置双向同步），保存后即时热生效，无需重载插件。
-            </p>
           </div>
         </div>
 
-        <div class="toggle-pill-row">
-          <button
-            v-for="tool in LLM_TOOL_OPTIONS"
-            :key="tool"
-            type="button"
-            class="toggle-pill"
-            :class="{
-              'toggle-pill--active': (config.enable_llm_tool || []).includes(
-                tool,
-              ),
-            }"
-            @click="toggleListItem(config, 'enable_llm_tool', tool)"
-          >
-            <v-icon
-              :icon="
-                (config.enable_llm_tool || []).includes(tool)
-                  ? '$check'
-                  : '$plus'
-              "
-              size="16"
-            />
-            <span>{{ tool }}</span>
-          </button>
+        <div class="d-flex flex-wrap ga-4">
+          <v-checkbox v-for="tool in LLM_TOOL_OPTIONS" :key="tool"
+            v-model="config.enable_llm_tool" :label="tool" :value="tool" hide-details />
         </div>
-        <v-switch v-model="config.generation.agent_delivery" class="mt-4" color="primary" hide-details label="由 AI 决定何时发送结果" />
-        <p class="section-subtitle">默认开启。生图和任务工具同时启用时，后台任务完成后唤醒 AI 决定是否发图。关闭此选项或停用任务工具后，由插件直接发图。</p>
+        <div class="d-flex align-center mt-3">
+          <v-switch v-model="config.generation.agent_delivery" label="由 AI 决定何时发送结果" hide-details />
+          <HelpTip text="同时启用生图和任务工具时，任务完成后唤醒 AI。关闭此项或停用任务工具后由插件直接发送。" />
+        </div>
       </section>
     <CommandOverview :config="config" />
     </template>
@@ -46,11 +24,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Generation</div>
             <h2 class="section-title">生成与结果设置</h2>
-            <p class="section-subtitle">
-              配置默认出图参数、结果元信息展示以及任务开始提示模板。
-            </p>
           </div>
         </div>
 
@@ -132,31 +106,9 @@
             label="显示结果信息"
             description="生图成功后附加展示的元信息；“用量”仅在开启每日额度时显示。"
           >
-            <div class="toggle-pill-row">
-              <button
-                v-for="item in RESULT_INFO_OPTIONS"
-                :key="item"
-                type="button"
-                class="toggle-pill"
-                :class="{
-                  'toggle-pill--active': (
-                    config.generation.result_info_items || []
-                  ).includes(item),
-                }"
-                @click="
-                  toggleListItem(config.generation, 'result_info_items', item)
-                "
-              >
-                <v-icon
-                  :icon="
-                    (config.generation.result_info_items || []).includes(item)
-                      ? '$check'
-                      : '$plus'
-                  "
-                  size="16"
-                />
-                <span>{{ item }}</span>
-              </button>
+            <div class="d-flex flex-wrap ga-3">
+              <v-checkbox v-for="item in RESULT_INFO_OPTIONS" :key="item"
+                v-model="config.generation.result_info_items" :label="item" :value="item" hide-details />
             </div>
           </ConfigField>
         </div>
@@ -195,11 +147,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Runtime</div>
             <h2 class="section-title">运行控制</h2>
-            <p class="section-subtitle">
-              配置全局超时、重试、并发队列上限、错误展示及不可重试过滤规则。
-            </p>
           </div>
         </div>
 
@@ -287,10 +235,7 @@
         <div class="switch-grid">
           <div class="setting-switch-card">
             <div class="setting-switch-card__text">
-              <div class="setting-switch-card__title">打印调试请求日志</div>
-              <div class="setting-switch-card__desc">
-                在 debug 日志中打印脱敏摘要后的 JSON 请求与响应结构。
-              </div>
+              <div class="setting-switch-card__title">打印调试请求日志 <HelpTip text="在 debug 日志中打印脱敏摘要后的 JSON 请求与响应结构。" /></div>
             </div>
             <v-switch
               v-model="config.generation_runtime.debug_request_logging"
@@ -302,10 +247,7 @@
 
           <div class="setting-switch-card">
             <div class="setting-switch-card__text">
-              <div class="setting-switch-card__title">向用户显示详细错误信息</div>
-              <div class="setting-switch-card__desc">
-                开启后失败提示包含脱敏后的远端错误详情，关闭时仅展示错误类型与状态码。
-              </div>
+              <div class="setting-switch-card__title">向用户显示详细错误信息 <HelpTip text="开启后失败提示包含脱敏后的远端错误详情，关闭时仅展示错误类型与状态码。" /></div>
             </div>
             <v-switch
               v-model="config.generation_runtime.show_user_error_details"
@@ -359,11 +301,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Usage Limits</div>
             <h2 class="section-title">使用限制与额度</h2>
-            <p class="section-subtitle">
-              配置会话黑白名单、速率限制、参考图大小及群聊/个人每日额度。黑白名单支持从已知会话下拉选择或直接输入 UMO。
-            </p>
           </div>
         </div>
 
@@ -455,10 +393,7 @@
 
           <div class="setting-switch-card">
             <div class="setting-switch-card__text">
-              <div class="setting-switch-card__title">管理员无视使用限制</div>
-              <div class="setting-switch-card__desc">
-                开启后 AstrBot 管理员可跳过黑名单、频率限制和每日额度。
-              </div>
+              <div class="setting-switch-card__title">管理员无视使用限制 <HelpTip text="开启后 AstrBot 管理员可跳过黑名单、频率限制和每日额度。" /></div>
             </div>
             <v-switch
               v-model="config.user_limits.admin_bypass_limits"
@@ -472,10 +407,7 @@
             <div class="quota-card">
               <div class="quota-card__head">
                 <div>
-                  <div class="setting-switch-card__title">启用群聊每日额度</div>
-                  <div class="setting-switch-card__desc">
-                    同群共享额度；私聊按单会话计算。
-                  </div>
+                  <div class="setting-switch-card__title">启用群聊每日额度 <HelpTip text="同群共享额度；私聊按单会话计算。" /></div>
                 </div>
                 <v-switch
                   v-model="config.user_limits.enable_group_daily_limit"
@@ -505,10 +437,7 @@
             <div class="quota-card">
               <div class="quota-card__head">
                 <div>
-                  <div class="setting-switch-card__title">启用个人每日额度</div>
-                  <div class="setting-switch-card__desc">
-                    按真实发送者统计，与群聊额度同时启用时需同时满足。
-                  </div>
+                  <div class="setting-switch-card__title">启用个人每日额度 <HelpTip text="按真实发送者统计，与群聊额度同时启用时需同时满足。" /></div>
                 </div>
                 <v-switch
                   v-model="config.user_limits.enable_user_daily_limit"
@@ -537,12 +466,7 @@
 
               <div class="quota-card__subswitch">
                 <div>
-                  <div class="setting-switch-card__title">
-                    个人每日额度跨会话共享
-                  </div>
-                  <div class="setting-switch-card__desc">
-                    同一平台实例内，同一用户在各群、频道和私聊共用一份额度。
-                  </div>
+                  <div class="setting-switch-card__title">个人每日额度跨会话共享 <HelpTip text="同一平台实例内，同一用户在各群、频道和私聊共用一份额度。" /></div>
                 </div>
                 <v-switch
                   v-model="
@@ -565,17 +489,13 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Safety Audit</div>
             <h2 class="section-title">安全审核</h2>
-            <p class="section-subtitle">
-              配置审核白名单、屏蔽词、AI 提示词审核与 AI 图片内容审核。
-            </p>
           </div>
         </div>
 
         <ConfigField
           label="审核白名单 UMO"
-          description="命中的会话将跳过提示词审核与生成图片审核。"
+          important description="命中的会话将跳过提示词审核与生成图片审核。"
         >
           <v-combobox
             v-model="safetyWhitelistModel"
@@ -597,7 +517,6 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Prompt Audit</div>
             <h3 class="section-title">提示词审核</h3>
           </div>
           <div class="inline-switch">
@@ -680,7 +599,6 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Image Audit</div>
             <h3 class="section-title">生成图片审核</h3>
           </div>
           <div class="inline-switch">
@@ -750,7 +668,6 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Reload Resume</div>
             <h2 class="section-title">插件重载后继续任务</h2>
             <p class="section-subtitle">
               开启后，插件重载或 AstrBot 重启时自动保留排队中与运行中的任务（含参考图、已生成进度和 LLM 唤醒上下文），重新加载后自动继续完成。
@@ -770,7 +687,7 @@
         <div class="cfg-grid">
           <ConfigField
             label="恢复任务最大有效期（分钟）"
-            description="创建时间超过该时长的积压任务在重启时自动取消，防止停机很久后误发旧图；填 0 表示不限制。"
+            important description="创建时间超过该时长的积压任务在重启时自动取消，防止停机很久后误发旧图；填 0 表示不限制。"
             :disabled="!config.generation_task_history.resume_tasks_on_reload"
           >
             <v-text-field
@@ -794,11 +711,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <div class="eyebrow-label">Persistence</div>
             <h2 class="section-title">任务历史与图片持久化</h2>
-            <p class="section-subtitle">
-              配置任务历史记录与生成图片的本地保留策略（与 AstrBot 插件面板设置双向同步）。
-            </p>
           </div>
         </div>
 
@@ -822,10 +735,7 @@
 
           <div class="setting-switch-card">
             <div class="setting-switch-card__text">
-              <div class="setting-switch-card__title">持久化生成的图片</div>
-              <div class="setting-switch-card__desc">
-                开启后写入插件数据目录 generated_images，不会随临时目录清理。
-              </div>
+              <div class="setting-switch-card__title">持久化生成的图片 <HelpTip text="开启后写入插件数据目录 generated_images，不会随临时目录清理。" /></div>
             </div>
             <v-switch
               v-model="
@@ -876,7 +786,7 @@
 
           <ConfigField
             label="持久化图片数量上限"
-            description="超出后按生成时间删除最旧图片；填 0 表示不限制。"
+            important description="超出后按生成时间删除最旧图片；填 0 表示不限制。"
           >
             <v-text-field
               v-model.number="
@@ -897,6 +807,7 @@
 </template>
 
 <script setup>
+import HelpTip from "../common/HelpTip.vue";
 import CommandOverview from "./CommandOverview.vue";
 import { computed } from "vue";
 import { ASPECT_RATIOS as ASPECT_RATIO_OPTIONS, RESOLUTIONS as RESOLUTION_OPTIONS } from "../../utils";
@@ -946,17 +857,6 @@ const chatProviderOptions = computed(() => [
     value: provider.id,
   })),
 ]);
-
-function toggleListItem(targetObj, key, item) {
-  const list = Array.isArray(targetObj[key]) ? [...targetObj[key]] : [];
-  const idx = list.indexOf(item);
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
-    list.push(item);
-  }
-  targetObj[key] = list;
-}
 
 function normalizeUmoList(raw) {
   return (Array.isArray(raw) ? raw : [])
@@ -1029,42 +929,9 @@ function insertPlaceholder(placeholder) {
   margin-top: 22px;
 }
 
-.toggle-pill-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
 
-.toggle-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1.5px solid var(--stats-border-strong);
-  background: var(--stats-surface);
-  color: var(--stats-muted);
-  font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease,
-    color 0.14s ease;
-}
 
-.toggle-pill:hover {
-  border-color: rgb(var(--v-theme-primary));
-  color: var(--stats-text);
-}
 
-.toggle-pill--active {
-  border-color: rgb(var(--v-theme-primary));
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-}
 
 .placeholder-chips {
   display: flex;

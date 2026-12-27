@@ -4,7 +4,6 @@
     <section class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">Session Management</div>
           <h2 class="section-title">
             {{ t("config.sessions.title", "会话管理") }}
           </h2>

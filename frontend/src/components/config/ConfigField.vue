@@ -4,6 +4,7 @@
       <div class="cfg-field__title-row">
         <span class="cfg-field__label">{{ label }}</span>
         <span v-if="required" class="cfg-field__req" aria-hidden="true">*</span>
+        <HelpTip v-if="description && label && !important" :text="description" />
         <span v-if="badge" class="cfg-field__badge">{{ badge }}</span>
       </div>
       <div v-if="$slots['label-extra']" class="cfg-field__extra">
@@ -18,15 +19,17 @@
     <p v-if="error" class="cfg-field__error">
       {{ error }}
     </p>
-    <p v-else-if="description" class="cfg-field__desc">
+    <p v-else-if="description && (!label || important)" class="cfg-field__desc">
       {{ description }}
     </p>
   </div>
 </template>
 
 <script setup>
+import HelpTip from "../common/HelpTip.vue";
 defineProps({
   label: { type: String, default: "" },
+  important: Boolean,
   description: { type: String, default: "" },
   badge: { type: String, default: "" },
   error: { type: String, default: "" },
