@@ -44,6 +44,14 @@ export function modelOptions(config, exactOnly = false) {
     groups.some((x) => x !== g && name(x) === name(g))
       ? name(g) + " · " + g.id
       : name(g);
+  const collator = new Intl.Collator("zh-CN", {
+    numeric: true,
+    sensitivity: "base",
+  });
+  const norm = (s) => String(s || "").replace(/[\s_-]+/g, " ").trim();
+  const providerOrder = new Map(
+    (config.api_providers || []).map((p, i) => [p.name, i]),
+  );
   const logical = groups
     .filter((g) => g.channels.length)
     .map((g) => ({
@@ -53,17 +61,28 @@ export function modelOptions(config, exactOnly = false) {
       subtitle: "按优先级选择供应商",
       group: "logical",
       props: { disabled: !g.channels.some((c) => c.enabled) },
-    }));
-  const exact = groups.flatMap((g) =>
-    g.channels.map((c) => ({
-      title: c.provider.name + " / " + title(g),
-      aliases: g.defaults.aliases,
-      value: c.key,
-      subtitle: "指定供应商",
-      group: "exact",
-      props: { disabled: !c.enabled },
-    })),
-  );
+    }))
+    .sort((a, b) => collator.compare(norm(a.title), norm(b.title)));
+  const exact = groups
+    .flatMap((g) =>
+      g.channels.map((c) => ({
+        title: c.provider.name + " / " + title(g),
+        aliases: g.defaults.aliases,
+        value: c.key,
+        subtitle: "指定供应商",
+        group: "exact",
+        _provider: c.provider.name,
+        _model: title(g),
+        props: { disabled: !c.enabled },
+      })),
+    )
+    .sort(
+      (a, b) =>
+        (providerOrder.get(a._provider) ?? Infinity) -
+          (providerOrder.get(b._provider) ?? Infinity) ||
+        collator.compare(norm(a._model), norm(b._model)),
+    )
+    .map(({ _provider, _model, ...rest }) => rest);
   const routes = Object.entries(config.model_routing.routes || {}).map(
     ([id, r]) => ({
       value: "@route/" + id,

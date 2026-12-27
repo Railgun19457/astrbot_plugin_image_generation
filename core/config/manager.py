@@ -840,18 +840,38 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for k, v in self.routes.items()
         }
 
+    @staticmethod
+    def _natural_sort_key(text: str):
+        norm = re.sub(r"[\s_-]+", " ", text).strip()
+        return [
+            (0, int(part)) if part.isdigit() else (1, part.casefold())
+            for part in re.split(r"(\d+)", norm)
+            if part
+        ]
+
     @property
     def logical_models(self) -> list[str]:
         """Return distinct logical model IDs that have at least one enabled channel."""
-        seen: set[str] = set()
-        result: list[str] = []
+        groups: dict[str, tuple[str, str]] = {}
         for key in self.available_models:
-            logical_id = self.catalog[key]["logical_id"]
+            p = self.catalog[key]
+            logical_id = p["logical_id"]
             folded = logical_id.casefold()
-            if folded not in seen:
-                seen.add(folded)
-                result.append(logical_id)
-        return result
+            if folded not in groups:
+                groups[folded] = (
+                    logical_id,
+                    p.get("display_name") or logical_id,
+                )
+        return [
+            logical_id
+            for logical_id, _ in sorted(
+                groups.values(),
+                key=lambda item: (
+                    self._natural_sort_key(item[1]),
+                    item[0].casefold(),
+                ),
+            )
+        ]
 
     @property
     def choices(self):
@@ -867,30 +887,25 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     @property
     def available_models(self) -> list[str]:
-        """Return all configured selectable models grouped by logical model and priority."""
+        """Return all configured selectable models sorted by provider then model name."""
         ordered = self._build_model_choices(
             self._all_provider_configs,
             model_order=self._plugin_config.model_routing_settings.model_order,
         )
         enabled = [key for key in ordered if self.catalog[key]["enabled"]]
-        order_pos = {key: i for i, key in enumerate(enabled)}
-
-        def natural_key(text: str):
-            norm = re.sub(r"[\s_-]+", " ", text).strip()
-            return [
-                (0, int(part)) if part.isdigit() else (1, part.casefold())
-                for part in re.split(r"(\d+)", norm)
-                if part
-            ]
+        provider_pos = {
+            cfg.name: i for i, cfg in enumerate(self._all_provider_configs)
+        }
 
         def sort_key(key: str):
             p = self.catalog[key]
-            group_label = p.get("display_name") or p.get("logical_id") or key
+            provider = key.split("/", 1)[0] if "/" in key else ""
+            model_label = p.get("display_name") or p.get("logical_id") or key
             return (
-                natural_key(group_label),
-                (p.get("logical_id") or key).casefold(),
-                -int(p.get("priority", 0) or 0),
-                order_pos[key],
+                provider_pos.get(provider, len(provider_pos)),
+                provider.casefold(),
+                self._natural_sort_key(model_label),
+                key.casefold(),
             )
 
         return sorted(enabled, key=sort_key)
