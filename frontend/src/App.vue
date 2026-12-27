@@ -988,3 +988,35 @@ body {
   }
 }
 </style>
+
+<style>.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  border-radius: 16px;
+  border: 1px solid var(--stats-border);
+  background: var(--stats-surface);
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.provider-card:hover {
+  border-color: var(--stats-border-strong);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+
+.config-main .v-tabs {background:rgba(var(--v-theme-on-surface),.05);border-radius:12px;align-self:flex-start;max-width:100%;padding:4px;height:auto}
+.config-main .v-tabs .v-tab {border-radius:9px!important;height:38px!important}
+.config-main .v-tabs .v-tab--selected {background:rgb(var(--v-theme-primary));color:rgb(var(--v-theme-on-primary))!important;font-weight:700}
+.config-main .v-tab__slider{display:none}
+.config-main :focus-visible{scroll-margin-top:100px}
+</style>

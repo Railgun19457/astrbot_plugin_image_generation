@@ -1,6 +1,6 @@
 <template>
   <div class="cfg-stack">
-    <template v-if="automatic">
+    <template v-if="page==='auto'" >
       <section class="stat-card panel-card">
         <div class="card-head">
           <h2 class="section-title">自动路由</h2>
@@ -42,7 +42,7 @@
       </section>
       <RoutePreview v-if="routing.auto_route" :config="config" />
     </template>
-    <template v-else>
+    <template v-else-if="page==='routing'">
       <section class="stat-card panel-card">
         <h2 class="section-title mb-4">默认模型</h2>
         <ModelSelector
@@ -51,7 +51,7 @@
           label="模型或指定供应商"
           placeholder="首个可用模型"
         />
-      </section>
+      </section></template><template v-else>
       <section class="stat-card panel-card">
         <h2 class="section-title mb-2">
           故障回退
@@ -149,7 +149,7 @@ import HelpTip from "../common/HelpTip.vue";
 import OrderedModels from "./OrderedModels.vue";
 import RoutePreview from "./RoutePreview.vue";
 defineEmits(["models"]);
-const props = defineProps({ config: Object, automatic: Boolean });
+const props = defineProps({ config: Object, page: String });
 const errors = [
   { title: "请求限流", value: "limit" },
   { title: "连接或超时", value: "network" },

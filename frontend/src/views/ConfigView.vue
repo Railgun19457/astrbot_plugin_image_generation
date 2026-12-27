@@ -19,7 +19,7 @@
         v-if="!library"
         class="mobile-section"
         label="配置分区"
-        :model-value="activeSection"
+        :model-value="parent(activeSection)"
         :items="
           navigation.flatMap((g) =>
             g.items.map((i) => ({
@@ -27,7 +27,7 @@
                 g.title +
                 ' · ' +
                 i.label +
-                (modified.includes(i.value) ? ' ●' : ''),
+                (modified.map(parent).includes(i.value) ? ' ●' : ''),
               value: i.value,
             })),
           )
@@ -44,20 +44,20 @@
             type="button"
             class="config-nav__item"
             :class="{
-              'config-nav__item--active': activeSection === item.value,
+              'config-nav__item--active': parent(activeSection) === item.value,
             }"
             @click="selectSection(item.value)"
           >
             <v-icon :icon="item.icon" size="19" />
             <span class="config-nav__label">{{ item.label }}</span>
             <span
-              v-if="saveError && errorSection === item.value"
+              v-if="saveError && parent(errorSection) === item.value"
               class="text-error"
               aria-label="校验失败"
               >!</span
             >
             <span
-              v-else-if="modified.includes(item.value)"
+              v-else-if="modified.map(parent).includes(item.value)"
               class="draft-dot"
               aria-label="未保存"
               >●</span
@@ -77,8 +77,8 @@
           color="primary"
           @update:model-value="emit('configure', $event)"
         >
-          <v-tab value="preset">预设</v-tab
-          ><v-tab value="persona">人设</v-tab></v-tabs
+          <v-tab value="preset" prepend-icon="$layers">预设 · {{draft.prompt_templates.preset_templates.length}}</v-tab
+          ><v-tab value="persona" prepend-icon="$users">人设 · {{draft.prompt_templates.personas.length}}</v-tab></v-tabs
         >
         <SaveBar
           :scope="scope"
@@ -197,9 +197,11 @@
             @jump="jump"
             @rename="renameLogical"
           />
-          <RoutingPanel
-            v-if="['routing', 'auto'].includes(activeSection)"
-            :automatic="activeSection === 'auto'"
+          <v-tabs v-if="subpages[parent(activeSection)]" :model-value="activeSection" @update:model-value="selectSection">
+<v-tab v-for="(label,key) in subpages[parent(activeSection)]" :key="key" :value="key">{{ label }}</v-tab></v-tabs>
+<RoutingPanel
+            v-if="parent(activeSection)==='routing'"
+            :page="activeSection"
             :config="draft"
             @models="selectSection('models')"
           />
@@ -280,6 +282,8 @@ watch(
   },
   { immediate: true },
 );
+const parent = k=>({auto:'routing',retry:'routing',shortcuts:'tools'}[k]||k)
+const subpages={routing:{routing:'基础路由',auto:'自动路由',retry:'重试与回退'},tools:{tools:'LLM 工具',shortcuts:'快捷指令'}}
 const activeSection = ref("providers");
 const loading = ref(false);
 const saving = ref(false);
@@ -639,8 +643,8 @@ const sections = computed(() => [
 
 const navigation = computed(() =>
   [
-    ["模型接入", "providers", "models", "routing", "auto"],
-    ["生成与交互", "generation", "shortcuts", "tools"],
+    ["模型接入", "providers", "models", "routing"],
+    ["生成与交互", "generation", "tools"],
     ["权限与安全", "sessions", "limits", "safety"],
     ["运行维护", "runtime", "tools_history"],
   ].map(([title, ...keys]) => ({
@@ -924,6 +928,7 @@ async function saveConfig() {
   } catch (error) {
     saveError.value = error?.message || "保存失败，已保留草稿";
     if (/快捷指令/.test(saveError.value)) activeSection.value = "shortcuts";
+    else if (/自动路由/.test(saveError.value)) activeSection.value="auto";
     else if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
     else if (/供应商/.test(saveError.value)) activeSection.value = "providers";
     errorSection.value = activeSection.value;

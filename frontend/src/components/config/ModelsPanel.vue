@@ -36,21 +36,19 @@
           >管理供应商</v-btn
         >
       </div>
-      <div class="model-grid">
+      <div class="provider-grid">
         <button
           v-for="group in filtered"
           :key="group.id"
-          class="stat-card panel-card model-tile"
+          class="provider-card text-left"
           @click="editCommon(group)"
         >
-          <strong class="text-h6">{{
+          <strong class="text-truncate" :title="group.defaults.display_name||group.id">{{
             group.defaults.display_name || group.id
           }}</strong>
           <div class="text-medium-emphasis">
             {{
-              group.defaults.display_name
-                ? group.id
-                : group.channels.map((c) => c.provider.name).join(" · ") ||
+              group.channels.map((c) => c.provider.name).join(" · ") ||
                   "未接入"
             }}
           </div>
@@ -82,7 +80,7 @@
           <h2 class="section-title">
             {{ current.defaults.display_name || current.id }}
           </h2>
-          <v-spacer />
+          <RefMenu :items="links(current)" @jump="emit('jump',$event)"/><v-spacer />
           <DeleteButton
             v-if="!current.channels.length"
             label="删除模型"
@@ -265,25 +263,7 @@
       <v-card v-if="selected" class="ig-dialog-card">
         <v-card-title>供应商配置 · {{ selected.key }}</v-card-title>
         <v-card-text>
-          <v-alert
-            v-if="channelLinks.length"
-            class="mb-4"
-            type="info"
-            variant="tonal"
-          >
-            修改归属或停用前，请核对关联配置
-            <v-chip
-              v-for="(r, i) in channelLinks"
-              class="ma-1"
-              :key="i"
-              @click="
-                selected = null;
-                emit('jump', r.page);
-              "
-              >{{ r.label }}</v-chip
-            >
-          </v-alert>
-          <FormField
+          <RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/><FormField
             kind="combobox"
             class="mb-4"
             label="实际请求模型 ID"
@@ -309,6 +289,7 @@
   </div>
 </template>
 <script setup>
+import RefMenu from "./RefMenu.vue";
 import { computed, ref, watch } from "vue";
 import {
   modelGroups,
@@ -575,24 +556,10 @@ function create() {
 }
 </script>
 <style scoped>
-.model-grid {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
-}
-.model-tile {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-}
-.model-tile > div {
-  width: 100%;
-}
-.model-tile:hover {
-  border-color: rgb(var(--v-theme-primary));
-}
+
+
+
+
 .model-heading,
 .channel-row {
   display: flex;

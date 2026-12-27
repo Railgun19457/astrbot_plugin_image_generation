@@ -47,7 +47,12 @@
           @update:model-value="opened = []"
         >
           <v-card class="ig-dialog-card"
-            ><v-card-title>编辑快捷指令</v-card-title
+            ><v-card-title class="d-flex align-center">编辑快捷指令<v-spacer/><v-switch class="flex-grow-0"
+                  v-model="row.enabled"
+                  label="启用"
+                  color="primary"
+                  hide-details
+                /></v-card-title
             ><v-card-text>
               <h3 class="mb-3">基本信息</h3>
               <div class="cfg-grid">
@@ -70,15 +75,10 @@
                 />
                 <FormField
                   kind="text-field"
-                  v-model="row.description"
+                  style="grid-column:1/-1" v-model="row.description"
                   label="说明"
                 />
-                <v-switch
-                  v-model="row.enabled"
-                  label="启用"
-                  color="primary"
-                  hide-details
-                />
+                
               </div>
               <template v-if="row.target === '生图'">
                 <h3 class="my-4">生图参数</h3>

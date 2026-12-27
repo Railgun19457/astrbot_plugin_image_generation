@@ -760,12 +760,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <h2 class="section-title">插件重载后继续任务</h2>
-            <p class="section-subtitle">
-              开启后，插件重载或 AstrBot
-              重启时自动保留排队中与运行中的任务（含参考图、已生成进度和 LLM
-              唤醒上下文），重新加载后自动继续完成。
-            </p>
+            <h2 class="section-title">插件重载后继续任务 <HelpTip text="重启后继续排队和运行中的任务，保留参考图、生成进度和唤醒上下文。"/></h2>
           </div>
           <div class="inline-switch">
             <span class="inline-switch__label">开启重载恢复</span>
@@ -812,10 +807,7 @@
         <div class="switch-grid">
           <div class="setting-switch-card">
             <div class="setting-switch-card__text">
-              <div class="setting-switch-card__title">持久化生图任务历史</div>
-              <div class="setting-switch-card__desc">
-                关闭后保留已有历史，停止新增历史记录；未结算额度另存最小恢复记录。
-              </div>
+              <div class="setting-switch-card__title">持久化生图任务历史 <HelpTip text="关闭后保留已有历史，未结算额度另存恢复记录。"/></div>
             </div>
             <v-switch
               v-model="

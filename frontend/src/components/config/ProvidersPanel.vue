@@ -175,29 +175,11 @@
         </div>
       </section>
 
-      <v-tabs v-model="page" color="primary"
+      <div class="d-flex align-center flex-wrap"><v-tabs v-model="page" color="primary"
         ><v-tab value="basic">基础配置</v-tab
         ><v-tab value="advanced">高级配置</v-tab></v-tabs
-      >
+      ><v-spacer/><RefMenu v-if="providers[editor.index]" :items="providerRefs(providers[editor.index])" @jump="emit('jump',$event)"/></div>
       <template v-if="page === 'basic'">
-        <v-alert
-          v-if="
-            editor.index >= 0 &&
-            providers[editor.index] &&
-            providerRefs(providers[editor.index]).length
-          "
-          type="info"
-          variant="tonal"
-        >
-          关联配置
-          <v-chip
-            v-for="(r, i) in providerRefs(providers[editor.index])"
-            :key="i"
-            class="ma-1"
-            @click="emit('jump', r.page)"
-            >{{ r.label }}</v-chip
-          >
-        </v-alert>
         <!-- Section 1: Connection -->
         <section class="stat-card panel-card">
           <div class="card-head compact">
@@ -766,6 +748,7 @@
 </template>
 
 <script setup>
+import RefMenu from "./RefMenu.vue";
 import HelpTip from "../common/HelpTip.vue";
 import ProviderKeys from "./ProviderKeys.vue";
 import { useProviderDiscovery } from "../../composables/useProviderDiscovery";
@@ -1342,30 +1325,6 @@ function saveEditor(silent = false) {
 </script>
 
 <style scoped>
-.provider-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: 16px;
-}
-
-.provider-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 20px 22px;
-  border-radius: 16px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-  transition:
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
-}
-
-.provider-card:hover {
-  border-color: var(--stats-border-strong);
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
-}
-
 .provider-card__head {
   flex-wrap: wrap;
   display: flex;
