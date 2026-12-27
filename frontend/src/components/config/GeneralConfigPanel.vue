@@ -258,6 +258,9 @@
           </div>
         </div>
 
+        <v-expansion-panels class="mt-4">
+          <v-expansion-panel title="停止重试条件">
+            <v-expansion-panel-text>
         <div class="cfg-subblock">
           <ConfigField
             label="不可重试 HTTP 状态码"
@@ -293,6 +296,9 @@
             />
           </ConfigField>
         </div>
+            </v-expansion-panel-text>
+          </v-expansion-panel>
+        </v-expansion-panels>
       </section>
     </template>
 

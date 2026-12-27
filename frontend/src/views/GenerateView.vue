@@ -34,7 +34,7 @@
         <v-switch v-model="form.gif" label="生成 GIF 动图" hide-details />
         <div class="params-grid">
           <ConfigField
-            :label="t('form.model', '模型')"
+            label=""
             :description="modelHint"
             class="params-grid__model"
           >

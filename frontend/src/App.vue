@@ -29,28 +29,10 @@
               {{ t("status.notReady", "未初始化") }}
             </span>
 
-            <v-select
-              v-if="modelOptions.length"
-              v-model="selectedModel"
-              :items="modelOptions"
-              :placeholder="t('status.model', '当前模型')"
-              :aria-label="t('status.model', '当前模型')"
-              :disabled="switchingModel"
-              :loading="switchingModel"
-              density="compact"
-              variant="outlined"
-              hide-details
-              prepend-inner-icon="$image"
-              class="topbar-model-select"
-              @update:model-value="switchModel"
-            />
-            <span
-              v-else-if="pluginState?.current_model"
-              class="status-pill status-pill--primary"
-            >
-              <v-icon icon="$image" size="14" />
-              <span>{{ pluginState.current_model }}</span>
-            </span>
+            <v-btn v-if="pluginState?.current_model" class="current-model-link" variant="tonal"
+              color="primary" prepend-icon="$image" title="设置默认模型" @click="goToRouting">
+              <span class="text-truncate">{{pluginState.current_model}}</span>
+            </v-btn>
 
             <button
               type="button"
@@ -98,7 +80,7 @@
           @open-task="openTask"
         />
         <ConfigView
-          v-if="settingsOpened"
+          ref="settings" v-if="settingsOpened"
           v-show="['config','preset','persona'].includes(tab)"
           :workspace="tab"
           :refresh-key="refreshKey"
@@ -117,8 +99,9 @@
 
 <script setup>
 import { computed, onMounted, provide, reactive, ref, watch } from "vue";
+import {nextTick} from "vue";
 import { waitForBridge } from "./bridge";
-import { apiGet, apiPost } from "./api";
+import { apiGet } from "./api";
 import { isDark, syncContext, t } from "./i18n";
 import { THEME_DARK, THEME_LIGHT } from "./theme";
 import OverviewView from "./views/OverviewView.vue";
@@ -138,14 +121,13 @@ const pluginState = ref(null);
 const loadingState = ref(false);
 const loadError = ref("");
 const refreshKey = ref(0);
-const selectedModel = ref("");
-const switchingModel = ref(false);
+const settings=ref(null);
 const pendingTaskId = ref("");
 
 const snackbar = reactive({ show: false, text: "", color: "success" });
 
 const themeName = computed(() => (isDark.value ? THEME_DARK : THEME_LIGHT));
-const modelOptions = computed(() => pluginState.value?.available_models || []);
+
 
 const navTabs = computed(() => [
   { value: "overview", label: t("nav.overview", "概览"), icon: "$dashboard" },
@@ -157,13 +139,6 @@ const navTabs = computed(() => [
   { value: "config", label: t("nav.config", "配置"), icon: "$cog" },
 ]);
 
-watch(
-  () => pluginState.value?.current_model,
-  (value) => {
-    selectedModel.value = value || "";
-  },
-);
-
 function notify(text, color = "success") {
   snackbar.text = text;
   snackbar.color = color;
@@ -172,28 +147,11 @@ function notify(text, color = "success") {
 
 provide("notify", notify);
 
-async function switchModel(model) {
-  const previous = pluginState.value?.current_model || "";
-  if (!model || model === previous) {
-    return;
-  }
-  switchingModel.value = true;
-  try {
-    const result = await apiPost("page/model", { model });
-    const current = result?.current_model || model;
-    if (pluginState.value) {
-      pluginState.value.current_model = current;
-    }
-    notify(
-      t("status.modelSwitched", "模型已切换: {model}", { model: current }),
-    );
-    refreshKey.value += 1;
-  } catch (error) {
-    selectedModel.value = previous;
-    notify(error?.message || t("error.generic", "操作失败"), "error");
-  } finally {
-    switchingModel.value = false;
-  }
+async function goToRouting(){
+  settingsOpened.value=true;
+  tab.value="config";
+  await nextTick();
+  settings.value?.selectSection("routing");
 }
 
 async function loadState() {
@@ -264,7 +222,7 @@ body {
 }
 
 /* Three-tier light elevation (#f2f2f7 chrome -> #f8f9fb canvas -> #ffffff cards) */
-.stats-page {
+.stats-page, .v-overlay {
   --stats-bg: rgb(var(--v-theme-background));
   --stats-surface: rgb(var(--v-theme-surface));
   --stats-card: #ffffff;
@@ -280,13 +238,15 @@ body {
   --stats-success-soft: rgba(var(--v-theme-success), 0.12);
   --stats-warning-soft: rgba(var(--v-theme-warning), 0.16);
   --stats-error-soft: rgba(var(--v-theme-error), 0.12);
+}
+.stats-page {
   min-height: 100vh;
   background: var(--stats-bg);
   font-size: 14.5px;
   line-height: 1.55;
 }
 
-.stats-page.is-dark {
+.stats-page.is-dark, .v-overlay.v-theme--PurpleThemeDark {
   --stats-card: rgba(var(--v-theme-on-surface), 0.06);
   --stats-card-border: rgba(255, 255, 255, 0.08);
   --stats-card-shadow: none;
@@ -386,34 +346,8 @@ body {
   color: rgba(var(--v-theme-on-surface), 0.98);
 }
 
-.topbar-model-select {
-  flex: 1 1 auto;
-  min-width: 224px;
-  max-width: 340px;
-}
-
-.topbar-model-select .v-field {
-  min-height: 40px !important;
-  border-radius: var(--astrbot-radius-control) !important;
-  background: var(--stats-card);
-  box-shadow: var(--stats-card-shadow);
-  font-size: 14px;
-}
-
-.topbar-model-select .v-field__input {
-  min-height: 40px !important;
-  padding-top: 6px !important;
-  padding-bottom: 6px !important;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.topbar-model-select .v-field__outline__start,
-.topbar-model-select .v-field__outline__end,
-.topbar-model-select .v-field__outline__notch::before,
-.topbar-model-select .v-field__outline__notch::after {
-  border-color: var(--stats-border) !important;
-}
+.current-model-link{text-transform:none;max-width:min(50vw,340px)}
+.current-model-link .v-btn__content{min-width:0}
 
 .status-pill {
   display: inline-flex;
@@ -729,7 +663,7 @@ body {
 .v-overlay .v-field--variant-outlined .v-field__outline__end,
 .v-overlay .v-field--variant-outlined .v-field__outline__notch::before,
 .v-overlay .v-field--variant-outlined .v-field__outline__notch::after {
-  border-color: var(--stats-border-strong, rgba(15, 23, 42, 0.18));
+  border-color: rgba(var(--v-theme-on-surface),0.28);
   opacity: 1;
 }
 

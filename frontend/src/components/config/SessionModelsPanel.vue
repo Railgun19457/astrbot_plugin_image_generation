@@ -7,14 +7,6 @@
           <h2 class="section-title">
             {{ t("config.sessions.title", "会话管理") }}
           </h2>
-          <p class="section-subtitle">
-            {{
-              t(
-                "config.sessions.subtitle",
-                "统一管理各群聊与私聊的模型绑定、黑白名单、审核白名单与今日用量，支持批量操作并即时生效。",
-              )
-            }}
-          </p>
         </div>
 
         <div class="cfg-actions">
@@ -83,35 +75,6 @@
       </div>
 
       <!-- Global Default Model Switch -->
-      <div class="global-default-bar">
-        <div class="global-default-bar__info">
-          <div class="global-default-bar__label">
-            {{ t("config.sessions.globalDefault", "全局默认模型") }}
-          </div>
-          <div class="global-default-bar__hint">
-            {{
-              t(
-                "config.sessions.globalDefaultHint",
-                "未单独指定模型的会话都会使用此模型；在此切换后即时生效。",
-              )
-            }}
-          </div>
-        </div>
-        <v-select
-          :model-value="currentModel"
-          :items="availableModels"
-          :disabled="!availableModels.length || switchingGlobal"
-          :loading="switchingGlobal"
-          :placeholder="t('config.sessions.noModels', '请先在供应商页配置模型')"
-          density="comfortable"
-          variant="outlined"
-          hide-details
-          prepend-inner-icon="$image"
-          class="global-default-bar__select"
-          @update:model-value="switchGlobalModel"
-        />
-      </div>
-
       <!-- Search + Multi-Filter Toolbar -->
       <div class="session-toolbar">
         <v-text-field
@@ -176,9 +139,9 @@
       <div v-if="selectedUmos.length" class="batch-bar">
         <div class="batch-bar__group">
           <span class="batch-bar__label">模型：</span>
-          <v-select
+          <ModelSelector :clearable="false" label="会话模型"
             v-model="batchModel"
-            :items="batchModelOptions"
+            :options="batchModelOptions"
             item-title="title"
             item-value="value"
             placeholder="选择批量应用的模型"
@@ -395,9 +358,9 @@
 
           <div class="session-row__controls">
             <div class="session-row__model-box">
-              <v-select
+              <ModelSelector :clearable="false" label="会话模型"
                 :model-value="session.session_model || ''"
-                :items="sessionSelectItems(session)"
+                :options="sessionSelectItems(session)"
                 item-title="title"
                 item-value="value"
                 :disabled="busyUmo === session.umo"
@@ -533,9 +496,9 @@
               :label="t('config.sessions.modelLabel', '绑定模型（可选）')"
               description="留空或选“跟随全局默认”则不单独绑定模型。"
             >
-              <v-select
+              <ModelSelector :clearable="false" label="会话模型"
                 v-model="addDialog.model"
-                :items="batchModelOptions"
+                :options="batchModelOptions"
                 item-title="title"
                 item-value="value"
                 variant="outlined"
@@ -621,6 +584,7 @@
 </template>
 
 <script setup>
+import ModelSelector from "../common/ModelSelector.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiPost } from "../../api";
 import { t } from "../../i18n";
@@ -638,14 +602,14 @@ const props = defineProps({
   currentModel: { type: String, default: "" },
 });
 
-const emit = defineEmits(["sessions-updated", "global-model-switched"]);
+const emit = defineEmits(["sessions-updated"]);
 const notify = inject("notify", () => {});
 
 const keyword = ref("");
 const filterMode = ref("all");
 const busy = ref(false);
 const busyUmo = ref("");
-const switchingGlobal = ref(false);
+
 const confirmResetAll = ref(false);
 const selectedUmos = ref([]);
 const batchModel = ref("");
@@ -814,26 +778,6 @@ function sessionSelectItems(session) {
     });
   }
   return items;
-}
-
-async function switchGlobalModel(model) {
-  if (!model || model === props.currentModel) {
-    return;
-  }
-  switchingGlobal.value = true;
-  try {
-    await apiPost("page/model", { model });
-    notify(
-      t("config.sessions.globalSwitched", "全局默认模型已切换: {model}", {
-        model,
-      }),
-    );
-    emit("global-model-switched", model);
-  } catch (error) {
-    notify(error?.message || t("error.generic", "操作失败"), "error");
-  } finally {
-    switchingGlobal.value = false;
-  }
 }
 
 async function setSessionModel(umo, model) {
@@ -1097,35 +1041,6 @@ async function resetAllSessions() {
 
 .text-success {
   color: rgb(var(--v-theme-success));
-}
-
-.global-default-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  flex-wrap: wrap;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: var(--stats-soft);
-  margin-bottom: 20px;
-}
-
-.global-default-bar__label {
-  font-size: 15.5px;
-  font-weight: 650;
-}
-
-.global-default-bar__hint {
-  font-size: 13.5px;
-  color: var(--stats-muted);
-  margin-top: 4px;
-}
-
-.global-default-bar__select {
-  min-width: 280px;
-  max-width: 400px;
-  flex: 1 1 280px;
 }
 
 .session-toolbar {

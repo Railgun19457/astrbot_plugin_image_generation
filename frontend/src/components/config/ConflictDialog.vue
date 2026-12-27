@@ -26,8 +26,8 @@
           </v-radio-group>
         </section>
       </v-card-text>
-      <v-card-actions class="ig-dialog-actions">
-        <v-btn @click="finish('reload')">放弃本次更改并加载服务器版本</v-btn>
+      <v-card-actions class="ig-dialog-actions flex-wrap">
+        <v-btn @click="finish('reload')">放弃修改并重新加载</v-btn>
         <v-spacer /><v-btn @click="finish(null)">返回编辑</v-btn>
         <v-btn
           color="primary"

@@ -14,7 +14,9 @@
     />
 
     <div v-else :class="{ 'config-layout': !library }">
-      <!-- Left Navigation Rail -->
+      <v-select v-if="!library" class="mobile-section" label="配置分区" :model-value="activeSection"
+        :items="navigation.flatMap(g=>g.items.map(i=>({title:g.title+' · '+i.label+(modified.includes(i.value)?' ●':''),value:i.value})))"
+        hide-details @update:model-value="selectSection" />
       <aside v-if="!library" class="stat-card config-nav">
         <template v-for="group in navigation" :key="group.title">
           <div class="config-nav__title">{{group.title}}</div>
@@ -41,6 +43,10 @@
       <div class="config-main" :inert="saving">
         <SaveBar :scope="scope" :busy="saving" :changes="changeLabels"
           @save="saveConfig" @discard="discardChanges">
+          <div v-for="(row,index) in previewChanges" :key="index" class="mb-3" style="overflow-wrap:anywhere">
+            <strong>{{row.label}}</strong>
+            <div class="text-body-2">{{row.before===row.after ? row.before+' · 已修改' : row.before+' → '+row.after}}</div>
+          </div>
           <p v-if="!library && providerPanel?.dirty">包含正在编辑的供应商</p>
         </SaveBar>
         <v-alert v-if="!library && activeSection==='sessions'" type="info" variant="tonal" density="compact">会话绑定与名单操作立即生效</v-alert>
@@ -89,7 +95,7 @@
             :available-models="availableModels"
             :current-model="currentModel"
             @sessions-updated="handleSessionsUpdated"
-            @global-model-switched="handleGlobalModelSwitched"
+
           />
 
           <GeneralConfigPanel
@@ -115,6 +121,7 @@ import { t } from "../i18n";
 import ConflictDialog from "../components/config/ConflictDialog.vue";
 import { shortcutDraft } from "../components/config/commands.mjs";
 import {validateConfig} from "../composables/validateConfig.mjs";
+import {summarize} from "../components/config/merge.mjs";
 import { useConfigSave } from "../composables/useConfigSave.js";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
 import ModelsPanel from "../components/config/ModelsPanel.vue";
@@ -283,6 +290,13 @@ const changes = computed(() => {
   );
 });
 const here = (key) => (key === "prompt_templates") === Boolean(library.value);
+const previewChanges=computed(()=>{
+ if(!loaded.value)return [];
+ const saved=JSON.parse(savedSnapshot.value);
+ const pick=value=>library.value ? {[libraryKey(library.value)]:value.prompt_templates[libraryKey(library.value)]}
+   : Object.fromEntries(changes.value.filter(here).map(key=>[key,value[key]]));
+ return summarize(pick(saved),pick(draft.value));
+});
 const saveError = ref("");
 const scope = computed(() => ({preset:"预设",persona:"人设"})[library.value] || "配置");
 const modified = computed(() => {
@@ -662,10 +676,7 @@ function handleSessionsUpdated(result) {
   emit("config-saved");
 }
 
-async function handleGlobalModelSwitched() {
-  await loadConfig();
-  emit("config-saved");
-}
+defineExpose({selectSection});
 
 onMounted(loadConfig);
 watch(
@@ -771,8 +782,14 @@ watch(
   gap: 20px;
 }
 
+.mobile-section {display:none}
 .draft-dot {color:rgb(var(--v-theme-primary));font-size:10px}
 
+@media (max-width: 640px) {
+  .config-layout .config-nav {display:none}
+  .mobile-section {display:block}
+  .config-layout,.config-main {gap:12px}
+}
 @media (max-width: 920px) {
   .config-layout {
     grid-template-columns: minmax(0, 1fr);

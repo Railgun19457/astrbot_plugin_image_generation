@@ -42,5 +42,5 @@ const reviewing=ref(false), undo=ref(false);
 .save-state{font-size:13px;color:rgb(var(--v-theme-primary));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;max-width:100%}
 .pending{color:rgb(var(--v-theme-on-surface))}
 .save-actions{margin-left:auto}
-@media(max-width:600px){.save-bar{top:4px;padding:8px}.save-actions{gap:0}.save-actions :deep(.v-btn){padding-inline:10px;min-width:0}}
+@media(max-width:600px){.save-bar{top:4px;padding:8px}.save-actions{gap:0}.save-state{max-width:100%;text-overflow:ellipsis}.save-actions :deep(.v-btn){font-size:13px}.save-actions :deep(.v-btn){padding-inline:10px;min-width:0}}
 </style>

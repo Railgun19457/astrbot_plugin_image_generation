@@ -158,9 +158,6 @@
                   {{ templateTitle(editor.templateKey) }}
                 </span>
               </div>
-              <p v-if="templateHint(editor.templateKey)" class="section-subtitle">
-                {{ templateHint(editor.templateKey) }}
-              </p>
             </div>
           </div>
 
@@ -176,10 +173,7 @@
       <section class="stat-card panel-card">
         <div class="card-head compact">
           <div>
-            <h3 class="section-title">基础连接配置</h3>
-            <p class="section-subtitle">
-              配置供应商显示名称、接口地址与可选网络代理。
-            </p>
+            <h3 class="section-title">基础连接</h3>
           </div>
         </div>
 
@@ -611,9 +605,6 @@
         <div class="card-head compact">
           <div>
             <h3 class="section-title">模型能力与超时重试</h3>
-            <p class="section-subtitle">
-              声明该供应商支持的生图能力，并可按需覆盖全局超时与重试次数。
-            </p>
           </div>
         </div>
 
@@ -669,18 +660,9 @@
 
       <ProviderAdvanced :form="editor.form" />
       <!-- Section 5: Adapter-Specific Fields -->
-      <section v-if="extraFieldKeys.length" class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h3 class="section-title">
-              {{ t("config.providers.extraSection", "适配器专属参数") }}
-            </h3>
-            <p class="section-subtitle">
-              仅适用于 {{ templateTitle(editor.templateKey) }} 的专属高级参数。
-            </p>
-          </div>
-        </div>
-
+      <v-expansion-panels v-if="extraFieldKeys.length" :key="editor.templateKey">
+        <v-expansion-panel class="stat-card" title="协议专属参数">
+          <v-expansion-panel-text>
         <div class="editor-stack">
           <template v-for="key in extraFieldKeys" :key="key">
             <ConfigField
@@ -819,7 +801,9 @@
             </ConfigField>
           </template>
         </div>
-      </section>
+          </v-expansion-panel-text>
+        </v-expansion-panel>
+      </v-expansion-panels>
 
     </template>
 
@@ -1347,7 +1331,7 @@ function saveEditor(silent = false) {
 <style scoped>
 .provider-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 16px;
 }
 
@@ -1370,6 +1354,7 @@ function saveEditor(silent = false) {
 }
 
 .provider-card__head {
+  flex-wrap: wrap;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1472,6 +1457,7 @@ function saveEditor(silent = false) {
 }
 
 .editor-header__left {
+  min-width:0;overflow-wrap:anywhere;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1505,12 +1491,12 @@ function saveEditor(silent = false) {
 
 .editor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 20px;
 }
 
 .editor-grid--two {
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 
 .manual-add-row {
@@ -1629,7 +1615,7 @@ function saveEditor(silent = false) {
 
 .remote-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 10px;
   max-height: 360px;
   overflow-y: auto;
@@ -1724,7 +1710,7 @@ function saveEditor(silent = false) {
 /* Template Picker Grid */
 .template-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   gap: 12px;
 }
 
