@@ -9,19 +9,26 @@
   >
     <div class="profile-fields">
       <template v-if="model">
-        <div class="d-flex flex-wrap ga-3 align-center"><div class="cfg-grid all-fields" style="width:100%">
-          <v-btn variant="text" @click="move=!move">移动到其他模型</v-btn>
-          <FormField v-if="move" class="all-fields"
-            kind="combobox"
-            :model-value="row.logical_id || model"
-            @update:model-value="set('logical_id', $event)"
-            label="逻辑模型 ID"
-            :items="groups.map((g) => g.id)"
-            :placeholder="model"
-            clearable
-          />
-          <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
-          </div><LogicalFields style="width:100%" :key="reset"
+        <div class="d-flex flex-wrap ga-3 align-center">
+          <div class="cfg-grid all-fields" style="width: 100%">
+            <v-btn variant="text" @click="move = !move">移动到其他模型</v-btn>
+            <FormField
+              v-if="move"
+              class="all-fields"
+              kind="combobox"
+              :model-value="row.logical_id || model"
+              @update:model-value="set('logical_id', $event)"
+              label="逻辑模型 ID"
+              :items="groups.map((g) => g.id)"
+              :placeholder="model"
+              clearable
+            />
+            <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
+          </div>
+
+          <LogicalFields
+            style="width: 100%"
+            :key="reset"
             class="all-fields"
             :defaults="defaults"
             override
@@ -30,6 +37,7 @@
               form.model_profiles = { ...form.model_profiles, [model]: $event }
             "
           />
+
           <FormField
             kind="textarea"
             v-if="form.__template_key === 'custom_http'"
@@ -45,52 +53,64 @@
     </div>
   </v-defaults-provider>
 </template>
+
 <script setup>
-import { computed,ref } from "vue";
+import { computed, ref } from "vue";
 import LogicalFields from "./LogicalFields.vue";
-const move=ref(false),reset=ref(0);const props = defineProps({
+
+const move = ref(false);
+const reset = ref(0);
+const props = defineProps({
   form: Object,
   id: String,
   groups: Array,
   defaults: Object,
 });
+
 const field = {
   density: "comfortable",
   variant: "outlined",
   hideDetails: "auto",
 };
+
 const model = computed(() => props.id);
 const row = computed(() =>
   Object.hasOwn(props.form.model_profiles || {}, model.value)
     ? props.form.model_profiles[model.value]
     : {},
 );
+
 function set(key, value) {
   props.form.model_profiles = {
     ...props.form.model_profiles,
     [model.value]: { ...row.value, [key]: value },
   };
 }
+
 const parameterText = computed(() =>
   typeof row.value?.parameters === "string"
     ? row.value.parameters
     : JSON.stringify(row.value?.parameters || {}, null, 2),
 );
+
 const parameterError = computed(() =>
   typeof row.value?.parameters === "string" ? "请填写合法 JSON 对象" : "",
 );
+
 function setParameters(text) {
   try {
     const value = JSON.parse(text || "{}");
-    if (!value || Array.isArray(value) || typeof value !== "object")
+    if (!value || Array.isArray(value) || typeof value !== "object") {
       throw Error();
+    }
     set("parameters", value);
   } catch {
     set("parameters", text);
   }
 }
+
 function resetOverrides() {
- reset.value++
+  reset.value += 1;
   const { logical_id, priority, enabled } = row.value;
   props.form.model_profiles = {
     ...props.form.model_profiles,
@@ -98,8 +118,9 @@ function resetOverrides() {
   };
 }
 </script>
+
 <style scoped>
 .all-fields {
-  grid-column: 1/-1;
+  grid-column: 1 / -1;
 }
 </style>

@@ -1,3 +1,5 @@
+import { FAILURE_LABELS } from "../../constants/options.mjs";
+
 // Keep arrays ordered. Only descend into lists with stable identities.
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
@@ -35,8 +37,14 @@ const labels = {
   default_aspect_ratio: "默认宽高比",
   model_routing: "路由与回退",
   max_attempts: "最多尝试组合数",
-  failures:"换供应商条件", model_failures:"换模型条件", retry_errors:"原地重试条件", retry_interval_ms:"重试间隔",
-  routes:"自动路由",supports_pixels:"支持像素尺寸",supports_ratio:"支持宽高比",supports_resolution:"支持分辨率",
+  failures: "换供应商条件",
+  model_failures: "换模型条件",
+  retry_errors: "原地重试条件",
+  retry_interval_ms: "重试间隔",
+  routes: "自动路由",
+  supports_pixels: "支持像素尺寸",
+  supports_ratio: "支持宽高比",
+  supports_resolution: "支持分辨率",
   logical_id: "逻辑模型",
   retry_backoff_ms: "重试间隔覆盖",
   min_interval_ms: "最短提交间隔",
@@ -98,11 +106,33 @@ export function summarize(base, draft) {
   function visit(a, b, path) {
     if (equal(a, b)) return;
     const key = path.at(-1);
-    if(path[0]==="model_routing"&&path[1]==="routes"&&path.length===3){
-      const summary=g=>g?[(g.display_name||key),g.nodes.length+" 个节点",g.edges.length+" 条连线",g.fallback?"兜底 "+g.fallback:"无兜底"].join(" · "):"未设置"
-      const change=!a?"新增":!b?"删除":!equal(a.nodes,b.nodes)?"修改节点":!equal(a.edges,b.edges)?"调整连线":!equal(a.layout,b.layout)?"调整布局":"修改属性"
-      rows.push({label:"自动路由 / "+key+" · "+change,before:summary(a),after:summary(b)})
-      return
+    if (path[0] === "model_routing" && path[1] === "routes" && path.length === 3) {
+      const summary = (g) =>
+        g
+          ? [
+              g.display_name || key,
+              g.nodes.length + " 个节点",
+              g.edges.length + " 条连线",
+              g.fallback ? "兜底 " + g.fallback : "无兜底",
+            ].join(" · ")
+          : "未设置";
+      const change = !a
+        ? "新增"
+        : !b
+          ? "删除"
+          : !equal(a.nodes, b.nodes)
+            ? "修改节点"
+            : !equal(a.edges, b.edges)
+              ? "调整连线"
+              : !equal(a.layout, b.layout)
+                ? "调整布局"
+                : "修改属性";
+      rows.push({
+        label: "自动路由 / " + key + " · " + change,
+        before: summary(a),
+        after: summary(b),
+      });
+      return;
     }
     if (
       path[0] === "api_providers" &&
@@ -217,20 +247,12 @@ export function summarize(base, draft) {
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
-      if (["failures","model_failures","retry_errors"].includes(key) && Array.isArray(v))
-        return (
-          v
-            .map(
-              (k) =>
-                ({
-                  unavailable:"模型不可用",network: "连接或超时",
-                  limit: "请求限流",
-                  server: "服务异常",
-                  other: "其他可回退错误",
-                })[k] || k,
-            )
-            .join("、") || "无"
-        );
+      if (
+        ["failures", "model_failures", "retry_errors"].includes(key) &&
+        Array.isArray(v)
+      ) {
+        return v.map((k) => FAILURE_LABELS[k] || k).join("、") || "无";
+      }
       if (object(v))
         return key === "model_cache" ? "已刷新" : v.target || "已配置";
       if (typeof v === "boolean") return v ? "开启" : "关闭";

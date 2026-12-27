@@ -1,6 +1,6 @@
 <template>
   <section class="stat-card graph" :class="{ expanded }">
-    <!-- Compact Top Toolbar (No Fixed Left/Right Sidebars!) -->
+    <!-- Compact Top Toolbar -->
     <div class="tools">
       <v-menu
         v-model="addMenuOpen"
@@ -136,354 +136,24 @@
         >
           <Background :gap="20" :size="1.4" />
 
-          <!-- ComfyUI-Style Inline-Editable Node -->
           <template #node-rule="{ data }">
-            <div
-              class="cf-node"
-              :class="[
-                roleClass(data.n.type),
-                {
-                  'cf-node--compact': isCompact(data.n.type),
-                  'cf-node--active': selected === data.n.id,
-                  'cf-node--visited': data.visited,
-                },
-              ]"
-            >
-              <Handle
-                v-if="data.n.type !== 'start'"
-                type="target"
-                :position="Position.Left"
-                class="cf-handle-in"
-              />
-
-              <!-- Draggable Header -->
-              <div class="cf-node__head">
-                <span class="cf-node__title">{{ label(data.n) }}</span>
-                <button
-                  v-if="data.n.type !== 'start'"
-                  type="button"
-                  class="cf-icon-btn nodrag nopan"
-                  title="删除节点"
-                  @click.stop="remove([data.n.id])"
-                >
-                  ×
-                </button>
-              </div>
-
-              <!-- Inline Editable Body (interactive areas use nodrag nopan nowheel; Handles stay unobstructed) -->
-              <div class="cf-node__body">
-                <!-- Start Node -->
-                <template v-if="data.n.type === 'start'">
-                  <div class="cf-port-row">
-                    <span>输入请求</span>
-                    <Handle
-                      type="source"
-                      id="next"
-                      :position="Position.Right"
-                      class="cf-handle-out"
-                    />
-                  </div>
-                </template>
-
-                <!-- Simple Binary Nodes -->
-                <template
-                  v-else-if="
-                    ['has_refs', 'edit', 'gif'].includes(data.n.type)
-                  "
-                >
-                  <div
-                    v-for="p in data.ports"
-                    :key="p.id"
-                    class="cf-port-row"
-                  >
-                    <span>{{ p.label }}</span>
-                    <Handle
-                      type="source"
-                      :id="p.id"
-                      :position="Position.Right"
-                      class="cf-handle-out"
-                    />
-                  </div>
-                </template>
-
-                <!-- Available Model Check -->
-                <template v-else-if="data.n.type === 'available'">
-                  <div class="cf-field nodrag nopan nowheel">
-                    <InlineSelect
-                      v-model="data.n.settings.model"
-                      :items="options"
-                      placeholder="选择待检查模型..."
-                      searchable
-                    />
-                  </div>
-                  <div
-                    v-for="p in data.ports"
-                    :key="p.id"
-                    class="cf-port-row"
-                  >
-                    <span>{{ p.label }}</span>
-                    <Handle
-                      type="source"
-                      :id="p.id"
-                      :position="Position.Right"
-                      class="cf-handle-out"
-                    />
-                  </div>
-                </template>
-
-                <!-- Output: Model Candidates -->
-                <template v-else-if="data.n.type === 'model'">
-                  <div class="cf-field nodrag nopan nowheel">
-                    <div
-                      v-for="(mid, idx) in data.n.settings.models"
-                      :key="mid + idx"
-                      class="cf-model-item"
-                    >
-                      <span class="cf-model-item__idx">{{ idx + 1 }}</span>
-                      <span class="cf-model-item__name" :title="optionTitle(mid)">
-                        {{ optionTitle(mid) }}
-                      </span>
-                      <button
-                        type="button"
-                        class="cf-mini-btn"
-                        :disabled="idx === 0"
-                        title="上移"
-                        @click="moveModel(data.n, idx, -1)"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        class="cf-mini-btn"
-                        :disabled="idx === data.n.settings.models.length - 1"
-                        title="下移"
-                        @click="moveModel(data.n, idx, 1)"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        class="cf-mini-btn cf-mini-btn--danger"
-                        title="移除"
-                        @click="data.n.settings.models.splice(idx, 1)"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <InlineSelect
-                      action-mode
-                      searchable
-                      placeholder="＋ 添加候选模型..."
-                      :items="
-                        options.filter(
-                          (o) => !data.n.settings.models.includes(o.value),
-                        )
-                      "
-                      @select="addModelCandidate(data.n, $event)"
-                    />
-                  </div>
-                </template>
-
-                <!-- Output: Reject Request -->
-                <template v-else-if="data.n.type === 'reject'">
-                  <div class="cf-field nodrag nopan nowheel">
-                    <textarea
-                      class="cf-input cf-textarea"
-                      rows="2"
-                      placeholder="输入拒绝原因提示..."
-                      v-model="data.n.settings.message"
-                    />
-                  </div>
-                </template>
-
-                <!-- Multi-Branch Nodes (Keyword, Numeric, Weight, List Match) -->
-                <template v-else>
-                  <div
-                    v-if="data.n.type === 'keyword'"
-                    class="cf-toggles nodrag nopan nowheel"
-                  >
-                    <label class="cf-check">
-                      <input
-                        type="checkbox"
-                        v-model="data.n.settings.merged"
-                      />
-                      <span>含预设/人设</span>
-                    </label>
-                    <label class="cf-check">
-                      <input
-                        type="checkbox"
-                        v-model="data.n.settings.ignore_case"
-                      />
-                      <span>忽略大小写</span>
-                    </label>
-                  </div>
-
-                  <div
-                    v-for="(b, idx) in data.n.settings.branches"
-                    :key="b.id"
-                    class="cf-branch"
-                  >
-                    <div class="cf-branch__head">
-                      <span class="cf-branch__label">
-                        {{
-                          data.n.type === "weight"
-                            ? `分支 ${idx + 1} · ${weightPercent(data.n, b)}`
-                            : `分支 ${idx + 1}`
-                        }}
-                      </span>
-                      <div class="cf-branch__ops nodrag nopan">
-                        <button
-                          type="button"
-                          class="cf-mini-btn"
-                          :disabled="idx === 0"
-                          title="上移"
-                          @click="moveBranch(data.n, idx, -1)"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          class="cf-mini-btn"
-                          :disabled="
-                            idx === data.n.settings.branches.length - 1
-                          "
-                          title="下移"
-                          @click="moveBranch(data.n, idx, 1)"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          class="cf-mini-btn cf-mini-btn--danger"
-                          :disabled="data.n.settings.branches.length <= 1"
-                          title="删除分支"
-                          @click="dropBranch(data.n, idx, b.id)"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-
-                    <!-- Weight Branch Input -->
-                    <div
-                      v-if="data.n.type === 'weight'"
-                      class="cf-inline-row nodrag nopan nowheel"
-                    >
-                      <span class="cf-inline-lbl">权重</span>
-                      <input
-                        type="number"
-                        min="0"
-                        class="cf-input"
-                        v-model.number="b.weight"
-                      />
-                    </div>
-
-                    <!-- Numeric Branch Input -->
-                    <div
-                      v-else-if="numeric.includes(data.n.type)"
-                      class="cf-inline-row nodrag nopan nowheel"
-                    >
-                      <InlineSelect
-                        v-model="b.op"
-                        compact
-                        :items="opItems"
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        class="cf-input cf-input--num"
-                        v-model.number="b.value"
-                      />
-                      <template v-if="b.op === 'range'">
-                        <span class="cf-inline-lbl">~</span>
-                        <input
-                          type="number"
-                          min="0"
-                          class="cf-input cf-input--num"
-                          v-model.number="b.max"
-                        />
-                      </template>
-                    </div>
-
-                    <!-- Keyword / Tag Match Branch Input -->
-                    <template v-else>
-                      <div class="cf-inline-row nodrag nopan nowheel">
-                        <InlineSelect
-                          v-model="b.mode"
-                          compact
-                          :items="modeItems"
-                        />
-                        <input
-                          type="text"
-                          class="cf-input"
-                          :list="
-                            suggestions[data.n.type]?.length
-                              ? `sug-${data.n.type}`
-                              : undefined
-                          "
-                          :placeholder="
-                            data.n.type === 'keyword'
-                              ? '输入词按回车'
-                              : '输入值按回车'
-                          "
-                          @keydown.enter.prevent="addBranchToken(b, $event)"
-                          @blur="addBranchToken(b, $event)"
-                        />
-                      </div>
-                      <div v-if="b.values?.length" class="cf-tags nodrag nopan">
-                        <span
-                          v-for="(val, vi) in b.values"
-                          :key="val + vi"
-                          class="cf-tag"
-                        >
-                          {{ val }}
-                          <button
-                            type="button"
-                            @click="b.values.splice(vi, 1)"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      </div>
-                    </template>
-
-                    <Handle
-                      type="source"
-                      :id="b.id"
-                      :position="Position.Right"
-                      class="cf-handle-out"
-                    />
-                  </div>
-
-                  <div class="cf-branch-footer nodrag nopan">
-                    <button
-                      type="button"
-                      class="cf-add-branch"
-                      @click="addBranch(data.n)"
-                    >
-                      ＋ 添加分支
-                    </button>
-                  </div>
-
-                  <div
-                    v-if="data.n.type !== 'weight'"
-                    class="cf-port-row cf-port-row--other"
-                  >
-                    <span>其他 / 未匹配</span>
-                    <Handle
-                      type="source"
-                      id="other"
-                      :position="Position.Right"
-                      class="cf-handle-out"
-                    />
-                  </div>
-                </template>
-              </div>
-            </div>
+            <RouteNodeCard
+              :node="data.n"
+              :ports="data.ports"
+              :title="label(data.n)"
+              :options="options"
+              :suggestions="suggestions"
+              :active="selected === data.n.id"
+              :visited="data.visited"
+              @remove="(id) => remove([id])"
+              @add-branch="addBranch"
+              @move-branch="moveBranch"
+              @drop-branch="dropBranch"
+            />
           </template>
         </VueFlow>
 
-        <!-- Suggestion Datalists for Inline Inputs -->
+        <!-- Suggestion Datalists -->
         <datalist
           v-for="(vals, key) in suggestions"
           :key="key"
@@ -544,7 +214,7 @@
         </div>
       </div>
 
-      <!-- Floating Slide-Over Trial Drawer (Only Visible When Trial Mode Is Active) -->
+      <!-- Floating Slide-Over Trial Drawer -->
       <aside v-if="preview" class="preview-drawer" @click.stop>
         <div class="preview-drawer__head">
           <strong>路径试算</strong>
@@ -570,19 +240,17 @@
 
 <script setup>
 import { computed, reactive, ref, watch, nextTick } from "vue";
-import { VueFlow, Handle, Position } from "@vue-flow/core";
+import { VueFlow } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
 import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
+import RouteNodeCard from "./RouteNodeCard.vue";
 import RoutePreview from "./RoutePreview.vue";
-import InlineSelect from "./InlineSelect.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import {
   types,
   CORE_NODES,
   EXTRA_NODES,
-  numeric,
-  operations,
   node,
   branch,
   ports,
@@ -590,6 +258,7 @@ import {
   reachable,
   uid,
 } from "./routeGraph.mjs";
+import { deepClone } from "../../constants/options.mjs";
 import { ASPECT_RATIOS, RESOLUTIONS } from "../../utils";
 
 const props = defineProps({
@@ -608,16 +277,6 @@ const filter = ref("");
 const trace = ref([]);
 const selected = ref(props.graph.nodes[1]?.id || props.graph.nodes[0]?.id);
 const multi = ref([]);
-
-const opItems = Object.entries(operations).map(([value, title]) => ({
-  value,
-  title,
-}));
-const modeItems = [
-  { value: "any", title: "任一" },
-  { value: "all", title: "全部" },
-  { value: "none", title: "不包含" },
-];
 
 const contextMenu = reactive({
   open: false,
@@ -669,10 +328,6 @@ const orphans = computed(() => {
   return g.nodes.filter((n) => !seen.has(n.id));
 });
 
-function isCompact(t) {
-  return ["start", "has_refs", "edit", "gif"].includes(t);
-}
-
 function roleClass(t) {
   if (t === "start") return "role-start";
   if (t === "model") return "role-model";
@@ -683,18 +338,6 @@ function roleClass(t) {
 
 function label(n) {
   return props.graph.nodes.indexOf(n) + 1 + " · " + types[n.type];
-}
-
-function optionTitle(mid) {
-  return props.options.find((o) => o.value === mid)?.title || mid;
-}
-
-function weightPercent(n, b) {
-  const total = (n.settings?.branches || []).reduce(
-    (sum, item) => sum + (Number(item.weight) || 0),
-    0,
-  );
-  return (((Number(b.weight) || 0) * 100) / (total || 1)).toFixed(1) + "%";
 }
 
 const nodes = computed(() =>
@@ -824,8 +467,14 @@ function openContextMenu(event) {
     x: event.clientX,
     y: event.clientY,
   });
-  contextMenu.x = Math.min(event.clientX - rect.left, Math.max(8, rect.width - 230));
-  contextMenu.y = Math.min(event.clientY - rect.top, Math.max(8, rect.height - 320));
+  contextMenu.x = Math.min(
+    event.clientX - rect.left,
+    Math.max(8, rect.width - 230),
+  );
+  contextMenu.y = Math.min(
+    event.clientY - rect.top,
+    Math.max(8, rect.height - 320),
+  );
   contextMenu.flowX = pos.x;
   contextMenu.flowY = pos.y;
   filter.value = "";
@@ -865,7 +514,7 @@ function duplicate() {
     if (map.has(n.id)) {
       const id = map.get(n.id);
       const pos = g.layout[n.id] || { x: 100, y: 100 };
-      g.nodes.push({ ...JSON.parse(JSON.stringify(n)), id });
+      g.nodes.push({ ...deepClone(n), id });
       g.layout[id] = { x: pos.x + 48, y: pos.y + 80 };
       choose(id);
     }
@@ -890,20 +539,6 @@ function link(source, port, target) {
   if (target) g.edges.push({ source, port, target });
 }
 
-// Inline node editing helpers
-function addModelCandidate(n, val) {
-  if (val && !n.settings.models.includes(val)) {
-    n.settings.models.push(val);
-  }
-}
-
-function moveModel(n, idx, delta) {
-  const list = n.settings.models;
-  const target = idx + delta;
-  if (target < 0 || target >= list.length) return;
-  list.splice(target, 0, ...list.splice(idx, 1));
-}
-
 function addBranch(n) {
   n.settings.branches.push(branch(n.type));
   nextTick(() => flow.value?.updateNodeInternals([n.id]));
@@ -924,19 +559,6 @@ function dropBranch(n, idx, portId) {
     (e) => e.source !== n.id || e.port !== portId,
   );
   nextTick(() => flow.value?.updateNodeInternals([n.id]));
-}
-
-function addBranchToken(b, event) {
-  const raw = String(event.target.value || "").trim();
-  if (!raw) return;
-  const parts = raw
-    .split(/[,\uFF0C\u3001]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const token of parts) {
-    if (!b.values.includes(token)) b.values.push(token);
-  }
-  event.target.value = "";
 }
 </script>
 
@@ -983,6 +605,10 @@ function addBranchToken(b, event) {
   background: rgba(var(--v-theme-primary), 0.03);
 }
 
+.workspace :deep(.vue-flow__node.selected) .cf-node {
+  outline: 2px solid rgb(var(--v-theme-primary));
+}
+
 .guide {
   position: absolute;
   bottom: 10px;
@@ -995,7 +621,6 @@ function addBranchToken(b, event) {
   color: rgba(var(--v-theme-on-surface), 0.72);
 }
 
-/* Add-node menu & Right-click menu */
 .node-picker {
   width: 224px;
   background: rgb(var(--v-theme-surface));
@@ -1085,322 +710,6 @@ function addBranchToken(b, event) {
   color: var(--stats-muted);
 }
 
-/* ComfyUI-Style Inline Editable Node */
-.cf-node {
-  width: 282px;
-  background: rgb(var(--v-theme-surface));
-  color: rgb(var(--v-theme-on-surface));
-  border: 1px solid var(--stats-border);
-  border-radius: 12px;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
-  font-size: 13px;
-}
-
-.cf-node--compact {
-  width: 196px;
-}
-
-.cf-node--active,
-.cf-node--visited,
-:deep(.selected) .cf-node {
-  outline: 2px solid rgb(var(--v-theme-primary));
-}
-
-.cf-node__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: 11px 11px 0 0;
-  background: rgba(var(--v-theme-primary), 0.11);
-  font-weight: 700;
-  cursor: grab;
-}
-
-.cf-node.role-model .cf-node__head {
-  background: rgba(var(--v-theme-success), 0.14);
-}
-
-.cf-node.role-reject .cf-node__head {
-  background: rgba(var(--v-theme-error), 0.13);
-}
-
-.cf-node.role-split .cf-node__head {
-  background: rgba(var(--v-theme-warning), 0.16);
-}
-
-.cf-node__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cf-icon-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  line-height: 1;
-  opacity: 0.7;
-  cursor: pointer;
-}
-
-.cf-icon-btn:hover {
-  opacity: 1;
-  background: rgba(var(--v-theme-error), 0.16);
-  color: rgb(var(--v-theme-error));
-}
-
-.cf-node__body {
-  padding: 6px 0 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cf-port-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 5px 14px;
-  min-height: 30px;
-  font-size: 13px;
-}
-
-.cf-port-row--other {
-  border-top: 1px dashed var(--stats-border);
-  margin-top: 2px;
-  color: var(--stats-muted);
-}
-
-.cf-field {
-  padding: 4px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cf-toggles {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 10px 4px;
-  font-size: 12px;
-}
-
-.cf-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.cf-branch {
-  position: relative;
-  margin: 0 8px;
-  padding: 7px 12px 7px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cf-branch__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.cf-branch__label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--stats-muted);
-}
-
-.cf-branch__ops {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.cf-inline-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.cf-inline-lbl {
-  font-size: 12px;
-  color: var(--stats-muted);
-  flex-shrink: 0;
-}
-
-.cf-input {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1px solid var(--stats-border);
-  background: rgb(var(--v-theme-surface));
-  color: inherit;
-  font-size: 12.5px;
-  outline: none;
-}
-
-.cf-input:focus {
-  border-color: rgb(var(--v-theme-primary));
-}
-
-.cf-input--sm {
-  width: 78px;
-  flex-shrink: 0;
-}
-
-.cf-input--num {
-  width: 60px;
-  flex-shrink: 0;
-}
-
-.cf-textarea {
-  resize: vertical;
-  min-height: 54px;
-}
-
-.cf-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.cf-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-size: 12px;
-  background: rgba(var(--v-theme-primary), 0.12);
-  color: rgb(var(--v-theme-primary));
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.cf-tag button {
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.75;
-}
-
-.cf-tag button:hover {
-  opacity: 1;
-}
-
-.cf-model-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: 7px;
-  border: 1px solid var(--stats-border);
-  background: var(--stats-surface);
-}
-
-.cf-model-item__idx {
-  width: 16px;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--stats-muted);
-}
-
-.cf-model-item__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-}
-
-.cf-mini-btn {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0.75;
-}
-
-.cf-mini-btn:hover:not(:disabled) {
-  opacity: 1;
-  background: rgba(var(--v-theme-on-surface), 0.08);
-}
-
-.cf-mini-btn:disabled {
-  opacity: 0.25;
-  cursor: default;
-}
-
-.cf-mini-btn--danger:hover:not(:disabled) {
-  color: rgb(var(--v-theme-error));
-  background: rgba(var(--v-theme-error), 0.12);
-}
-
-.cf-branch-footer {
-  padding: 0 8px;
-}
-
-.cf-add-branch {
-  width: 100%;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1px dashed var(--stats-border-strong);
-  font-size: 12.5px;
-  color: rgb(var(--v-theme-primary));
-  cursor: pointer;
-}
-
-.cf-add-branch:hover {
-  background: rgba(var(--v-theme-primary), 0.08);
-}
-
-/* Handles */
-.cf-node :deep(.vue-flow__handle) {
-  background: rgb(var(--v-theme-primary));
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgb(var(--v-theme-surface));
-}
-
-.cf-node :deep(.cf-handle-in) {
-  top: 20px;
-  left: -6px;
-}
-
-.cf-node :deep(.cf-handle-out) {
-  top: 50%;
-  right: -6px;
-}
-
-.cf-branch :deep(.cf-handle-out) {
-  right: -14px;
-}
-
-/* Floating Trial-Run Drawer */
 .preview-drawer {
   position: absolute;
   top: 0;

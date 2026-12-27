@@ -973,10 +973,6 @@ function templateTitle(key) {
   return templates.value?.[key]?.name || key || "未知类型";
 }
 
-function templateHint(key) {
-  return templates.value?.[key]?.hint || "";
-}
-
 function hasField(key) {
   return key in currentTemplateItems.value;
 }
@@ -1305,39 +1301,6 @@ function saveEditor(silent = false) {
 }
 
 /* Inline Editor */
-.editor-header-card {
-  padding: 20px 24px;
-}
-
-.editor-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.editor-header__left {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.editor-header__title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.editor-header__title-row .provider-card__type {
-  margin-top: 0;
-}
-
-.editor-header__actions,
 .inline-actions {
   display: flex;
   align-items: center;

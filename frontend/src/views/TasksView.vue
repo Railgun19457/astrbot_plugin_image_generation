@@ -236,6 +236,10 @@
               <div class="detail-meta__label">{{ t("detail.model", "模型") }}</div>
               <div class="detail-meta__value">{{ detail.model || "--" }}</div>
             </div>
+            <div v-if="detail.route_id" class="detail-meta">
+              <div class="detail-meta__label">{{ t("detail.route", "自动路由") }}</div>
+              <div class="detail-meta__value mono">@route/{{ detail.route_id }}</div>
+            </div>
             <div class="detail-meta">
               <div class="detail-meta__label">{{ t("detail.source", "任务来源") }}</div>
               <div class="detail-meta__value">{{ detail.source || "--" }}</div>

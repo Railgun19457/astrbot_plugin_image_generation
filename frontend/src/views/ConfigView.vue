@@ -221,12 +221,26 @@
             @sessions-updated="handleSessionsUpdated"
           />
 
-          <GeneralConfigPanel
-            v-else-if="!['providers', 'models'].includes(activeSection)"
+          <ToolsConfigPanel
+            v-else-if="parent(activeSection) === 'tools'"
+            :section="activeSection"
+            :config="draft"
+          />
+          <GenerationConfigPanel
+            v-else-if="activeSection === 'generation'"
+            :config="draft"
+          />
+          <LimitsSafetyPanel
+            v-else-if="['limits', 'safety'].includes(activeSection)"
             :section="activeSection"
             :config="draft"
             :known-sessions="knownSessions"
             :chat-providers="chatProviders"
+          />
+          <RuntimePersistencePanel
+            v-else-if="['runtime', 'tools_history'].includes(activeSection)"
+            :section="activeSection"
+            :config="draft"
           />
         </div>
       </div>
@@ -258,7 +272,10 @@ import { shortcutDraft } from "../components/config/commands.mjs";
 import { validateConfig } from "../composables/validateConfig.mjs";
 import { summarize } from "../components/config/merge.mjs";
 import { useConfigSave } from "../composables/useConfigSave.js";
-import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
+import ToolsConfigPanel from "../components/config/ToolsConfigPanel.vue";
+import GenerationConfigPanel from "../components/config/GenerationConfigPanel.vue";
+import LimitsSafetyPanel from "../components/config/LimitsSafetyPanel.vue";
+import RuntimePersistencePanel from "../components/config/RuntimePersistencePanel.vue";
 import ModelsPanel from "../components/config/ModelsPanel.vue";
 import RoutingPanel from "../components/config/RoutingPanel.vue";
 import {
