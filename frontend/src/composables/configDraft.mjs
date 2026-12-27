@@ -1,10 +1,16 @@
-export const copy = value => JSON.parse(JSON.stringify(value));
-const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+export const copy = (value) => JSON.parse(JSON.stringify(value));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const section = {
-  api_providers: "providers", models: "models", model_routing: "routing",
-  shortcuts: "tools", enable_llm_tool: "tools", generation: "generation",
-  generation_runtime: "runtime", generation_task_history: "tools_history",
-  user_limits: "limits", safety_audit: "safety",
+  api_providers: "providers",
+  models: "models",
+  model_routing: "routing",
+  shortcuts: "tools",
+  enable_llm_tool: "tools",
+  generation: "generation",
+  generation_runtime: "runtime",
+  generation_task_history: "tools_history",
+  user_limits: "limits",
+  safety_audit: "safety",
 };
 export function draftSections(base, draft) {
   const result = new Set();
@@ -13,23 +19,34 @@ export function draftSections(base, draft) {
     if (key === "generation") {
       for (const field of Object.keys(draft[key])) {
         if (!same(base[key][field], draft[key][field]))
-          result.add(({agent_delivery:"tools", model:"routing"})[field] || name);
+          result.add(
+            { agent_delivery: "tools", model: "routing" }[field] || name,
+          );
       }
     } else if (key === "api_providers") {
-      const withoutProfiles = list => list.map(({model_profiles, ...rest}) => rest);
-      if (!same(withoutProfiles(base[key]),withoutProfiles(draft[key]))) result.add(name);
-      if (draft[key].some((p,i)=>!same(p.model_profiles,base[key][i]?.model_profiles))) result.add("models");
+      const withoutProfiles = (list) =>
+        list.map(({ model_profiles, ...rest }) => rest);
+      if (!same(withoutProfiles(base[key]), withoutProfiles(draft[key])))
+        result.add(name);
+      if (
+        draft[key].some(
+          (p, i) => !same(p.model_profiles, base[key][i]?.model_profiles),
+        )
+      )
+        result.add("models");
     } else result.add(name);
   }
   return [...result];
 }
-export const libraryKey = kind => kind === "persona" ? "personas" : "preset_templates";
+export const libraryKey = (kind) =>
+  kind === "persona" ? "personas" : "preset_templates";
 
 // Preserve the original revision of any unpublished sibling library.
 export function mergeLibrary(base, draft, server, key) {
-  const next = copy(server), saved = copy(server);
+  const next = copy(server),
+    saved = copy(server);
   for (const field of Object.keys(draft)) {
-    if (field !== key && !same(base[field],draft[field])) {
+    if (field !== key && !same(base[field], draft[field])) {
       next[field] = draft[field];
       saved[field] = base[field];
     }

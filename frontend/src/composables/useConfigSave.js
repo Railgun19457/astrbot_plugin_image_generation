@@ -1,30 +1,35 @@
-import {apiGet,apiPost} from "../api";
-import {review} from "../components/config/merge.mjs";
+import { apiGet, apiPost } from "../api";
+import { review } from "../components/config/merge.mjs";
 
 export function useConfigSave(conflicts, mergeConfig) {
   return async function saveSections(payload) {
-  let body = JSON.parse(
-    JSON.stringify({ ...payload, resolve_conflicts: true }),
-  );
-  while (true) {
-    const result = await apiPost("page/config/save", body);
-    if (!result.conflict) return result;
-    const latest = mergeConfig(result.config);
-    const base = Object.fromEntries(
-      Object.keys(body.base).map((key) => [key, latest[key]]),
+    let body = JSON.parse(
+      JSON.stringify({ ...payload, resolve_conflicts: true }),
     );
-    const args = [body.base, body.config, base];
-    const choices = await conflicts.value.ask(review(...args).rows);
-    if (choices==="reload") return {...await apiGet("page/config"),reloaded:true};
-    if (!choices) throw Error("未保存，已保留草稿");
-    const config = review(...args, choices).result;
-    const names = new Set(config.api_providers?.map((p) => p.name));
-    const provider_renames = Object.fromEntries(
-      Object.entries(body.provider_renames || {}).filter(
-        ([old, name]) => !names.has(old) && names.has(name),
-      ),
-    );
-    body = { ...body, base, config, provider_renames };
-  }
-};
+    while (true) {
+      const result = await apiPost("page/config/save", body);
+      if (!result.conflict) return result;
+      const latest = result.config;
+      const base = Object.fromEntries(
+        Object.keys(body.base).map((key) => [key, latest[key]]),
+      );
+      const normalize = (data) => {
+        const merged = mergeConfig(data);
+        return Object.fromEntries(Object.keys(data).map((k) => [k, merged[k]]));
+      };
+      const args = [normalize(body.base), body.config, normalize(base)];
+      const choices = await conflicts.value.ask(review(...args).rows);
+      if (choices === "reload")
+        return { ...(await apiGet("page/config")), reloaded: true };
+      if (!choices) throw Error("未保存，已保留草稿");
+      const config = review(...args, choices).result;
+      const names = new Set(config.api_providers?.map((p) => p.name));
+      const provider_renames = Object.fromEntries(
+        Object.entries(body.provider_renames || {}).filter(
+          ([old, name]) => !names.has(old) && names.has(name),
+        ),
+      );
+      body = { ...body, base, config, provider_renames };
+    }
+  };
 }

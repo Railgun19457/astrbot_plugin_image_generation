@@ -14,43 +14,110 @@
     />
 
     <div v-else :class="{ 'config-layout': !library }">
-      <v-select v-if="!library" class="mobile-section" label="配置分区" :model-value="activeSection"
-        :items="navigation.flatMap(g=>g.items.map(i=>({title:g.title+' · '+i.label+(modified.includes(i.value)?' ●':''),value:i.value})))"
-        hide-details @update:model-value="selectSection" />
+      <v-select
+        v-if="!library"
+        class="mobile-section"
+        label="配置分区"
+        :model-value="activeSection"
+        :items="
+          navigation.flatMap((g) =>
+            g.items.map((i) => ({
+              title:
+                g.title +
+                ' · ' +
+                i.label +
+                (modified.includes(i.value) ? ' ●' : ''),
+              value: i.value,
+            })),
+          )
+        "
+        hide-details
+        @update:model-value="selectSection"
+      />
       <aside v-if="!library" class="stat-card config-nav">
         <template v-for="group in navigation" :key="group.title">
-          <div class="config-nav__title">{{group.title}}</div>
+          <div class="config-nav__title">{{ group.title }}</div>
           <button
-          v-for="item in group.items"
-          :key="item.value"
-          type="button"
-          class="config-nav__item"
-          :class="{ 'config-nav__item--active': activeSection === item.value }"
-          @click="selectSection(item.value)"
-        >
-          <v-icon :icon="item.icon" size="19" />
-          <span class="config-nav__label">{{ item.label }}</span>
-          <span v-if="saveError && errorSection===item.value" class="text-error" aria-label="校验失败">!</span>
-          <span v-else-if="modified.includes(item.value)" class="draft-dot" aria-label="未保存">●</span>
-          <span v-if="item.badge !== null" class="config-nav__badge">
-            {{ item.badge }}
-          </span>
-        </button>
+            v-for="item in group.items"
+            :key="item.value"
+            type="button"
+            class="config-nav__item"
+            :class="{
+              'config-nav__item--active': activeSection === item.value,
+            }"
+            @click="selectSection(item.value)"
+          >
+            <v-icon :icon="item.icon" size="19" />
+            <span class="config-nav__label">{{ item.label }}</span>
+            <span
+              v-if="saveError && errorSection === item.value"
+              class="text-error"
+              aria-label="校验失败"
+              >!</span
+            >
+            <span
+              v-else-if="modified.includes(item.value)"
+              class="draft-dot"
+              aria-label="未保存"
+              >●</span
+            >
+            <span v-if="item.badge !== null" class="config-nav__badge">
+              {{ item.badge }}
+            </span>
+          </button>
         </template>
       </aside>
 
       <!-- Main Config Content -->
       <div class="config-main" :inert="saving">
-        <SaveBar :scope="scope" :busy="saving" :changes="changeLabels"
-          @save="saveConfig" @discard="discardChanges">
-          <div v-for="(row,index) in previewChanges" :key="index" class="mb-3" style="overflow-wrap:anywhere">
-            <strong>{{row.label}}</strong>
-            <div class="text-body-2">{{row.before===row.after ? row.before+' · 已修改' : row.before+' → '+row.after}}</div>
+        <SaveBar
+          :scope="scope"
+          :busy="saving"
+          :changes="changeLabels"
+          @save="saveConfig"
+          @discard="discardChanges"
+        >
+          <div
+            v-for="(row, index) in previewChanges"
+            :key="index"
+            class="mb-3"
+            style="overflow-wrap: anywhere"
+          >
+            <strong>{{ row.label }}</strong>
+            <div class="text-body-2">
+              {{
+                row.before === row.after
+                  ? row.before + " · 已修改"
+                  : row.before + " → " + row.after
+              }}
+            </div>
           </div>
           <p v-if="!library && providerPanel?.dirty">包含正在编辑的供应商</p>
         </SaveBar>
-        <v-alert v-if="!library && activeSection==='sessions'" type="info" variant="tonal" density="compact">会话绑定与名单操作立即生效</v-alert>
-        <v-alert v-if="saveError" type="error" variant="tonal" closable @click:close="saveError=''">{{saveError}}</v-alert>
+        <v-alert
+          v-if="!library && activeSection === 'sessions'"
+          type="info"
+          variant="tonal"
+          density="compact"
+          >会话绑定与名单操作立即生效</v-alert
+        >
+        <v-alert
+          v-if="saveError"
+          type="error"
+          variant="tonal"
+          closable
+          @click:close="saveError = ''"
+          >{{ saveError }}</v-alert
+        >
+        <v-alert
+          v-if="!library && logicalRenames.size"
+          type="info"
+          variant="tonal"
+        >
+          <div v-for="[before, after] in logicalRenames" :key="before">
+            逻辑模型改名 · {{ before }} → {{ after }}
+          </div>
+        </v-alert>
         <v-alert v-if="!library && renames.size" type="info" variant="tonal">
           <div v-for="[oldName, newName] in renames" :key="oldName">
             {{ oldName }} → {{ newName }} ·
@@ -63,7 +130,16 @@
           </div>
           保存时将同步迁移同名模型的全局默认、模板、路由和会话绑定。仍被引用的模型无法删除。
         </v-alert>
-        <v-btn v-if="!library && activeSection==='tools' && returnPage" variant="text" prepend-icon="$arrowLeft" @click="jump(returnPage);returnPage=''">返回来源页</v-btn>
+        <v-btn
+          v-if="!library && activeSection === 'tools' && returnPage"
+          variant="text"
+          prepend-icon="$arrowLeft"
+          @click="
+            jump(returnPage);
+            returnPage = '';
+          "
+          >返回来源页</v-btn
+        >
         <TemplatesPanel
           v-show="library"
           :kind="library || lastLibrary"
@@ -78,7 +154,9 @@
         />
         <div v-show="!library">
           <ProvidersPanel
-            ref="providerPanel" :references="references(draft,knownSessions)" @jump="jump"
+            ref="providerPanel"
+            :references="references(draft, knownSessions)"
+            @jump="jump"
             @rename="rememberRename"
             @models="openModels"
             v-show="activeSection === 'providers'"
@@ -86,20 +164,26 @@
             :schema="schema"
           />
 
-          <ModelsPanel v-show="activeSection==='models'" :config="draft" :sessions="knownSessions"
-            :initial-provider="modelFilter" @providers="selectSection('providers')" @jump="jump" />
-          <RoutingPanel v-if="activeSection==='routing'" :config="draft" />
+          <ModelsPanel
+            v-show="activeSection === 'models'"
+            :config="draft"
+            :sessions="knownSessions"
+            :initial-provider="modelFilter"
+            @providers="selectSection('providers')"
+            @jump="jump"
+            @rename="renameLogical"
+          />
+          <RoutingPanel v-if="activeSection === 'routing'" :config="draft" />
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
             :known-sessions="knownSessions"
             :available-models="availableModels"
             :current-model="currentModel"
             @sessions-updated="handleSessionsUpdated"
-
           />
 
           <GeneralConfigPanel
-            v-else-if="!['providers','models'].includes(activeSection)"
+            v-else-if="!['providers', 'models'].includes(activeSection)"
             :section="activeSection"
             :config="draft"
             :available-models="draftAvailableModels"
@@ -113,20 +197,37 @@
 </template>
 
 <script setup>
-import { computed, provide, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import {
+  computed,
+  provide,
+  inject,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+  watch,
+} from "vue";
 import SaveBar from "../components/common/SaveBar.vue";
-import { copy, draftSections, libraryKey, mergeLibrary } from "../composables/configDraft.mjs";
+import {
+  copy,
+  draftSections,
+  libraryKey,
+  mergeLibrary,
+} from "../composables/configDraft.mjs";
 import { apiGet } from "../api";
 import { t } from "../i18n";
 import ConflictDialog from "../components/config/ConflictDialog.vue";
 import { shortcutDraft } from "../components/config/commands.mjs";
-import {validateConfig} from "../composables/validateConfig.mjs";
-import {summarize} from "../components/config/merge.mjs";
+import { validateConfig } from "../composables/validateConfig.mjs";
+import { summarize } from "../components/config/merge.mjs";
 import { useConfigSave } from "../composables/useConfigSave.js";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
 import ModelsPanel from "../components/config/ModelsPanel.vue";
 import RoutingPanel from "../components/config/RoutingPanel.vue";
-import {modelGroups, modelOptions, references} from "../composables/modelCatalog.mjs";
+import {
+  modelGroups,
+  modelOptions,
+  references,
+} from "../composables/modelCatalog.mjs";
 import ProvidersPanel from "../components/config/ProvidersPanel.vue";
 import SessionModelsPanel from "../components/config/SessionModelsPanel.vue";
 import TemplatesPanel from "../components/config/TemplatesPanel.vue";
@@ -136,14 +237,20 @@ const props = defineProps({
   refreshKey: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(["config-saved", "generate","configure"]);
+const emit = defineEmits(["config-saved", "generate", "configure"]);
 const notify = inject("notify", () => {});
 
 const library = computed(() =>
   ["preset", "persona"].includes(props.workspace) ? props.workspace : "",
 );
-const lastLibrary=ref(props.workspace==="persona"?"persona":"preset");
-watch(library,value=>{if(value)lastLibrary.value=value},{immediate:true});
+const lastLibrary = ref(props.workspace === "persona" ? "persona" : "preset");
+watch(
+  library,
+  (value) => {
+    if (value) lastLibrary.value = value;
+  },
+  { immediate: true },
+);
 const activeSection = ref("providers");
 const loading = ref(false);
 const saving = ref(false);
@@ -152,6 +259,7 @@ const errorMessage = ref("");
 
 const schema = ref({});
 const savedSnapshot = ref("");
+const serverBaseline = ref({});
 const draft = ref(createEmptyConfig());
 const currentModel = ref("");
 const availableModels = ref([]);
@@ -290,28 +398,43 @@ const changes = computed(() => {
   );
 });
 const here = (key) => (key === "prompt_templates") === Boolean(library.value);
-const previewChanges=computed(()=>{
- if(!loaded.value)return [];
- const saved=JSON.parse(savedSnapshot.value);
- const pick=value=>library.value ? {[libraryKey(library.value)]:value.prompt_templates[libraryKey(library.value)]}
-   : Object.fromEntries(changes.value.filter(here).map(key=>[key,value[key]]));
- return summarize(pick(saved),pick(draft.value));
+const previewChanges = computed(() => {
+  if (!loaded.value) return [];
+  const saved = JSON.parse(savedSnapshot.value);
+  const pick = (value) =>
+    library.value
+      ? {
+          [libraryKey(library.value)]:
+            value.prompt_templates[libraryKey(library.value)],
+        }
+      : Object.fromEntries(
+          changes.value.filter(here).map((key) => [key, value[key]]),
+        );
+  return summarize(pick(saved), pick(draft.value));
 });
 const saveError = ref("");
-const scope = computed(() => ({preset:"预设",persona:"人设"})[library.value] || "配置");
+const scope = computed(
+  () => ({ preset: "预设", persona: "人设" })[library.value] || "配置",
+);
 const modified = computed(() => {
   if (!loaded.value) return [];
-  const result = draftSections(JSON.parse(savedSnapshot.value),draft.value);
-  if (providerPanel.value?.dirty && !result.includes("providers")) result.push("providers");
+  const result = draftSections(JSON.parse(savedSnapshot.value), draft.value);
+  if (providerPanel.value?.dirty && !result.includes("providers"))
+    result.push("providers");
   return result;
 });
 const changeLabels = computed(() => {
   if (!loaded.value) return [];
   if (library.value) {
     const k = libraryKey(library.value);
-    return JSON.stringify(draft.value.prompt_templates[k]) === JSON.stringify(JSON.parse(savedSnapshot.value).prompt_templates[k]) ? [] : [scope.value];
+    return JSON.stringify(draft.value.prompt_templates[k]) ===
+      JSON.stringify(JSON.parse(savedSnapshot.value).prompt_templates[k])
+      ? []
+      : [scope.value];
   }
-  return sections.value.filter(s=>modified.value.includes(s.value)).map(s=>s.label);
+  return sections.value
+    .filter((s) => modified.value.includes(s.value))
+    .map((s) => s.label);
 });
 const hasDraft = computed(() =>
   Boolean(
@@ -322,25 +445,33 @@ const hasDraft = computed(() =>
   ),
 );
 
-const templateModels = computed(()=>modelOptions(draft.value).map(o=>o.value));
-const returnPage=ref("");
-function useTemplate(entry){
-  const key=libraryKey(entry.kind);
-  const saved=JSON.parse(savedSnapshot.value).prompt_templates[key];
-  const match=rows=>rows.find(row=>row[entry.kind+"_name"]===entry.name);
-  if(!match(saved) || JSON.stringify(match(saved))!==JSON.stringify(match(draft.value.prompt_templates[key]))){
-    notify("请先保存该模板，再带入生成","warning");return;
+const templateModels = computed(() =>
+  modelOptions(draft.value).map((o) => o.value),
+);
+const returnPage = ref("");
+function useTemplate(entry) {
+  const key = libraryKey(entry.kind);
+  const saved = JSON.parse(savedSnapshot.value).prompt_templates[key];
+  const match = (rows) =>
+    rows.find((row) => row[entry.kind + "_name"] === entry.name);
+  if (
+    !match(saved) ||
+    JSON.stringify(match(saved)) !==
+      JSON.stringify(match(draft.value.prompt_templates[key]))
+  ) {
+    notify("请先保存该模板，再带入生成", "warning");
+    return;
   }
-  emit("generate",entry);
+  emit("generate", entry);
 }
 function addShortcut(parameters) {
-  returnPage.value=library.value || activeSection.value;
+  returnPage.value = library.value || activeSection.value;
   selectSection("tools");
-  if(activeSection.value!=="tools") return;
+  if (activeSection.value !== "tools") return;
   draft.value.shortcuts.unshift(shortcutDraft({ parameters }));
   emit("configure");
 }
-provide("addShortcut",addShortcut);
+provide("addShortcut", addShortcut);
 
 const draftAvailableModels = computed(() => {
   const natural = [];
@@ -445,13 +576,32 @@ const sections = computed(() => [
   },
 ]);
 
-const navigation=computed(()=>[
-  ["模型接入","providers","models","routing"],
-  ["生成与交互","generation","tools"],
-  ["权限与安全","sessions","limits","safety"],
-  ["运行维护","runtime","tools_history"],
-].map(([title,...keys])=>({title,items:keys.map(key=>sections.value.find(s=>s.value===key))})));
-const errorSection=ref("");
+const navigation = computed(() =>
+  [
+    ["模型接入", "providers", "models", "routing"],
+    ["生成与交互", "generation", "tools"],
+    ["权限与安全", "sessions", "limits", "safety"],
+    ["运行维护", "runtime", "tools_history"],
+  ].map(([title, ...keys]) => ({
+    title,
+    items: keys.map((key) => sections.value.find((s) => s.value === key)),
+  })),
+);
+const errorSection = ref("");
+const logicalRenames = ref(new Map());
+function renameLogical(from, to) {
+  const original =
+    [...logicalRenames.value].find(([, name]) => name === from)?.[0] ?? from;
+  const saved = JSON.parse(savedSnapshot.value);
+  if (modelGroups(saved).some((g) => g.id === original)) {
+    if (original === to) logicalRenames.value.delete(original);
+    else logicalRenames.value.set(original, to);
+  }
+  for (const command of draft.value.shortcuts) {
+    if (command.parameters?.model?.toLowerCase() === from.toLowerCase())
+      command.parameters.model = to;
+  }
+}
 const renames = ref(new Map());
 function rememberRename(from, to) {
   const original =
@@ -468,7 +618,9 @@ function rememberRename(from, to) {
 
 function applyPayload(data) {
   renames.value.clear();
+  logicalRenames.value.clear();
   schema.value = data.schema || {};
+  serverBaseline.value = copy(data.config);
   const merged = mergeConfig(data.config);
   draft.value = merged;
   savedSnapshot.value = JSON.stringify(merged);
@@ -495,7 +647,7 @@ async function loadConfig() {
 
 const modelFilter = ref("");
 function jump(page) {
-  if (["preset","persona"].includes(page)) emit("configure", page);
+  if (["preset", "persona"].includes(page)) emit("configure", page);
   else selectSection(page);
 }
 function openModels(name) {
@@ -516,10 +668,13 @@ function discardChanges() {
   saveError.value = "";
   if (library.value) {
     const key = libraryKey(library.value);
-    draft.value.prompt_templates[key] = JSON.parse(savedSnapshot.value).prompt_templates[key];
+    draft.value.prompt_templates[key] = JSON.parse(
+      savedSnapshot.value,
+    ).prompt_templates[key];
     return;
   }
   renames.value.clear();
+  logicalRenames.value.clear();
   providerPanel.value?.closeEditor();
   const snapshot = JSON.parse(savedSnapshot.value);
   for (const key of changes.value.filter(here))
@@ -548,7 +703,11 @@ async function saveConfig() {
   if (saving.value) return;
   saveError.value = "";
   const kind = library.value;
-  if (!kind && providerPanel.value?.dirty && !providerPanel.value.saveEditor()) {
+  if (
+    !kind &&
+    providerPanel.value?.dirty &&
+    !providerPanel.value.saveEditor()
+  ) {
     activeSection.value = "providers";
     return;
   }
@@ -557,36 +716,70 @@ async function saveConfig() {
     const snapshot = JSON.parse(savedSnapshot.value);
     if (kind) {
       const key = libraryKey(kind);
-      const known=new Set(modelOptions(snapshot).map(o=>o.value));
-      if(draft.value.prompt_templates[key].some(row=>row.model && !known.has(row.model) && templateModels.value.includes(row.model))){
-        notify("该模型还未生效，请先保存配置","warning");
-        emit("configure","config");
+      const known = new Set(modelOptions(snapshot).map((o) => o.value));
+      if (
+        draft.value.prompt_templates[key].some(
+          (row) =>
+            row.model &&
+            !known.has(row.model) &&
+            templateModels.value.includes(row.model),
+        )
+      ) {
+        notify("该模型还未生效，请先保存配置", "warning");
+        emit("configure", "config");
         selectSection("models");
         return;
       }
       const base = snapshot.prompt_templates;
       const data = await saveSections({
-        base: {prompt_templates:base},
-        config: {prompt_templates:{...base,[key]:draft.value.prompt_templates[key]}},
+        base: { prompt_templates: base },
+        config: {
+          prompt_templates: {
+            ...base,
+            [key]: draft.value.prompt_templates[key],
+          },
+        },
       });
-      const {next,saved} = mergeLibrary(base,draft.value.prompt_templates,mergeConfig(data.config).prompt_templates,key);
+      const { next, saved } = mergeLibrary(
+        base,
+        draft.value.prompt_templates,
+        mergeConfig(data.config).prompt_templates,
+        key,
+      );
       snapshot.prompt_templates = saved;
       draft.value.prompt_templates = next;
       savedSnapshot.value = JSON.stringify(snapshot);
-      notify(data.reloaded ? "已加载服务器版本" : kind === "preset" ? "预设已保存" : "人设已保存");
+      notify(
+        data.reloaded
+          ? "已加载服务器版本"
+          : kind === "preset"
+            ? "预设已保存"
+            : "人设已保存",
+      );
       emit("config-saved");
       return;
     }
     if (!library.value) {
       validateConfig(draft.value);
     }
-    for (const [kind,param] of [["preset","presets"],["persona","personas"]]) {
-      const key=libraryKey(kind);
-      const saved=new Set(snapshot.prompt_templates[key].map(row=>row[kind+"_name"]));
-      const names=new Set(draft.value.prompt_templates[key].map(row=>row[kind+"_name"]));
-      if(draft.value.shortcuts.some(row=>row.parameters?.[param]?.some(n=>!saved.has(n)&&names.has(n)))){
-        notify("快捷指令引用了未保存的模板，请先保存模板","warning");
-        emit("configure",kind);
+    for (const [kind, param] of [
+      ["preset", "presets"],
+      ["persona", "personas"],
+    ]) {
+      const key = libraryKey(kind);
+      const saved = new Set(
+        snapshot.prompt_templates[key].map((row) => row[kind + "_name"]),
+      );
+      const names = new Set(
+        draft.value.prompt_templates[key].map((row) => row[kind + "_name"]),
+      );
+      if (
+        draft.value.shortcuts.some((row) =>
+          row.parameters?.[param]?.some((n) => !saved.has(n) && names.has(n)),
+        )
+      ) {
+        notify("快捷指令引用了未保存的模板，请先保存模板", "warning");
+        emit("configure", kind);
         return;
       }
     }
@@ -596,13 +789,40 @@ async function saveConfig() {
       Object.fromEntries(keys.map((key) => [key, obj[key]]));
     const data = await saveSections({
       config: pick(draft.value),
-      base: pick(snapshot),
+      base: pick(serverBaseline.value),
+      model_renames: Object.fromEntries(logicalRenames.value),
       provider_renames: Object.fromEntries(
         [...renames.value].filter(([, name]) =>
           draft.value.api_providers.some((p) => p.name === name),
         ),
       ),
     });
+    if (!data.reloaded) {
+      for (const templates of [
+        draft.value.prompt_templates,
+        snapshot.prompt_templates,
+      ]) {
+        for (const row of [
+          ...templates.preset_templates,
+          ...templates.personas,
+        ]) {
+          if (!row.model) continue;
+          const renamed = [...logicalRenames.value].find(
+            ([old]) => old.toLowerCase() === row.model.toLowerCase(),
+          );
+          if (renamed) row.model = renamed[1];
+          else
+            for (const [old, name] of renames.value) {
+              if (row.model.startsWith(old + "/")) {
+                row.model = name + row.model.slice(old.length);
+                break;
+              }
+            }
+        }
+      }
+      submitted.prompt_templates = copy(draft.value.prompt_templates);
+    }
+    logicalRenames.value.clear();
     renames.value.clear();
     const next = mergeConfig(data.config);
     const saved = JSON.parse(JSON.stringify(next));
@@ -616,19 +836,28 @@ async function saveConfig() {
       next[key] = draft.value[key];
       saved[key] = snapshot[key];
     }
+    const raw = copy(data.config);
+    for (const key of changes.value) {
+      if (!keys.includes(key)) raw[key] = serverBaseline.value[key];
+    }
+    serverBaseline.value = raw;
     draft.value = next;
     savedSnapshot.value = JSON.stringify(saved);
     availableModels.value = data.available_models || [];
     currentModel.value = data.current_model || "";
     knownSessions.value = data.known_sessions || [];
-    notify(data.reloaded ? "已加载服务器版本" : t("config.saved", "配置已保存并热生效"));
+    notify(
+      data.reloaded
+        ? "已加载服务器版本"
+        : t("config.saved", "配置已保存并热生效"),
+    );
     emit("config-saved");
   } catch (error) {
     saveError.value = error?.message || "保存失败，已保留草稿";
-    if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
-    else if (/快捷指令/.test(saveError.value)) activeSection.value = "tools";
+    if (/快捷指令/.test(saveError.value)) activeSection.value = "tools";
+    else if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
     else if (/供应商/.test(saveError.value)) activeSection.value = "providers";
-    errorSection.value=activeSection.value;
+    errorSection.value = activeSection.value;
     notify(saveError.value, "error");
   } finally {
     saving.value = false;
@@ -643,6 +872,16 @@ function handleSessionsUpdated(result) {
   // so toggling access in Session Management does not trigger a false dirty state.
   if (result?.user_limits || result?.safety_audit) {
     const snap = savedSnapshot.value ? JSON.parse(savedSnapshot.value) : null;
+    for (const [section, fields] of Object.entries({
+      user_limits: ["umo_blacklist", "umo_whitelist"],
+      safety_audit: ["umo_whitelist"],
+    })) {
+      if (result[section])
+        for (const key of fields)
+          serverBaseline.value[section][key] = [
+            ...(result[section][key] || []),
+          ];
+    }
     if (result.user_limits) {
       draft.value.user_limits.umo_blacklist = [
         ...(result.user_limits.umo_blacklist || []),
@@ -676,7 +915,7 @@ function handleSessionsUpdated(result) {
   emit("config-saved");
 }
 
-defineExpose({selectSection});
+defineExpose({ selectSection });
 
 onMounted(loadConfig);
 watch(
@@ -704,8 +943,8 @@ watch(
   gap: 5px;
   position: sticky;
   top: 16px;
-  max-height:calc(100dvh - 32px);
-  overflow:auto;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
 }
 
 .config-nav__title {
@@ -782,13 +1021,25 @@ watch(
   gap: 20px;
 }
 
-.mobile-section {display:none}
-.draft-dot {color:rgb(var(--v-theme-primary));font-size:10px}
+.mobile-section {
+  display: none;
+}
+.draft-dot {
+  color: rgb(var(--v-theme-primary));
+  font-size: 10px;
+}
 
 @media (max-width: 640px) {
-  .config-layout .config-nav {display:none}
-  .mobile-section {display:block}
-  .config-layout,.config-main {gap:12px}
+  .config-layout .config-nav {
+    display: none;
+  }
+  .mobile-section {
+    display: block;
+  }
+  .config-layout,
+  .config-main {
+    gap: 12px;
+  }
 }
 @media (max-width: 920px) {
   .config-layout {
@@ -797,13 +1048,13 @@ watch(
 
   .config-nav {
     position: static;
-    max-height:none;
+    max-height: none;
     flex-direction: row;
     flex-wrap: wrap;
   }
 
   .config-nav__title {
-    display:none;
+    display: none;
   }
 
   .config-nav__item {

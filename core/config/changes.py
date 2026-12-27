@@ -124,12 +124,58 @@ def migrate_bindings(current, patch, renames, sessions):
     return merged, {umo: move(model) for umo, model in sessions.items()}
 
 
-def save_changes(manager, store, base, incoming, renames=None):
+def rename_logical_bindings(manager, current, patch, renames):
+    """Update only logical references after verifying the submitted channel moves."""
+    if not isinstance(renames, dict):
+        raise ValueError("模型改名映射无效")
+    merged = deepcopy({**current, **patch})
+    catalog = manager.draft_catalog(merged["api_providers"], merged.get("models", {}))
+
+    def names(config, rows):
+        return {v.casefold() for v in config.get("models", {})} | {
+            row["logical_id"].casefold() for row in rows.values()
+        }
+
+    before = names(current, manager.catalog)
+    after = names(merged, catalog)
+    exact = {key.casefold() for key in manager.catalog.keys() | catalog.keys()}
+    mapping = {}
+    for old, new in renames.items():
+        if not isinstance(new, str) or not new.strip():
+            raise ValueError("逻辑模型新名称无效")
+        src, dst = old.casefold(), new.casefold()
+        if (
+            src not in before
+            or dst not in after
+            or src in exact
+            or dst in exact
+            or (src != dst and (src in after or dst in before))
+            or dst in {"自动", "auto"}
+            or src in mapping
+        ):
+            raise ValueError("逻辑模型改名冲突，请核对模型和渠道归属")
+        mapping[src] = new
+    if len(set(v.casefold() for v in mapping.values())) != len(mapping):
+        raise ValueError("不能通过改名合并逻辑模型")
+    for row in [
+        *merged["prompt_templates"].get("preset_templates", []),
+        *merged["prompt_templates"].get("personas", []),
+        *(s.get("parameters", {}) for s in merged.get("shortcuts", [])),
+    ]:
+        key = str(row.get("model") or "").casefold()
+        if key in mapping and key not in {"自动", "auto"}:
+            row["model"] = mapping[key]
+    return merged
+
+
+def save_changes(manager, store, base, incoming, renames=None, model_renames=None):
     current = manager.export_full_config()
     patch = merge_changes(base, incoming, current)
     before = sessions = store.all()
     if renames:
         patch, sessions = migrate_bindings(current, patch, renames, before)
+    if model_renames:
+        patch = rename_logical_bindings(manager, current, patch, model_renames)
     try:
         if before != sessions:
             store.replace_all(sessions)

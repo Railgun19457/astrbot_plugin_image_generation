@@ -25,29 +25,42 @@ function describe(path, v) {
   return JSON.stringify(v);
 }
 
-const labels={
- generation:"生成与结果", generation_runtime:"运行控制", default_image_count:"默认出图数量",
- max_image_count:"单次最大出图数量",max_images_per_message:"单条消息图片上限",
- default_resolution:"默认分辨率",default_aspect_ratio:"默认宽高比",
- model_routing:"路由与回退",models:"模型",shortcuts:"快捷指令",
- enable_llm_tool:"LLM 工具",user_limits:"使用限制",safety_audit:"安全审核",
- generation_task_history:"历史与恢复",prompt_templates:"模板",personas:"人设",preset_templates:"预设",
+const labels = {
+  generation: "生成与结果",
+  generation_runtime: "运行控制",
+  default_image_count: "默认出图数量",
+  max_image_count: "单次最大出图数量",
+  max_images_per_message: "单条消息图片上限",
+  default_resolution: "默认分辨率",
+  default_aspect_ratio: "默认宽高比",
+  model_routing: "路由与回退",
+  models: "模型",
+  shortcuts: "快捷指令",
+  enable_llm_tool: "LLM 工具",
+  user_limits: "使用限制",
+  safety_audit: "安全审核",
+  generation_task_history: "历史与恢复",
+  prompt_templates: "模板",
+  personas: "人设",
+  preset_templates: "预设",
 };
-const labelFor=path=>path.map(k=>Object.hasOwn(labels,k)?labels[k]:k).join(" / ");
+const labelFor = (path) =>
+  path.map((k) => (Object.hasOwn(labels, k) ? labels[k] : k)).join(" / ");
 
-export function summarize(base,draft){
- const rows=[];
- function visit(a,b,path){
-   if(equal(a,b))return;
-   if(object(a)&&object(b)&&path[0]!=="api_providers"){
-     for(const key of new Set([...Object.keys(a),...Object.keys(b)]))visit(a[key],b[key],[...path,key]);
-     return;
-   }
-   const label=path[0]==="api_providers"?"供应商及渠道":labelFor(path);
-   rows.push({label,before:describe(path,a),after:describe(path,b)});
- }
- visit(base,draft,[]);
- return rows;
+export function summarize(base, draft) {
+  const rows = [];
+  function visit(a, b, path) {
+    if (equal(a, b)) return;
+    if (object(a) && object(b) && path[0] !== "api_providers") {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
+        visit(a[key], b[key], [...path, key]);
+      return;
+    }
+    const label = path[0] === "api_providers" ? "供应商及渠道" : labelFor(path);
+    rows.push({ label, before: describe(path, a), after: describe(path, b) });
+  }
+  visit(base, draft, []);
+  return rows;
 }
 
 export function review(base, local, latest, choices = {}) {

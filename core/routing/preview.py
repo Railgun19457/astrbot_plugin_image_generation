@@ -48,7 +48,7 @@ def check_removed(removed, cfg, routing, sessions):
     conflicts = []
 
     def check(key, label):
-        if key in removed:
+        if str(key or "").casefold() in removed:
             conflicts.append(f"{key}（{label}）")
 
     check(cfg["generation"].get("model"), "全局默认")
@@ -61,6 +61,8 @@ def check_removed(removed, cfg, routing, sessions):
                     row.get("model"),
                     row.get("preset_name") or row.get("persona_name") or "模板",
                 )
+    for command in cfg.get("shortcuts", []):
+        check(command.get("parameters", {}).get("model"), "快捷指令")
     for key in routing.fallback_models:
         check(key, "全局回退")
     for source, targets in routing.model_fallbacks.items():

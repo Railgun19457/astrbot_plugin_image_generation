@@ -1,28 +1,48 @@
 <template>
   <section class="stat-card panel-card">
     <div class="card-head">
-      <h3 class="section-title">API 密钥 <HelpTip text="请求失败时可按策略轮换多个密钥。" /></h3>
+      <h3 class="section-title">
+        API 密钥 <HelpTip text="请求失败时可按策略轮换多个密钥。" />
+      </h3>
       <div class="inline-actions">
-        <v-btn variant="text" :prepend-icon="show ? '$eyeOff' : '$eye'" @click="show=!show">{{show?"隐藏":"显示"}}</v-btn>
-        <v-btn variant="tonal" color="primary" prepend-icon="$plus" @click="keys.push('')">添加密钥</v-btn>
+        <v-btn
+          variant="text"
+          :prepend-icon="show ? '$eyeOff' : '$eye'"
+          @click="show = !show"
+          >{{ show ? "隐藏" : "显示" }}</v-btn
+        >
+        <v-btn
+          variant="tonal"
+          color="primary"
+          prepend-icon="$plus"
+          @click="keys.push('')"
+          >添加密钥</v-btn
+        >
       </div>
     </div>
     <div v-if="!keys.length" class="empty-state">尚未添加密钥</div>
     <div class="keys-list">
-      <div v-for="(_,index) in keys" :key="index" class="key-row">
-        <span class="key-index">{{index+1}}</span>
-        <v-text-field v-model="keys[index]" :aria-label="'密钥 '+(index+1)" :type="show?'text':'password'" autocomplete="off" placeholder="API Key / Access Token" hide-details />
-        <DeleteButton label="移除密钥" @remove="keys.splice(index,1)" />
+      <div v-for="(_, index) in keys" :key="index" class="key-row">
+        <span class="key-index">{{ index + 1 }}</span>
+        <v-text-field
+          v-model="keys[index]"
+          :aria-label="'密钥 ' + (index + 1)"
+          :type="show ? 'text' : 'password'"
+          autocomplete="off"
+          placeholder="API Key / Access Token"
+          hide-details
+        />
+        <DeleteButton label="移除密钥" @remove="keys.splice(index, 1)" />
       </div>
     </div>
   </section>
 </template>
 <script setup>
-import {ref} from "vue";
+import { ref } from "vue";
 import HelpTip from "../common/HelpTip.vue";
 import DeleteButton from "../common/DeleteButton.vue";
-defineProps({keys:{type:Array,required:true}});
-const show=ref(false);
+defineProps({ keys: { type: Array, required: true } });
+const show = ref(false);
 </script>
 <style scoped>
 .keys-list {
@@ -44,5 +64,4 @@ const show=ref(false);
   color: var(--stats-muted);
   text-align: center;
 }
-
 </style>

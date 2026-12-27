@@ -10,23 +10,43 @@
     <div class="profile-fields">
       <template v-if="model">
         <p class="mb-4">未覆盖的字段继承逻辑模型、远端发现或供应商默认能力。</p>
-        <v-btn v-if="!row" variant="tonal" @click="create">设置归属与覆盖</v-btn>
+        <v-btn v-if="!row" variant="tonal" @click="create"
+          >设置归属与覆盖</v-btn
+        >
         <div v-else class="cfg-grid">
-          <v-combobox v-model="row.logical_id" label="逻辑模型 ID" :items="groups.map(g=>g.id)" :placeholder="model" clearable />
-          <v-text-field v-model.number="row.priority" label="渠道优先级" type="number" min="0" />
-          <v-switch :model-value="row.enabled ?? true" label="启用渠道" @update:model-value="row.enabled=$event" />
+          <v-combobox
+            v-model="row.logical_id"
+            label="逻辑模型 ID"
+            :items="groups.map((g) => g.id)"
+            :placeholder="model"
+            clearable
+          />
+          <v-text-field
+            v-model.number="row.priority"
+            label="渠道优先级"
+            type="number"
+            min="0"
+          />
+          <v-switch
+            :model-value="row.enabled ?? true"
+            label="启用渠道"
+            @update:model-value="row.enabled = $event"
+          />
           <v-btn variant="text" @click="resetOverrides">恢复继承</v-btn>
-          <LogicalFields class="all-fields" :row="row" @update="form.model_profiles[model]=$event" />
+          <LogicalFields
+            class="all-fields"
+            :row="row"
+            @update="form.model_profiles[model] = $event"
+          />
           <template
             v-if="['custom_http', 'openai'].includes(form.__template_key)"
           >
             <v-select
               v-model="row.default_size"
-              :items="row.sizes || []"
+              :items="row.sizes || inheritedSizes"
               clearable
               label="默认像素尺寸"
               hint="未指定时采用原生尺寸列表首项"
-             
             />
             <v-select
               v-model="row.size_policy"
@@ -50,7 +70,6 @@
             :error-messages="parameterError"
             rows="3"
           />
-
         </div>
       </template>
     </div>
@@ -70,6 +89,14 @@ const row = computed(() =>
   Object.hasOwn(props.form.model_profiles || {}, model.value)
     ? props.form.model_profiles[model.value]
     : null,
+);
+const inheritedSizes = computed(
+  () =>
+    props.groups.find(
+      (g) =>
+        g.id.toLowerCase() ===
+        (row.value?.logical_id || model.value).toLowerCase(),
+    )?.defaults.sizes || [],
 );
 const parameterText = computed(() =>
   typeof row.value?.parameters === "string"
@@ -96,8 +123,12 @@ function create() {
   };
 }
 function resetOverrides() {
-  const {logical_id,priority,enabled} = row.value;
-  props.form.model_profiles[model.value] = {logical_id,priority,enabled};
+  const { logical_id, priority, enabled } = row.value;
+  props.form.model_profiles[model.value] = { logical_id, priority, enabled };
 }
 </script>
-<style scoped>.all-fields{grid-column:1/-1}</style>
+<style scoped>
+.all-fields {
+  grid-column: 1/-1;
+}
+</style>

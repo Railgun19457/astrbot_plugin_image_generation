@@ -1,23 +1,35 @@
 <template>
-  <v-autocomplete :model-value="modelValue" :items="items" :label="label"
-    hide-details="auto" :clearable="clearable" :placeholder="placeholder" no-data-text="没有匹配的模型"
-    @update:model-value="$emit('update:modelValue',$event ?? '')">
-    <template #item="{props: option,item}">
+  <v-autocomplete
+    :model-value="modelValue"
+    :items="items"
+    :label="label"
+    hide-details="auto"
+    :clearable="clearable"
+    :placeholder="placeholder"
+    no-data-text="没有匹配的模型"
+    @update:model-value="$emit('update:modelValue', $event ?? '')"
+  >
+    <template #item="{ props: option, item }">
       <v-list-item v-bind="option" :subtitle="item.raw.subtitle" />
     </template>
   </v-autocomplete>
 </template>
 <script setup>
-import {computed} from "vue";
-import {modelOptions} from "../../composables/modelCatalog.mjs";
-const props=defineProps({
-  modelValue:String, config:Object, options:Array, exactOnly:Boolean, automatic:Boolean,
-  clearable:{type:Boolean,default:true}, label:{type:String,default:"模型"},
-  placeholder:{type:String,default:"继承默认设置"},
+import { computed } from "vue";
+import { modelOptions } from "../../composables/modelCatalog.mjs";
+const props = defineProps({
+  modelValue: String,
+  config: Object,
+  options: Array,
+  exactOnly: Boolean,
+  automatic: Boolean,
+  clearable: { type: Boolean, default: true },
+  label: { type: String, default: "模型" },
+  placeholder: { type: String, default: "继承默认设置" },
 });
 defineEmits(["update:modelValue"]);
-const items=computed(()=>[
-  ...(props.automatic?[{title:"自动选模",value:"自动"}]:[]),
-  ...(props.options ?? modelOptions(props.config,props.exactOnly)),
+const items = computed(() => [
+  ...(props.automatic ? [{ title: "自动选模", value: "自动" }] : []),
+  ...(props.options ?? modelOptions(props.config, props.exactOnly)),
 ]);
 </script>

@@ -667,9 +667,16 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         if sessions is not None:
             from ..routing.preview import check_removed
 
+            def active(rows):
+                return {
+                    name.casefold()
+                    for key, profile in rows.items()
+                    if profile["enabled"]
+                    for name in (key, profile["logical_id"])
+                }
+
             check_removed(
-                (self.catalog.keys() | {p["logical_id"] for p in self.catalog.values()})
-                - (catalog.keys() | {p["logical_id"] for p in catalog.values()}),
+                active(self.catalog) - active(catalog),
                 next_page,
                 routing,
                 sessions,

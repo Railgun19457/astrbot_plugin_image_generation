@@ -55,7 +55,9 @@ const labels = {
   enabled: "启用",
   text_to_image: "文生图",
   references: "参考图",
-  resolutions:"分辨率", aspect_ratios:"宽高比", min_refs:"最少参考图",
+  resolutions: "分辨率",
+  aspect_ratios: "宽高比",
+  min_refs: "最少参考图",
   max_refs: "参考图上限",
   edit: "严格编辑",
   gif: "GIF",
@@ -79,7 +81,8 @@ onMounted(async () => {
   try {
     channels.value = (
       await apiPost("page/routing/preview", {
-        providers: props.providers, models: props.models,
+        providers: props.providers,
+        models: props.models,
         compare: props.model,
       })
     ).channels;
