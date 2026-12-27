@@ -304,10 +304,22 @@ def format_task_list(records: list[GenerationTask]) -> str:
             f"参考图{snapshot.reference_image_count}张",
         ]
         lines.append(f"{index}. " + " | ".join(parts))
-    lines.append(
-        "\n用法: \n/生图任务 <编号或任务ID> 查看详情\n/生图取消 <编号或任务ID> 取消任务"
-    )
+    lines.append("\n操作：/生图任务 <编号/ID> · /生图取消 <编号/ID>")
     return "\n".join(lines)
+
+
+def _model_display_label(config_manager: ConfigManager, key: str) -> str:
+    """Resolve a human-friendly display label for a route or model key."""
+    if not key:
+        return ""
+    if route := config_manager.route_options.get(key):
+        return route.get("display_name") or key
+    if profile := config_manager.catalog.get(key):
+        return profile.get("display_name") or profile.get("logical_id") or key
+    for profile in config_manager.catalog.values():
+        if profile.get("logical_id", "").casefold() == key.casefold():
+            return profile.get("display_name") or profile.get("logical_id") or key
+    return key
 
 
 def format_image_command_help(
@@ -315,27 +327,21 @@ def format_image_command_help(
     *,
     current_model: str = "",
 ) -> str:
-    """Format help text for the image generation command."""
+    """Format concise help text for image generation commands."""
     adapter_config = config_manager.adapter_config
-    resolved_model = str(current_model or "").strip() or (
-        f"{adapter_config.name}/{adapter_config.model}" if adapter_config else "未配置"
+    raw_model = str(current_model or "").strip() or (
+        f"{adapter_config.name}/{adapter_config.model}" if adapter_config else ""
     )
+    resolved_model = _model_display_label(config_manager, raw_model) or "未配置"
     lines = [
-        "🎨 生图帮助",
-        f"当前模型: {resolved_model}",
+        f"🎨 生图帮助（当前：{resolved_model}）",
         "",
-        "指令列表:",
-        "/生图 [参数] 提示词，参数可省略，顺序不限",
-        "/生图 [16:9 2K 2] 两只猫",
-        "/生图 [编辑 1216×832] 换背景",
-        "/生图 [GIF] 猫摇尾巴",
-        '/生图 [模型:供应商/模型 预设:"夜景 写实" 人设:小明] 看星星',
-        "名称无歧义时可省略类型。像素尺寸支持 *、x、×，不能与比例或分辨率混用。",
-        "只解析开头一个参数块。正文以括号开头时使用 /生图 [] [正文]",
-        "/生图模型 [序号|重置|全局 序号] - 查看或按会话切换模型",
-        "/生图任务 [编号或任务ID] - 查看正在进行的任务",
-        "/生图取消 <编号或任务ID> - 取消指定任务",
-        "/预设 [添加/删除] - 查看或管理预设/人设",
+        "/生图 [参数] 提示词",
+        "  参数：模型/别名、预设、人设、比例(16:9)、分辨率(2K)、尺寸(1024x1024)、张数、编辑、GIF",
+        "  示例：/生图 [16:9 2K 2] 两只猫",
+        "/生图模型 [序号 | 重置 | 全局 序号] - 查看或切换模型",
+        "/预设 [添加 名称:内容 | 删除 名称] - 管理预设与人设",
+        "/生图任务 [编号/ID] · /生图取消 <编号/ID> - 任务查询与取消",
     ]
     return "\n".join(lines)
 

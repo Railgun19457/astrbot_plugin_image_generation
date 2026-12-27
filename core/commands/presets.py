@@ -49,11 +49,10 @@ async def preset_command(self, event: AstrMessageEvent):
             display = (
                 preset.prompt[:20] + "..." if len(preset.prompt) > 20 else preset.prompt
             )
-            image_mark = "有参考图" if preset.image else "无参考图"
+            image_mark = " [图]" if preset.image else ""
             aliases = " ".join(shortcuts.get(("preset", name), []))
-            preset_list.append(
-                f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
-            )
+            suffix = f" {aliases}" if aliases else ""
+            preset_list.append(f"{idx}. {name}：{display}{image_mark}{suffix}")
 
         if self.config_manager.personas:
             if preset_list:
@@ -67,11 +66,12 @@ async def preset_command(self, event: AstrMessageEvent):
                     if len(persona.prompt) > 20
                     else persona.prompt
                 )
-                image_mark = f"{len(persona.references)} 张参考图"
-                aliases = " ".join(shortcuts.get(("persona", name), []))
-                preset_list.append(
-                    f"{idx}. {name}: {display} [{image_mark}] {aliases}".rstrip()
+                image_mark = (
+                    f" [{len(persona.references)}图]" if persona.references else ""
                 )
+                aliases = " ".join(shortcuts.get(("persona", name), []))
+                suffix = f" {aliases}" if aliases else ""
+                preset_list.append(f"{idx}. {name}：{display}{image_mark}{suffix}")
         yield event.plain_result("\n".join(preset_list))
         return
 
@@ -122,8 +122,5 @@ async def preset_command(self, event: AstrMessageEvent):
         )
     else:
         yield event.plain_result(
-            "❌ 未知操作\n用法:\n"
-            "/预设 - 查看预设与人设\n"
-            "/预设 添加 名称:内容\n"
-            "/预设 删除 名称"
+            "❌ 用法：/预设 | /预设 添加 名称:内容 | /预设 删除 名称"
         )
