@@ -3,7 +3,6 @@
     <section class="stat-card panel-card generate-form-panel">
       <div class="card-head">
         <div>
-          <div class="eyebrow-label">{{ t("form.eyebrow", "Create") }}</div>
           <h2 class="section-title">{{ t("form.title", "创建生图任务") }}</h2>
         </div>
         <v-btn
@@ -746,14 +745,6 @@ onBeforeUnmount(() => {
   padding-right: 6px;
 }
 
-.eyebrow-label {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--stats-subtle);
-  margin-bottom: 2px;
-}
 
 .form-stack {
   display: flex;

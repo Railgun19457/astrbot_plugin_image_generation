@@ -163,15 +163,8 @@
       </div>
 
       <!-- Empty State -->
-      <div v-if="!pagedItems.length" class="empty-state centered">
-        {{
-          currentList.length
-            ? "没有符合搜索条件的模板"
-            : activeKind === "preset"
-              ? t("config.templates.noPresets", "暂无预设模板")
-              : t("config.templates.noPersonas", "暂无人设模板")
-        }}
-      </div>
+      <EmptyState v-if="!pagedItems.length" :filtered="!!currentList.length"
+        :text="activeKind==='preset'?'暂无预设模板':'暂无人设模板'" />
 
       <!-- Paginated Template Grid -->
       <div v-else class="tpl-grid">
@@ -456,6 +449,7 @@
 </template>
 
 <script setup>
+import EmptyState from "../common/EmptyState.vue";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
@@ -595,7 +589,7 @@ const imageFilterTabs = computed(() => [
 ]);
 
 const filteredItems = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
+  const q = (keyword.value || "").trim().toLowerCase();
   return normalizedItems.value.filter((item) => {
     if (imageFilter.value === "with_image" && !item.image) {
       return false;

@@ -240,16 +240,7 @@
       </div>
 
       <!-- Session Rows -->
-      <div v-if="!filteredSessions.length" class="empty-state centered">
-        {{
-          knownSessions.length
-            ? t("config.sessions.noMatch", "没有匹配的会话")
-            : t(
-                "config.sessions.empty",
-                "暂无已知会话记录，可点击右上角“添加会话”手动填写 UMO。",
-              )
-        }}
-      </div>
+      <EmptyState v-if="!filteredSessions.length" :filtered="!!knownSessions.length" icon="$chat" text="暂无会话" />
 
       <div v-else class="session-list">
         <div
@@ -584,6 +575,7 @@
 </template>
 
 <script setup>
+import EmptyState from "../common/EmptyState.vue";
 import ModelSelector from "../common/ModelSelector.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiPost } from "../../api";
@@ -659,7 +651,7 @@ const batchModelOptions = computed(() => [
 ]);
 
 const filteredSessions = computed(() => {
-  const q = keyword.value.trim().toLowerCase();
+  const q = (keyword.value || "").trim().toLowerCase();
   return props.knownSessions.filter((item) => {
     if (filterMode.value === "override" && !item.is_override) {
       return false;

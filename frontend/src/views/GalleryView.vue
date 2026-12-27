@@ -73,14 +73,8 @@
         />
       </div>
 
-      <div v-if="!items.length" class="gallery-empty">
-        <span class="gallery-empty__icon">
-          <v-icon icon="$images" size="24" />
-        </span>
-        <div class="gallery-empty__text">
-          {{ t("gallery.empty", "暂无生成图片") }}
-        </div>
-      </div>
+      <EmptyState v-if="!items.length" :loading="loading" icon="$images"
+        :filtered="!!(filters.keyword || filters.model || hiddenCount)" :text="t('gallery.empty','暂无生成图片')" />
 
       <div v-else class="gallery-grid">
         <article
@@ -185,6 +179,7 @@
 </template>
 
 <script setup>
+import EmptyState from "../components/common/EmptyState.vue";
 import {
   computed,
   inject,
@@ -364,7 +359,7 @@ async function reload(resetOffset = false, pageDelta = 0) {
       limit: filters.limit,
       offset: offset.value,
       available_only: filters.hideUnavailable ? 1 : 0,
-      keyword: filters.keyword.trim(),
+      keyword: (filters.keyword || "").trim(),
     });
     items.value = result?.items || [];
     total.value = result?.total || 0;
@@ -597,28 +592,8 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--stats-border);
 }
 
-.gallery-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 68px 16px;
-}
 
-.gallery-empty__icon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: var(--stats-soft);
-  color: rgb(var(--v-theme-primary));
-}
 
-.gallery-empty__text {
-  font-size: 14px;
-  color: var(--stats-muted);
-}
 
 .pager-bar {
   display: flex;

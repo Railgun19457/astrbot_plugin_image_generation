@@ -71,8 +71,8 @@
           </div>
 
           <div class="task-list stats-scroll">
-            <div v-if="!tasks.length" class="empty-state centered">
-              {{ t("tasks.empty", "暂无任务") }}
+            <div v-if="!tasks.length">
+              <EmptyState :loading="loading" :filtered="!!(filters.keyword || filters.model || filters.days || filters.source || filters.status!=='all')" :text="t('tasks.empty','暂无任务')" />
             </div>
             <div v-else class="task-rows">
               <button
@@ -426,6 +426,7 @@
 </template>
 
 <script setup>
+import EmptyState from "../components/common/EmptyState.vue";
 import {
   computed,
   inject,
@@ -592,7 +593,7 @@ async function reload(resetOffset, pageDelta = 0) {
       days: filters.days,
       limit: filters.limit,
       offset: offset.value,
-      keyword: filters.keyword.trim(),
+      keyword: (filters.keyword || "").trim(),
     });
     tasks.value = result?.tasks || [];
     total.value = result?.total || 0;
@@ -672,7 +673,7 @@ async function pollActive() {
     days: filters.days,
     limit: filters.limit,
     offset: offset.value,
-    keyword: filters.keyword.trim(),
+    keyword: (filters.keyword || "").trim(),
   }).catch(() => null);
   if (result) {
     tasks.value = result.tasks || [];
