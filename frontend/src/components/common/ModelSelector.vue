@@ -1,7 +1,7 @@
 <template>
   <FormField kind="autocomplete"
     :model-value="modelValue"
-    :items="items"
+    :items="items" :custom-filter="(_,q,i)=>[i.title,i.value,...(i.raw.aliases||[])].join(' ').toLowerCase().includes(q.toLowerCase())"
     :label="label"
     hide-details="auto"
     :clearable="clearable"

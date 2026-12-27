@@ -15,7 +15,17 @@ class ModelConfigError(ValueError):
 
 AUTO = {"自动", "auto"}
 LISTS = ("aliases", "tags", "aspect_ratios", "resolutions")
-SWITCHES = ("auto_select", "selectable", "enabled", "text_to_image", "edit", "gif")
+SWITCHES = (
+    "supports_ratio",
+    "supports_resolution",
+    "supports_pixels",
+    "auto_select",
+    "selectable",
+    "enabled",
+    "text_to_image",
+    "edit",
+    "gif",
+)
 
 
 def image_size(ratio, resolution):
@@ -139,17 +149,25 @@ def profiles(providers):
             data = {"parameters": list(extension_defaults(row))}
             sizes = row.get("sizes", [])
             if not isinstance(sizes, list) or not all(
-                isinstance(s, str) and re.fullmatch(r"[1-9]\d{0,4}[×xX][1-9]\d{0,4}", s)
+                isinstance(s, str)
+                and re.fullmatch(r"[1-9]\d{0,4}[×xX*][1-9]\d{0,4}", s)
                 for s in sizes
             ):
                 raise ModelConfigError(f"{key} 原生尺寸应为 1024x1024 等格式")
-            data["sizes"] = [s.lower().replace("×", "x") for s in sizes]
+            data["sizes"] = [
+                s.lower().replace("×", "x").replace("*", "x") for s in sizes
+            ]
             native = provider.type in {AdapterType.CUSTOM_HTTP, AdapterType.OPENAI}
-            data["native"] = native
-            default = str(row.get("default_size") or "").replace("×", "x").lower()
+            data["native"] = native and row.get("supports_pixels", True)
+            default = (
+                str(row.get("default_size") or "")
+                .replace("×", "x")
+                .replace("*", "x")
+                .lower()
+            )
             mode = row.get(
                 "size_policy",
-                "nearest" if provider.type == AdapterType.CUSTOM_HTTP else "strict",
+                "nearest",
             )
             if mode not in ("nearest", "strict", "fixed"):
                 raise ModelConfigError(f"{key} 未知尺寸策略")
@@ -164,9 +182,9 @@ def profiles(providers):
             # Older forms allowed pixel pairs to be entered as resolution tiers.
             if native:
                 for value in data["resolutions"][:]:
-                    if re.fullmatch(r"\d+[×xX]\d+", value):
+                    if re.fullmatch(r"\d+[×xX*]\d+", value):
                         data["resolutions"].remove(value)
-                        size = value.lower().replace("×", "x")
+                        size = value.lower().replace("×", "x").replace("*", "x")
                         if size not in data["sizes"]:
                             data["sizes"].append(size)
                 for size in data["sizes"]:
@@ -195,6 +213,10 @@ def profiles(providers):
             )
             if refs not in ("none", "optional", "required"):
                 raise ModelConfigError(f"{key} 参考图模式无效")
+            if refs == "none":
+                data["min_refs"] = data["max_refs"] = 0
+                if row.get("text_to_image") is False:
+                    raise ModelConfigError(f"{key} 至少启用文生图或图生图")
             if refs == "required":
                 data["min_refs"] = max(1, data["min_refs"])
             if (data["max_refs"] and data["max_refs"] < data["min_refs"]) or (
@@ -203,9 +225,11 @@ def profiles(providers):
                 raise ModelConfigError(f"{key} 参考图限制冲突")
             data.update(
                 references=refs,
-                supports_ratio=bool(data["aspect_ratios"] or caps.get("aspect_ratio")),
-                supports_resolution=bool(data["resolutions"] or caps.get("resolution")),
-                edit=row.get("edit", refs != "none"),
+                supports_ratio=row.get("supports_ratio", True)
+                and bool(data["aspect_ratios"] or caps.get("aspect_ratio")),
+                supports_resolution=row.get("supports_resolution", True)
+                and bool(data["resolutions"] or caps.get("resolution")),
+                edit=refs != "none" and row.get("edit", True),
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
                 ),
@@ -333,8 +357,10 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
         return "编辑需要参考图和支持编辑的模型"
     if count and profile["references"] == "none":
         return "模型不接受参考图"
-    if count < profile["min_refs"] or (
-        profile["max_refs"] and count > profile["max_refs"]
+    if (
+        (not count and profile["references"] == "required")
+        or (count and count < profile["min_refs"])
+        or (profile["max_refs"] and count > profile["max_refs"])
     ):
         return "参考图数量不满足模型限制"
     if not count and not profile["text_to_image"]:

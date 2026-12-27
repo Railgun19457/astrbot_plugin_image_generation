@@ -42,7 +42,7 @@ const labels = {
   edit: "严格编辑",
   gif: "GIF",
   sizes: "原生尺寸",
-  auto_select: "参与自动选择",
+
   priority: "优先级",
 };
 function display(row, k) {

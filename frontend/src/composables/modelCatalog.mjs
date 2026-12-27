@@ -39,20 +39,20 @@ export function modelGroups(config) {
 
 export function modelOptions(config, exactOnly = false) {
   const groups = modelGroups(config);
+  const name=g=>g.defaults.display_name||g.id
+  const title=g=>groups.some(x=>x!==g&&name(x)===name(g))?name(g)+" · "+g.id:name(g)
   const logical = groups
     .filter((g) => g.channels.length)
     .map((g) => ({
-      title:
-        (g.defaults.display_name ? g.defaults.display_name + " · " : "") + g.id,
-      value: g.id,
+      title:title(g),aliases:g.defaults.aliases,value: g.id,
       subtitle: "按优先级选择供应商",
       props: { disabled: !g.channels.some((c) => c.enabled) },
     }));
   const exact = groups.flatMap((g) =>
     g.channels.map((c) => ({
-      title: c.key,
+      title: c.provider.name+" / "+title(g),aliases:g.defaults.aliases,
       value: c.key,
-      subtitle: "指定供应商 · " + g.id,
+      subtitle: "指定供应商",
       props: { disabled: !c.enabled },
     })),
   );

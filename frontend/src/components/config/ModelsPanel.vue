@@ -261,7 +261,7 @@
       @update:model-value="undoChannel"
     >
       <v-card v-if="selected" class="ig-dialog-card">
-        <v-card-title>供应商配置 · {{ selected.key }}</v-card-title>
+        <v-card-title class="d-flex align-center"><span class="text-truncate">{{ selected.provider.name }}</span><v-spacer/><v-switch class="flex-grow-0" label="启用" :model-value="selected.provider.model_profiles?.[selected.upstream]?.enabled??selected.enabled" @update:model-value="toggleLink"/></v-card-title>
         <v-card-text>
           <RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/><FormField
             kind="combobox"
@@ -378,9 +378,10 @@ function defaultsFor(
     gif:
       p.__template_key === "openai" &&
       (p.auto_gif === true || p.output_format === "gif"),
-    selectable: true,
-    auto_select: false,
-    size_policy: p.__template_key === "custom_http" ? "nearest" : "strict",
+    supports_ratio:caps.includes("宽高比")||caps.includes("aspect_ratio"),
+    supports_resolution:caps.includes("分辨率")||caps.includes("resolution"),
+    supports_pixels:["openai","custom_http"].includes(p.__template_key),
+    size_policy: "nearest",
     ...p.model_cache?.find((m) => m.id === c?.upstream)?.capabilities,
   };
 }
@@ -390,9 +391,9 @@ function badges(g) {
     .map((c) => ({ ...defaultsFor(g, c), ...g.defaults, ...c.row }));
   return [
     ["text_to_image", "文生图"],
-    ["edit", "图片编辑"],
+
     ["gif", "GIF"],
-    ["references", "参考图"],
+    ["references", "图生图"],
   ]
     .filter(([k]) => rows.some((r) => r[k] && r[k] !== "none"))
     .map(([, v]) => v);
@@ -479,6 +480,10 @@ const requestError = computed(() => {
   return "";
 });
 const selectedDefaults = ref({});
+function toggleLink(enabled){
+ const {provider,upstream}=selected.value
+ provider.model_profiles={...provider.model_profiles,[upstream]:{...provider.model_profiles?.[upstream],enabled}}
+}
 function finishChannel() {
   const c = selected.value,
     id = requestId.value.trim();

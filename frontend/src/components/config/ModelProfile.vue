@@ -10,7 +10,8 @@
     <div class="profile-fields">
       <template v-if="model">
         <div class="cfg-grid">
-          <FormField
+          <v-btn variant="text" @click="move=!move">移动到其他模型</v-btn>
+          <FormField v-if="move" class="all-fields"
             kind="combobox"
             :model-value="row.logical_id || model"
             @update:model-value="set('logical_id', $event)"
@@ -18,11 +19,6 @@
             :items="groups.map((g) => g.id)"
             :placeholder="model"
             clearable
-          />
-          <v-switch
-            :model-value="row.enabled ?? true"
-            label="启用此关联"
-            @update:model-value="set('enabled', $event)"
           />
           <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
           <LogicalFields
@@ -50,9 +46,9 @@
   </v-defaults-provider>
 </template>
 <script setup>
-import { computed } from "vue";
+import { computed,ref } from "vue";
 import LogicalFields from "./LogicalFields.vue";
-const props = defineProps({
+const move=ref(false);const props = defineProps({
   form: Object,
   id: String,
   groups: Array,
