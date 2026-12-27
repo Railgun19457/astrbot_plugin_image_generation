@@ -13,7 +13,7 @@
             {{
               t(
                 "config.providers.subtitle",
-                "管理所有图像生成供应商接口、API 密钥、可用模型与适配器专属参数。编辑完成后点击顶部“保存并热生效”。",
+                "连接图像服务并接入模型",
               )
             }}
           </p>
@@ -155,7 +155,7 @@
               variant="tonal"
               rounded="lg"
               prepend-icon="$arrowLeft"
-              @click="closeEditor"
+              @click="dirty ? saveEditor() : closeEditor()"
             >
               返回列表
             </v-btn>
@@ -178,25 +178,7 @@
             </div>
           </div>
 
-          <div class="editor-header__actions">
-            <v-btn variant="text" rounded="lg" @click="closeEditor">
-              {{ t("config.common.cancel", "取消") }}
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="flat"
-              rounded="lg"
-              prepend-icon="$check"
-              :disabled="!canSaveEditor"
-              @click="saveEditor"
-            >
-              {{
-                editor.index >= 0
-                  ? t("config.providers.applyEdit", "完成编辑")
-                  : t("config.providers.applyCreate", "添加供应商")
-              }}
-            </v-btn>
-          </div>
+          <v-btn variant="text" @click="closeEditor">{{ editor.index < 0 ? "取消添加" : "撤销本次编辑" }}</v-btn>
         </div>
       </section>
 
@@ -938,31 +920,6 @@
         </div>
       </section>
 
-      <!-- Bottom Action Footer -->
-      <div class="stat-card editor-footer-bar">
-        <span class="editor-footer-bar__tip">
-          点击“完成编辑”写入草稿，或直接点击顶部“保存并热生效”。
-        </span>
-        <div class="inline-actions">
-          <v-btn variant="text" rounded="lg" @click="closeEditor">
-            {{ t("config.common.cancel", "取消") }}
-          </v-btn>
-          <v-btn
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="$check"
-            :disabled="!canSaveEditor"
-            @click="saveEditor"
-          >
-            {{
-              editor.index >= 0
-                ? t("config.providers.applyEdit", "完成编辑")
-                : t("config.providers.applyCreate", "添加供应商")
-            }}
-          </v-btn>
-        </div>
-      </div>
     </template>
 
     <!-- Choose Provider Template Dialog -->
@@ -1472,7 +1429,7 @@ function applyTemplate(item,index) {
   const next=[...providers.value];
   next[index<0?next.length:index]=buildDefaultForm(item.__template_key,item);
   emit("update:modelValue",next);
-  notify("已写入草稿，请编辑核对后保存并热生效");
+  notify("已写入草稿");
 }
 
 const originalForm = ref("");
@@ -1562,9 +1519,9 @@ function removeProvider(index) {
   emit("update:modelValue", next);
 }
 
-function saveEditor() {
+function saveEditor(silent = false) {
   if (!canSaveEditor.value) {
-    notify("请检查供应商名称、JSON 格式或等待加载结束", "error");
+    if (!silent) notify("请检查供应商名称、JSON 格式或等待加载结束", "error");
     return false;
   }
   const cleaned = JSON.parse(JSON.stringify(editor.form));
@@ -1614,7 +1571,7 @@ function saveEditor() {
       if(typeof row.parameters==="string")throw Error("扩展参数应为 JSON 对象");
       for(const key of Object.keys(row))if(row[key]==null||row[key]==="")delete row[key];
     }
-  } catch(e) {notify(e.message,"error");return}
+  } catch(e) {if (!silent) notify(e.message,"error");return false}
   const next = [...providers.value];
   if (editor.index >= 0) {
     const old = next[editor.index].name;

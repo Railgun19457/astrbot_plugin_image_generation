@@ -442,7 +442,7 @@
             :disabled="!canSaveEditor"
             @click="saveEditor"
           >
-            保存并生效
+            应用到草稿
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -893,7 +893,7 @@ async function saveEditor() {
     if (!await props.persist({ ...props.modelValue, personas: next })) return;
   }
   editor.open = false;
-  notify("模板已保存");
+  notify("已更新草稿");
 }
 
 async function duplicateItem(kind, index) {

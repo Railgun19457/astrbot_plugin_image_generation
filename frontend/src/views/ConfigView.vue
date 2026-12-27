@@ -29,6 +29,7 @@
         >
           <v-icon :icon="item.icon" size="19" />
           <span class="config-nav__label">{{ item.label }}</span>
+          <span v-if="modified.includes(item.value)" class="draft-dot" aria-label="未保存">●</span>
           <span v-if="item.badge !== null" class="config-nav__badge">
             {{ item.badge }}
           </span>
@@ -37,44 +38,12 @@
 
       <!-- Main Config Content -->
       <div class="config-main" :inert="saving">
-        <!-- Sticky Save Bar (Sessions tab applies instantly without needing Save) -->
-        <div
-          v-if="!library && activeSection !== 'sessions'"
-          class="stat-card save-bar"
-        >
-          <div class="save-bar__info">
-            <span v-if="isDirty" class="status-pill status-pill--warning">
-              {{ "配置有未保存的修改" }}
-            </span>
-            <span v-else class="status-pill status-pill--primary">
-              <v-icon icon="$check" size="16" />
-              {{ "配置已同步（热生效，无需重载插件）" }}
-            </span>
-          </div>
-          <div class="save-bar__actions">
-            <v-btn
-              variant="text"
-              rounded="lg"
-              prepend-icon="$reset"
-              :disabled="!isDirty || saving"
-              @click="discardChanges"
-            >
-              {{ t("config.discard", "还原修改") }}
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="flat"
-              rounded="lg"
-              prepend-icon="$save"
-              :loading="saving"
-              :disabled="!isDirty"
-              @click="saveConfig"
-            >
-              {{ "保存并热生效" }}
-            </v-btn>
-          </div>
-        </div>
-
+        <SaveBar :scope="scope" :busy="saving" :changes="changeLabels"
+          @save="saveConfig" @discard="discardChanges">
+          <p v-if="!library && providerPanel?.dirty">包含正在编辑的供应商</p>
+        </SaveBar>
+        <v-alert v-if="!library && activeSection==='sessions'" type="info" variant="tonal" density="compact">会话绑定与名单操作立即生效</v-alert>
+        <v-alert v-if="saveError" type="error" variant="tonal" closable @click:close="saveError=''">{{saveError}}</v-alert>
         <v-alert v-if="!library && renames.size" type="info" variant="tonal">
           <div v-for="[oldName, newName] in renames" :key="oldName">
             {{ oldName }} → {{ newName }} ·
@@ -94,7 +63,7 @@
           :model-value="draft.prompt_templates"
           :models="templateModels"
           :busy="saving"
-          :persist="saveTemplates"
+          :persist="stageTemplates"
           @shortcut="addShortcut"
           @generate="emit('generate', $event)"
         />
@@ -103,14 +72,14 @@
             ref="providerPanel"
             @rename="rememberRename"
             @models="openModels"
-            v-if="activeSection === 'providers'"
+            v-show="activeSection === 'providers'"
             v-model="draft.api_providers"
             :schema="schema"
           />
 
           <ModelManagementPanel
             :initial-provider="modelFilter"
-            v-else-if="['models', 'routing'].includes(activeSection)"
+            v-if="['models', 'routing'].includes(activeSection)"
             :section="activeSection"
             :config="draft"
             :schema="schema"
@@ -126,7 +95,7 @@
           />
 
           <GeneralConfigPanel
-            v-else
+            v-else-if="activeSection !== 'providers'"
             :section="activeSection"
             :config="draft"
             :available-models="draftAvailableModels"
@@ -141,6 +110,8 @@
 
 <script setup>
 import { computed, provide, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import SaveBar from "../components/common/SaveBar.vue";
+import { copy, draftSections, libraryKey, mergeLibrary } from "../composables/configDraft.mjs";
 import { apiGet, apiPost } from "../api";
 import { t } from "../i18n";
 import ConflictDialog from "../components/config/ConflictDialog.vue";
@@ -179,6 +150,7 @@ const chatProviders = ref([]);
 
 function createEmptyConfig() {
   return {
+    models: {},
     shortcuts: [],
     enable_llm_tool: ["生图工具", "预设查询工具", "生图任务工具"],
     api_providers: [],
@@ -308,10 +280,22 @@ const changes = computed(() => {
   );
 });
 const here = (key) => (key === "prompt_templates") === Boolean(library.value);
-const isDirty = computed(
-  () =>
-    (!library.value && providerPanel.value?.dirty) || changes.value.some(here),
-);
+const saveError = ref("");
+const scope = computed(() => ({preset:"预设",persona:"人设"})[library.value] || "配置");
+const modified = computed(() => {
+  if (!loaded.value) return [];
+  const result = draftSections(JSON.parse(savedSnapshot.value),draft.value);
+  if (providerPanel.value?.dirty && !result.includes("providers")) result.push("providers");
+  return result;
+});
+const changeLabels = computed(() => {
+  if (!loaded.value) return [];
+  if (library.value) {
+    const k = libraryKey(library.value);
+    return JSON.stringify(draft.value.prompt_templates[k]) === JSON.stringify(JSON.parse(savedSnapshot.value).prompt_templates[k]) ? [] : [scope.value];
+  }
+  return sections.value.filter(s=>modified.value.includes(s.value)).map(s=>s.label);
+});
 const hasDraft = computed(() =>
   Boolean(
     templates.value?.editing ||
@@ -483,12 +467,18 @@ function openModels(name) {
 function selectSection(section) {
   modelFilter.value = "";
   if (section === activeSection.value) return;
-  if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
+  if (providerPanel.value?.dirty) providerPanel.value.saveEditor(true);
   activeSection.value = section;
 }
 
 function discardChanges() {
   if (!savedSnapshot.value) {
+    return;
+  }
+  saveError.value = "";
+  if (library.value) {
+    const key = libraryKey(library.value);
+    draft.value.prompt_templates[key] = JSON.parse(savedSnapshot.value).prompt_templates[key];
     return;
   }
   renames.value.clear();
@@ -533,39 +523,38 @@ async function saveSections(payload) {
   }
 }
 
-async function saveTemplates(value) {
+function stageTemplates(value) {
   if (saving.value) return false;
-  saving.value = true;
-  try {
-    const snapshot = JSON.parse(savedSnapshot.value);
-    const data = await saveSections({
-      base: { prompt_templates: snapshot.prompt_templates },
-      config: { prompt_templates: value },
-    });
-    snapshot.prompt_templates = mergeConfig(data.config).prompt_templates;
-    draft.value.prompt_templates = snapshot.prompt_templates;
-    savedSnapshot.value = JSON.stringify(snapshot);
-    availableModels.value = data.available_models || [];
-    emit("config-saved");
-    return true;
-  } catch (error) {
-    notify(error.message || "保存模板失败", "error");
-    return false;
-  } finally {
-    saving.value = false;
-  }
+  draft.value.prompt_templates = value;
+  return true;
 }
 
 async function saveConfig() {
-  if (
-    !library.value &&
-    providerPanel.value?.dirty &&
-    !providerPanel.value.saveEditor()
-  )
+  if (saving.value) return;
+  saveError.value = "";
+  const kind = library.value;
+  if (!kind && providerPanel.value?.dirty && !providerPanel.value.saveEditor()) {
+    activeSection.value = "providers";
     return;
+  }
   saving.value = true;
   try {
     const snapshot = JSON.parse(savedSnapshot.value);
+    if (kind) {
+      const key = libraryKey(kind);
+      const base = snapshot.prompt_templates;
+      const data = await saveSections({
+        base: {prompt_templates:base},
+        config: {prompt_templates:{...base,[key]:draft.value.prompt_templates[key]}},
+      });
+      const {next,saved} = mergeLibrary(base,draft.value.prompt_templates,mergeConfig(data.config).prompt_templates,key);
+      snapshot.prompt_templates = saved;
+      draft.value.prompt_templates = next;
+      savedSnapshot.value = JSON.stringify(snapshot);
+      notify(kind === "preset" ? "预设已保存" : "人设已保存");
+      emit("config-saved");
+      return;
+    }
     if (!library.value) {
       for (const provider of draft.value.api_providers) {
         for (const [model, row] of Object.entries(
@@ -580,6 +569,7 @@ async function saveConfig() {
       }
     }
     const keys = changes.value.filter(here);
+    const submitted = copy(draft.value);
     const pick = (obj) =>
       Object.fromEntries(keys.map((key) => [key, obj[key]]));
     const data = await saveSections({
@@ -595,7 +585,12 @@ async function saveConfig() {
     const next = mergeConfig(data.config);
     const saved = JSON.parse(JSON.stringify(next));
     // Preserve both the draft and its original conflict baseline across workspaces.
-    for (const key of changes.value.filter((key) => !keys.includes(key))) {
+    for (const key of changes.value) {
+      if (JSON.stringify(submitted[key]) !== JSON.stringify(draft.value[key])) {
+        next[key] = draft.value[key];
+        continue;
+      }
+      if (keys.includes(key)) continue;
       next[key] = draft.value[key];
       saved[key] = snapshot[key];
     }
@@ -607,7 +602,11 @@ async function saveConfig() {
     notify(t("config.saved", "配置已保存并热生效"));
     emit("config-saved");
   } catch (error) {
-    notify(error?.message || t("error.generic", "操作失败"), "error");
+    saveError.value = error?.message || "保存失败，已保留草稿";
+    if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
+    else if (/快捷指令/.test(saveError.value)) activeSection.value = "tools";
+    else if (/供应商/.test(saveError.value)) activeSection.value = "providers";
+    notify(saveError.value, "error");
   } finally {
     saving.value = false;
   }
@@ -761,23 +760,7 @@ watch(
   gap: 20px;
 }
 
-.save-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 14px 20px;
-  position: sticky;
-  top: 12px;
-  z-index: 4;
-}
-
-.save-bar__actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
+.draft-dot {color:rgb(var(--v-theme-primary));font-size:10px}
 
 @media (max-width: 920px) {
   .config-layout {
