@@ -58,6 +58,7 @@ const labels = {
   auto_gif: "自动识别 GIF",
   enable_streaming: "流式请求",
   api_keys: "API 密钥",
+  workflow_file: "工作流文件",
   available_models: "接入模型",
   model_profiles: "模型配置",
   model_cache: "模型候选",

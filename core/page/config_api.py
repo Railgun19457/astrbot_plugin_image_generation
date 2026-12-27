@@ -12,6 +12,7 @@ from typing import Any
 from astrbot.api import logger
 from astrbot.api.web import PluginUploadFile, error_response, json_response, request
 
+from ..adapters.providers.comfyui_adapter import parse_comfyui_workflow_json
 from ..config.store import load_provider_templates
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..oauth.codex_oauth import validate_provider_id
@@ -20,21 +21,34 @@ from .model_fetcher import fetch_provider_models
 
 LOG = log_prefix("PageConfig")
 CONFIG_PREVIEW_MAX_BYTES = 12 * 1024 * 1024
+WORKFLOW_UPLOAD_MAX_BYTES = 5 * 1024 * 1024
 CONFIG_UPLOAD_FOLDERS: dict[str, str] = {
     "preset": "prompt_templates/preset_templates/preset_image",
     "persona": "prompt_templates/personas/persona_image",
+    "comfyui_workflow": "api_providers/comfyui/workflow_file",
 }
 
 
-def _sanitize_upload_filename(raw_name: str, fallback_ext: str) -> str:
+def _sanitize_upload_filename(
+    raw_name: str,
+    fallback_ext: str,
+    *,
+    allowed_exts: set[str] | frozenset[str] | None = None,
+    default_stem: str = "ref",
+) -> str:
     """Produce a safe filesystem filename preserving valid extensions."""
     name = Path(str(raw_name or "")).name.strip()
     stem = Path(name).stem if name else ""
     ext = Path(name).suffix.lower() if name else ""
     safe_stem = re.sub(r"[^0-9A-Za-z_\-\u4e00-\u9fff]+", "_", stem).strip("_")
     if not safe_stem:
-        safe_stem = "ref"
-    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+        safe_stem = default_stem
+    valid_exts = (
+        allowed_exts
+        if allowed_exts is not None
+        else {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+    )
+    if ext not in valid_exts:
         ext = fallback_ext
     return f"{safe_stem[:48]}{ext}"
 
@@ -393,7 +407,7 @@ class PageConfigMixin:
         )
 
     async def page_upload_config_file(self, kind: str = "preset"):
-        """Upload one preset or persona reference image into AstrBot config storage."""
+        """Upload one config asset (reference image or ComfyUI workflow JSON)."""
         normalized_kind = str(kind or "preset").strip().lower()
         folder = CONFIG_UPLOAD_FOLDERS.get(normalized_kind)
         if not folder:
@@ -407,9 +421,55 @@ class PageConfigMixin:
             return error_response("缺少上传文件", status_code=400)
 
         data = await upload.read()
-        max_mb = self.plugin.config_manager.usage_settings.max_image_size_mb
         if not data:
             return error_response("上传文件为空", status_code=400)
+
+        if normalized_kind == "comfyui_workflow":
+            if len(data) > WORKFLOW_UPLOAD_MAX_BYTES:
+                max_mb = WORKFLOW_UPLOAD_MAX_BYTES // (1024 * 1024)
+                return error_response(
+                    f"工作流文件超过大小限制 ({max_mb}MB)", status_code=400
+                )
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return error_response(
+                    "工作流文件必须是 UTF-8 编码的 JSON", status_code=400
+                )
+            workflow, parse_error = parse_comfyui_workflow_json(text)
+            if parse_error or workflow is None:
+                return error_response(
+                    parse_error or "工作流 JSON 格式无效", status_code=400
+                )
+
+            base_name = _sanitize_upload_filename(
+                upload.filename or "",
+                ".json",
+                allowed_exts={".json"},
+                default_stem="workflow",
+            )
+            digest = hashlib.md5(data).hexdigest()[:8]
+            filename = f"{Path(base_name).stem}_{digest}.json"
+            rel_path = f"files/{folder}/{filename}"
+            target_path = (self.plugin.data_dir / rel_path).resolve()
+            try:
+                target_path.relative_to(self.plugin.data_dir.resolve())
+            except ValueError:
+                return error_response("上传路径无效", status_code=400)
+
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_bytes(data)
+            return json_response(
+                {
+                    "ok": True,
+                    "path": rel_path,
+                    "filename": filename,
+                    "size": len(data),
+                    "node_count": len(workflow),
+                }
+            )
+
+        max_mb = self.plugin.config_manager.usage_settings.max_image_size_mb
         if len(data) > max_mb * 1024 * 1024:
             return error_response(f"参考图超过大小限制 ({max_mb}MB)", status_code=400)
 

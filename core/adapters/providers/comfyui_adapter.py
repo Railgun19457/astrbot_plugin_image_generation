@@ -62,6 +62,44 @@ MEGAPIXELS_BY_RESOLUTION = {
 }
 
 
+def parse_comfyui_workflow_json(
+    text: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Parse and validate a ComfyUI API-format workflow JSON document.
+
+    Args:
+        text: Raw JSON string of the workflow file.
+
+    Returns:
+        Tuple of ``(workflow_dict, error_message)``.
+    """
+    try:
+        workflow = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return None, f"工作流 JSON 解析失败: {exc}"
+
+    if not isinstance(workflow, dict) or not workflow:
+        return None, "工作流不是有效的节点对象"
+
+    if isinstance(workflow.get("nodes"), list) and isinstance(
+        workflow.get("links"), list
+    ):
+        return (
+            None,
+            "检测到 ComfyUI 界面工作流格式，请在 ComfyUI 中选择「导出（API）」获取 API 格式 JSON",
+        )
+
+    for node_id, node in workflow.items():
+        if (
+            not isinstance(node, dict)
+            or not isinstance(node.get("class_type"), str)
+            or not isinstance(node.get("inputs"), dict)
+        ):
+            return None, f"工作流节点 {node_id} 格式无效（需为 API 格式工作流）"
+
+    return workflow, None
+
+
 class ComfyUIAdapter(BaseImageAdapter):
     """Run a user-provided ComfyUI API workflow over HTTP."""
 
@@ -141,24 +179,9 @@ class ComfyUIAdapter(BaseImageAdapter):
             )
         source = str(path)
 
-        try:
-            workflow = json.loads(text)
-        except json.JSONDecodeError as exc:
-            return None, (
-                f"工作流 JSON 解析失败（{self.WORKFLOW_ERROR_PREFIX}）: {exc}"
-            )
-
-        if not isinstance(workflow, dict) or not workflow:
-            return None, f"工作流不是有效的节点对象（{self.WORKFLOW_ERROR_PREFIX}）"
-        for node_id, node in workflow.items():
-            if (
-                not isinstance(node, dict)
-                or not isinstance(node.get("class_type"), str)
-                or not isinstance(node.get("inputs"), dict)
-            ):
-                return None, (
-                    f"工作流节点 {node_id} 格式无效（{self.WORKFLOW_ERROR_PREFIX}）"
-                )
+        workflow, parse_error = parse_comfyui_workflow_json(text)
+        if parse_error:
+            return None, f"{parse_error}（{self.WORKFLOW_ERROR_PREFIX}）"
 
         logger.debug(
             f"{self._get_log_prefix()} 已加载 ComfyUI 工作流: "

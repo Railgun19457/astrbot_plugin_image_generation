@@ -123,7 +123,7 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "/page/config/files/upload/<kind>",
                 self.page_upload_config_file,
                 ["POST"],
-                "Upload preset/persona reference image from Dashboard Page",
+                "Upload config asset (reference image or ComfyUI workflow JSON) from Dashboard Page",
             ),
             (
                 "/page/config/files/preview",
