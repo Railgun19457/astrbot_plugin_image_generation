@@ -211,15 +211,45 @@ export function summarize(base, draft) {
         visit(a?.[k], b?.[k], [...path, k]);
       return;
     }
-    const title = labelFor(path).replace(/^api_providers/, "供应商");
+    const title =
+      path.join(".") === "generation.model"
+        ? "路由与回退 / 默认模型"
+        : labelFor(path).replace(/^api_providers/, "供应商");
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
+      if (key === "strategy")
+        return v === "priority" ? "能力和优先级" : "提示词与模型标签";
+      if (key === "failures" && Array.isArray(v))
+        return (
+          v
+            .map(
+              (k) =>
+                ({
+                  network: "连接或超时",
+                  limit: "请求限流",
+                  server: "服务异常",
+                  other: "其他可回退错误",
+                })[k] || k,
+            )
+            .join("、") || "无"
+        );
       if (object(v))
         return key === "model_cache" ? "已刷新" : v.target || "已配置";
       if (typeof v === "boolean") return v ? "开启" : "关闭";
-      if (provider && key === "available_models" && Array.isArray(v))
-        return v.join("、") || "无";
+      if (
+        provider &&
+        typeof v === "string" &&
+        [
+          "logical_id",
+          "default_size",
+          "size_policy",
+          "references",
+          "retry_policy",
+          "output_format",
+        ].includes(key)
+      )
+        return v || "空";
       if (
         provider &&
         (typeof v === "number" ||
