@@ -45,13 +45,14 @@ export function modelOptions(config, exactOnly = false) {
       title:
         (g.defaults.display_name ? g.defaults.display_name + " · " : "") + g.id,
       value: g.id,
-      subtitle: "按优先级选择供应商",props:{disabled:!g.channels.some(c=>c.enabled)},
+      subtitle: "按优先级选择供应商",
+      props: { disabled: !g.channels.some((c) => c.enabled) },
     }));
   const exact = groups.flatMap((g) =>
     g.channels.map((c) => ({
       title: c.key,
       value: c.key,
-      subtitle: "指定渠道 · " + g.id,
+      subtitle: "指定供应商 · " + g.id,
       props: { disabled: !c.enabled },
     })),
   );
@@ -80,7 +81,11 @@ export function references(config, sessions = []) {
         item.preset_name ? "preset" : "persona",
       );
   for (const s of config.shortcuts)
-    add(s.parameters?.model, "指令 · " + s.aliases.join("、"), "shortcuts");
+    add(
+      s.parameters?.model,
+      "指令 · " + s.aliases.filter(Boolean).join("、"),
+      "shortcuts",
+    );
   for (const key of config.model_routing.fallback_models)
     add(key, "全局回退", "routing");
   for (const [source, targets] of Object.entries(

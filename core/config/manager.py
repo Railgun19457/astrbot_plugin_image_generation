@@ -852,10 +852,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     @property
     def available_models(self) -> list[str]:
         """Return all configured selectable models in `provider/model` format."""
-        return self._build_model_choices(
+        ordered = self._build_model_choices(
             self._all_provider_configs,
             model_order=self._plugin_config.model_routing_settings.model_order,
         )
+        return [key for key in ordered if self.catalog[key]["enabled"]]
 
     @property
     def all_provider_configs(self) -> list[AdapterConfig]:

@@ -28,6 +28,11 @@
           </div>
           <h3 class="mt-4 mb-2">候选模型</h3>
           <div class="d-flex flex-wrap ga-2">
+            <span
+              v-if="!candidates.length"
+              class="text-medium-emphasis align-self-center"
+              >请在模型配置中开启「参与自动路由」</span
+            >
             <v-chip v-for="g in candidates" :key="g.id">{{ g.id }}</v-chip>
             <v-btn variant="text" color="primary" @click="$emit('models')"
               >管理模型</v-btn
@@ -51,7 +56,7 @@
         <h2 class="section-title mb-2">
           故障回退
           <HelpTip
-            text="指令或模板明确指定渠道时锁定该渠道。明确指定逻辑模型时仅切换同组渠道。受理状态不明时停止重试。"
+            text="指令或模板指定供应商时锁定该供应商，仅指定模型时可切换同模型供应商。受理状态不明时停止重试。"
           />
         </h2>
         <div class="d-flex flex-wrap ga-4">
@@ -100,16 +105,16 @@
             </h3>
             <ModelSelector
               v-model="source"
-              :options="channels"
-              label="主渠道"
-              placeholder="选择要设置的主渠道"
+              :options="modelOptions(config, true)"
+              label="主供应商模型"
+              placeholder="选择供应商模型"
             />
             <OrderedModels
               v-if="source"
               class="mt-3"
               :options="channels.filter((o) => o.value !== source)"
               :model-value="routing.model_fallbacks[source] || []"
-              label="添加专属备用渠道"
+              label="添加专属备用模型"
               @update:model-value="setChain"
             />
             <div

@@ -2,17 +2,15 @@
   <section class="stat-card panel-card">
     <div class="card-head compact">
       <div>
-        <h2 class="section-title">自动选模试算</h2>
-        <p class="section-subtitle">
-          按当前草稿检查能力与排序，不请求供应商，不消耗额度。实际调用仍需有效密钥。
-        </p>
+        <h2 class="section-title">路由试算</h2>
       </div>
       <v-btn variant="tonal" color="primary" :loading="busy" @click="preview"
         >试算</v-btn
       >
     </div>
     <div class="cfg-grid">
-      <FormField kind="text-field"
+      <FormField
+        kind="text-field"
         v-model="query.prompt"
         variant="outlined"
         density="comfortable"
@@ -20,7 +18,8 @@
         hide-details
         @keyup.enter="preview"
       />
-      <FormField kind="text-field"
+      <FormField
+        kind="text-field"
         v-model.number="query.references"
         variant="outlined"
         density="comfortable"
@@ -29,7 +28,8 @@
         min="0"
         hide-details
       />
-      <FormField kind="select"
+      <FormField
+        kind="select"
         v-model="query.ratio"
         :items="ASPECT_RATIOS"
         label="宽高比"
@@ -37,7 +37,8 @@
         density="comfortable"
         hide-details
       />
-      <FormField kind="select"
+      <FormField
+        kind="select"
         v-model="query.resolution"
         :items="RESOLUTIONS"
         label="分辨率"
@@ -111,7 +112,8 @@ async function preview() {
   error.value = "";
   try {
     const data = await apiPost("page/routing/preview", {
-      providers: props.config.api_providers, models: props.config.models,
+      providers: props.config.api_providers,
+      models: props.config.models,
       routing: props.config.model_routing,
       query: { ...query, current: props.config.generation.model },
     });

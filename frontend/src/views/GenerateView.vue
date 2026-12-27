@@ -429,7 +429,7 @@ const modelOptions = computed(() => {
  return [
    {title:"跟随模板或默认模型 · "+inheritedModel.value,value:""},
    ...[...groups.values()].map(id=>({title:id,value:id,subtitle:"逻辑模型"})),
-   ...Object.keys(channels).map(key=>({title:key,value:key,subtitle:"指定渠道"})),
+   ...Object.keys(channels).map(key=>({title:key,value:key,subtitle:"指定供应商"})),
  ];
 });
 const modelHint = computed(() =>

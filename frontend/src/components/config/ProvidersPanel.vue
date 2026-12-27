@@ -118,19 +118,6 @@
           </div>
 
           <div
-            v-if="(item.capability_options || []).length"
-            class="provider-card__chips"
-          >
-            <span
-              v-for="cap in item.capability_options"
-              :key="cap"
-              class="cap-pill"
-            >
-              {{ cap }}
-            </span>
-          </div>
-
-          <div
             v-if="(item.available_models || []).length"
             class="provider-card__models"
           >
@@ -217,6 +204,16 @@
             <div>
               <h3 class="section-title">基础连接</h3>
             </div>
+            <v-btn
+              variant="text"
+              color="primary"
+              :disabled="
+                remote.loading ||
+                (editor.templateKey === 'codex_oauth' && !canFetchCodexModels)
+              "
+              @click="fetchRemoteModels(true)"
+              >测试列表连接</v-btn
+            >
           </div>
 
           <div class="editor-grid">
@@ -457,7 +454,7 @@
                 :disabled="
                   editor.templateKey === 'codex_oauth' && !canFetchCodexModels
                 "
-                @click="fetchRemoteModels"
+                @click="fetchRemoteModels()"
               >
                 刷新模型
               </v-btn>
@@ -466,17 +463,29 @@
 
           <FormField
             kind="combobox"
+            class="model-picker"
+            aria-label="搜索或输入模型 ID"
             :model-value="editor.form.available_models"
             multiple
             chips
             closable-chips
             :items="remote.models.map((m) => m.id)"
             :return-object="false"
+            :hide-selected="false"
             :delimiters="[',', '，']"
             placeholder="搜索或输入模型 ID"
             @update:model-value="setModels"
             @paste="pasteModels"
           >
+            <template #item="{ props: option, item }"
+              ><v-list-item
+                v-bind="option"
+                :subtitle="
+                  editor.form.available_models?.includes(item.value)
+                    ? '已接入'
+                    : undefined
+                "
+            /></template>
             <template #chip="{ props, item }"
               ><v-chip
                 v-bind="props"
@@ -592,13 +601,11 @@
                 v-else-if="fieldMeta(key).type === 'bool'"
                 class="setting-switch-card"
               >
-                <div class="setting-switch-card__text">
+                <div class="d-flex ga-2 align-center">
                   <div class="setting-switch-card__title">
                     {{ fieldLabel(key, key) }}
                   </div>
-                  <div v-if="fieldHint(key)" class="setting-switch-card__desc">
-                    {{ fieldHint(key) }}
-                  </div>
+                  <HelpTip v-if="fieldHint(key)" :text="fieldHint(key)" />
                 </div>
                 <v-switch
                   v-model="editor.form[key]"
@@ -759,6 +766,7 @@
 </template>
 
 <script setup>
+import HelpTip from "../common/HelpTip.vue";
 import ProviderKeys from "./ProviderKeys.vue";
 import { useProviderDiscovery } from "../../composables/useProviderDiscovery";
 import DeleteButton from "../common/DeleteButton.vue";
@@ -801,7 +809,7 @@ function removalText(provider) {
   return (
     "将从草稿中删除供应商「" +
     provider.name +
-    "」及其渠道。" +
+    "」及其模型关联。" +
     (labels.length ? "关联配置：" + labels.join("、") : "保存前可撤销。")
   );
 }
@@ -1128,9 +1136,24 @@ const dirty = computed(
     editor.open &&
     (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value),
 );
+function providerDraft() {
+  const result = JSON.parse(JSON.stringify(editor.form));
+  if (editor.index >= 0 && originalForm.value) {
+    const original = JSON.parse(originalForm.value);
+    const stored = providers.value[editor.index];
+    for (const k of Object.keys(result)) {
+      if (
+        !Object.hasOwn(stored, k) &&
+        JSON.stringify(result[k]) === JSON.stringify(original[k])
+      )
+        delete result[k];
+    }
+  }
+  return result;
+}
 const preview = computed(() => {
   const result = [...providers.value];
-  result[editor.index < 0 ? result.length : editor.index] = editor.form;
+  result[editor.index < 0 ? result.length : editor.index] = providerDraft();
   return result;
 });
 defineExpose({ preview, dirty, saveEditor, closeEditor });
@@ -1224,7 +1247,7 @@ function saveEditor(silent = false) {
     if (!silent) notify("请检查供应商名称、JSON 格式或等待加载结束", "error");
     return false;
   }
-  const cleaned = JSON.parse(JSON.stringify(editor.form));
+  const cleaned = providerDraft();
   cleaned.name = String(cleaned.name || "").trim();
   if (cleaned.__template_key === "codex_oauth") {
     cleaned.controller_model = String(cleaned.controller_model || "").trim();
@@ -1405,22 +1428,24 @@ function saveEditor(silent = false) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.provider-card__chips,
 .provider-card__models {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
 
-.cap-pill {
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  background: rgba(var(--v-theme-on-surface), 0.06);
-  color: var(--stats-muted);
+.model-picker :deep(.v-field__input) {
+  max-height: 220px;
+  overflow: auto;
 }
-
+.model-picker :deep(.v-chip__content) {
+  overflow: hidden;
+  display: block;
+  text-overflow: ellipsis;
+}
 .model-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 4px 10px;
   border-radius: 8px;
   font-size: 12.5px;

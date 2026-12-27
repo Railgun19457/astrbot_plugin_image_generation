@@ -329,7 +329,7 @@
             </ConfigField>
 
             <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
-              <ModelSelector v-model="editor.model" :config="config" label="模型或指定渠道" placeholder="跟随会话或默认模型" />
+              <ModelSelector v-model="editor.model" :config="config" label="模型或指定供应商" placeholder="跟随会话或默认模型" />
             </ConfigField>
             <ConfigField
               :label="editor.kind === 'preset' ? '预设提示词' : '人设描述'"
@@ -487,7 +487,7 @@ defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) 
 const notify = inject("notify", () => {});
 
 const emit = defineEmits(["generate","shortcut"]);
-const bindingPolicy = "使用逻辑模型可按策略切换渠道，供应商/模型固定渠道";
+const bindingPolicy = "使用逻辑模型可按策略切换供应商，供应商/模型固定供应商";
 const activeKind = ref(props.kind);
 watch(() => props.kind, kind => switchKind(kind));
 const keyword = ref("");

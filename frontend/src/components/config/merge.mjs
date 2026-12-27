@@ -34,6 +34,22 @@ const labels = {
   default_resolution: "默认分辨率",
   default_aspect_ratio: "默认宽高比",
   model_routing: "路由与回退",
+  max_attempts: "最多尝试组合数",
+  failures: "回退错误类型",
+  strategy: "自动路由策略",
+  logical_id: "逻辑模型",
+  retry_policy: "重试策略",
+  retry_count: "额外重试次数",
+  min_interval_ms: "最短提交间隔",
+  max_requests: "并发请求数",
+  max_retry_attempts: "重试次数",
+  proxy: "代理地址",
+  discovery_json: "模型列表端点",
+  size_policy: "尺寸策略",
+  default_size: "默认像素尺寸",
+  output_format: "输出格式",
+  auto_gif: "自动识别 GIF",
+  enable_streaming: "流式请求",
   api_keys: "API 密钥",
   available_models: "接入模型",
   model_profiles: "模型配置",
@@ -88,7 +104,42 @@ export function summarize(base, draft) {
   function visit(a, b, path) {
     if (equal(a, b)) return;
     const key = path.at(-1);
+    if (
+      path[0] === "api_providers" &&
+      path.length === 3 &&
+      key === "discovered_ids"
+    )
+      return;
+    if (
+      path[0] === "api_providers" &&
+      path.length === 3 &&
+      key === "cache_time"
+    ) {
+      rows.push({
+        label: "供应商 / " + path[1] + " / 模型列表",
+        before: "已刷新",
+        after: "已刷新",
+      });
+      return;
+    }
     const provider = path[0] === "api_providers";
+    if (
+      provider &&
+      key === "available_models" &&
+      Array.isArray(a) &&
+      Array.isArray(b)
+    ) {
+      const removed = a.filter((v) => !b.includes(v)),
+        added = b.filter((v) => !a.includes(v));
+      if (removed.length || added.length) {
+        const label = "供应商 / " + path[1] + " / 接入模型";
+        if (removed.length)
+          rows.push({ label, before: removed.join("、"), after: "未设置" });
+        if (added.length)
+          rows.push({ label, before: "未设置", after: added.join("、") });
+        return;
+      }
+    }
     const name =
       key === "shortcuts"
         ? (r) => (r.aliases?.length ? "/" + r.aliases.join("、/") : "")
@@ -117,6 +168,12 @@ export function summarize(base, draft) {
       path.length > 2 &&
       ![
         "available_models",
+        "max_requests",
+        "max_retry_attempts",
+        "retry_policy",
+        "output_format",
+        "auto_gif",
+        "enable_streaming",
         "timeout",
         "model_profiles",
         "priority",
@@ -163,6 +220,12 @@ export function summarize(base, draft) {
       if (typeof v === "boolean") return v ? "开启" : "关闭";
       if (provider && key === "available_models" && Array.isArray(v))
         return v.join("、") || "无";
+      if (
+        provider &&
+        (typeof v === "number" ||
+          (Array.isArray(v) && v.every((x) => typeof x === "string")))
+      )
+        return Array.isArray(v) ? v.join("、") || "无" : String(v);
       const text = describe(path, v);
       return text === "内容已隐藏"
         ? text

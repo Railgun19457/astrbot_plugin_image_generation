@@ -23,7 +23,7 @@ export function useProviderDiscovery(
     remote.models = [];
   }
 
-  async function fetchRemoteModels() {
+  async function fetchRemoteModels(testOnly = false) {
     const version = getVersion();
     remote.loading = true;
     remote.error = "";
@@ -32,6 +32,10 @@ export function useProviderDiscovery(
         provider: editor.form,
       });
       if (getVersion() !== version) return;
+      if (testOnly) {
+        notify("模型列表连接成功");
+        return;
+      }
       if (editor.templateKey === "codex_oauth" && codexAuth.status) {
         codexAuth.status.discovered_models = res.discovered_models || [];
         codexAuth.status.default_controller_model =

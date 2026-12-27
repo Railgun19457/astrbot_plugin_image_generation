@@ -21,12 +21,13 @@
           />
           <v-switch
             :model-value="row.enabled ?? true"
-            label="启用供应商"
+            label="启用此关联"
             @update:model-value="set('enabled', $event)"
           />
           <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
           <LogicalFields
             class="all-fields"
+            :defaults="defaults"
             override
             :row="row"
             @update="
@@ -51,7 +52,12 @@
 <script setup>
 import { computed } from "vue";
 import LogicalFields from "./LogicalFields.vue";
-const props = defineProps({ form: Object, id: String, groups: Array });
+const props = defineProps({
+  form: Object,
+  id: String,
+  groups: Array,
+  defaults: Object,
+});
 const field = {
   density: "comfortable",
   variant: "outlined",

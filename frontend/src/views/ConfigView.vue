@@ -87,25 +87,33 @@
           @save="saveConfig"
           @discard="discardChanges"
         >
-          <div
-            v-for="(row, index) in previewChanges"
-            :key="index"
-            class="py-3 border-b"
-            style="overflow-wrap: anywhere"
-          >
-            <strong>{{ row.label }}</strong>
-            <div v-if="row.before === row.after" class="text-medium-emphasis">
-              已更新
-            </div>
-            <div v-else class="d-flex flex-wrap align-center ga-2 mt-1">
-              <span v-if="row.before !== '未设置'" class="text-error">{{
-                row.before
-              }}</span>
-              <span v-if="row.after === '未设置'">已移除</span>
-              <template v-else
-                ><span>{{ row.before === "未设置" ? "新增" : "→" }}</span
-                ><span class="text-success">{{ row.after }}</span></template
-              >
+          <p class="text-medium-emphasis mb-2">
+            共 {{ previewChanges.length }} 项变更
+          </p>
+          <div v-for="group in changeGroups" :key="group.name" class="mb-5">
+            <h3 class="text-subtitle-1 font-weight-bold text-primary">
+              {{ group.name }}
+            </h3>
+            <div
+              v-for="(row, index) in group.rows"
+              :key="index"
+              class="py-3 border-b"
+              style="overflow-wrap: anywhere"
+            >
+              <strong>{{ row.label }}</strong>
+              <div v-if="row.before === row.after" class="text-medium-emphasis">
+                已更新
+              </div>
+              <div v-else class="d-flex flex-wrap align-center ga-2 mt-1">
+                <span v-if="row.before !== '未设置'" class="text-error">{{
+                  row.before
+                }}</span>
+                <span v-if="row.after === '未设置'">已移除</span>
+                <template v-else
+                  ><span>{{ row.before === "未设置" ? "新增" : "→" }}</span
+                  ><span class="text-success">{{ row.after }}</span></template
+                >
+              </div>
             </div>
           </div>
         </SaveBar>
@@ -180,6 +188,7 @@
           />
 
           <ModelsPanel
+            ref="modelsPanel"
             v-show="activeSection === 'models'"
             :config="draft"
             :sessions="knownSessions"
@@ -441,6 +450,17 @@ const previewChanges = computed(() => {
   }
   return summarize(before, next);
 });
+const changeGroups = computed(() => {
+  const groups = new Map();
+  for (const row of previewChanges.value) {
+    const parts = row.label.split(" / ");
+    const label = parts.pop(),
+      name = parts.join(" · ") || scope.value;
+    if (!groups.has(name)) groups.set(name, { name, rows: [] });
+    groups.get(name).rows.push({ ...row, label });
+  }
+  return [...groups.values()];
+});
 const saveError = ref("");
 const scope = computed(
   () => ({ preset: "预设", persona: "人设" })[library.value] || "配置",
@@ -692,6 +712,7 @@ async function loadConfig() {
   }
 }
 
+const modelsPanel = ref(null);
 const modelFilter = ref("");
 function jump(page) {
   if (["preset", "persona"].includes(page)) emit("configure", page);
@@ -705,6 +726,7 @@ function selectSection(section) {
   modelFilter.value = "";
   if (section === activeSection.value) return;
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
+  if (section === "models") modelsPanel.value?.list();
   activeSection.value = section;
 }
 

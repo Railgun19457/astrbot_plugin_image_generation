@@ -7,7 +7,7 @@
       :items="available"
       :model-value="null"
       placeholder="选择需要单独设置的属性"
-      @update:model-value="(k) => extra.add(k)"
+      @update:model-value="addOverride"
       class="mb-4"
     />
     <div v-for="section in sections" :key="section.title">
@@ -186,6 +186,10 @@ function restore() {
     : groups.slice(1))
     for (const k of group.fields) delete next[k];
   emit("update", next);
+}
+function addOverride(k) {
+  extra.add(k);
+  if (k in flags) set(k, props.defaults[k] ?? false);
 }
 function set(k, v) {
   const next = { ...props.row };

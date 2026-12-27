@@ -140,7 +140,9 @@
             @dragstart="drag = i"
             @dragend="drag = -1"
             @dragover.prevent
-            @drop.prevent="drag >= 0 && moveChannel(current, drag, i - drag)"
+            @drop.prevent="
+              drag >= 0 && drag !== i && moveChannel(current, drag, i - drag)
+            "
           >
             <span>{{ i + 1 }}</span>
             <div class="channel-name">
@@ -184,6 +186,7 @@
           </div>
         </section>
         <ChannelComparison
+          :key="current.channels.map((c) => c.priority).join()"
           v-if="current.channels.length && !selected"
           :model="current.id"
           :providers="config.api_providers"
@@ -228,8 +231,8 @@
           renaming ? "修改逻辑模型 ID" : "添加模型"
         }}</v-card-title>
         <v-card-text v-if="renaming">
-          <p>{{ renaming.id }} · {{ renaming.channels.length }} 个渠道</p>
-          <p>保存时同步更新逻辑模型引用，指定渠道保持原绑定。</p>
+          <p>{{ renaming.id }} · {{ renaming.channels.length }} 个模型关联</p>
+          <p>保存时同步更新逻辑模型引用，已指定供应商的配置保留原绑定。</p>
           <div v-for="(r, i) in links(renaming)" :key="i">{{ r.label }}</div>
         </v-card-text>
         <v-card-text
@@ -257,7 +260,7 @@
       :model-value="!!selected"
       max-width="860"
       scrollable
-      @update:model-value="selected = null"
+      @update:model-value="undoChannel"
     >
       <v-card v-if="selected" class="ig-dialog-card">
         <v-card-title>供应商配置 · {{ selected.key }}</v-card-title>
@@ -280,15 +283,24 @@
               >{{ r.label }}</v-chip
             >
           </v-alert>
+          <FormField
+            kind="combobox"
+            class="mb-4"
+            label="实际请求模型 ID"
+            v-model="requestId"
+            :items="(selected.provider.model_cache || []).map((m) => m.id)"
+            :error-messages="requestError" />
           <ModelProfile
             :form="selected.provider"
             :id="selected.upstream"
             :groups="groups"
+            :defaults="selectedDefaults"
         /></v-card-text>
         <v-card-actions
           ><v-btn @click="undoChannel">撤销本次编辑</v-btn><v-spacer /><v-btn
             color="primary"
-            @click="selected = null"
+            :disabled="!!requestError"
+            @click="finishChannel"
             >完成</v-btn
           ></v-card-actions
         >
@@ -380,12 +392,14 @@ function defaultsFor(
   return {
     text_to_image: caps.includes("文生图") || caps.includes("text_to_image"),
     references: refs ? "optional" : "none",
-    edit: refs,
+    edit:
+      (group.defaults.references ?? (refs ? "optional" : "none")) !== "none",
     gif:
       p.__template_key === "openai" &&
       (p.auto_gif === true || p.output_format === "gif"),
     selectable: true,
     auto_select: false,
+    size_policy: p.__template_key === "custom_http" ? "nearest" : "strict",
     ...p.model_cache?.find((m) => m.id === c?.upstream)?.capabilities,
   };
 }
@@ -446,6 +460,13 @@ function startNaming(group = null) {
   newId.value = group?.id || "";
   creating.value = true;
 }
+defineExpose({
+  list() {
+    common.value = "";
+    filter.value = null;
+    query.value = "";
+  },
+});
 function editCommon(group) {
   page.value = "basic";
   previous.value = Object.hasOwn(props.config.models, group.id)
@@ -458,8 +479,50 @@ function undoCommon() {
   else updateCommon(previous.value);
   common.value = "";
 }
+watch(
+  () => props.config,
+  () => {
+    if (current.value) editCommon(current.value);
+  },
+);
 const channelBefore = ref(null);
+const requestId = ref("");
+const requestError = computed(() => {
+  const id = requestId.value?.trim(),
+    c = selected.value;
+  if (!c || id === c.upstream) return "";
+  if (!id) return "请填写模型 ID";
+  if (c.provider.available_models.includes(id)) return "已接入此 ID";
+  if (channelLinks.value.some((r) => r.value === c.key))
+    return "请先解除对原供应商模型的直接引用";
+  return "";
+});
+const selectedDefaults = ref({});
+function finishChannel() {
+  const c = selected.value,
+    id = requestId.value.trim();
+  if (requestError.value) return;
+  if (id !== c.upstream) {
+    const p = c.provider;
+    const profiles = { ...p.model_profiles };
+    const next = {
+      ...profiles[c.upstream],
+      logical_id: profiles[c.upstream]?.logical_id || common.value,
+    };
+    delete profiles[c.upstream];
+    p.model_profiles = { ...profiles, [id]: next };
+    p.available_models = p.available_models.map((m) =>
+      m === c.upstream ? id : m,
+    );
+  }
+  selected.value = null;
+}
 function editChannel(c) {
+  requestId.value = c.upstream;
+  selectedDefaults.value = {
+    ...defaultsFor(current.value, c),
+    ...current.value.defaults,
+  };
   channelBefore.value = c.provider.model_profiles
     ? clone(c.provider.model_profiles)
     : null;
