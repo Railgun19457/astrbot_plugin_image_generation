@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .v1 import config, credentials, tasks
+from .v2 import config as config_v2
 
 
 def write_atomic(path: Path, content: bytes):
@@ -56,7 +57,9 @@ def migrate(directory: Path, panel=None):
         version = data.get("schema_version", 0)
         if "schema_version" in data and version == 0:
             raise ValueError(f"{name} 版本无效")
-        if type(version) is not int or version not in (0, 1):
+        if type(version) is not int or version not in (
+            (0, 1, 2) if schema is config else (0, 1)
+        ):
             raise ValueError(f"{name} 版本不受支持")
         if version == 0:
             data = (
@@ -64,6 +67,10 @@ def migrate(directory: Path, panel=None):
                 if schema is config
                 else schema.upgrade(data)
             )
+        if schema is config and version < 2:
+            config.validate(data)
+            data = config_v2.upgrade(data)
+        if version == 0 or (schema is config and version == 1):
             changes.append((path, original, data))
         schema.validate(data)
     for path, original, _ in changes:

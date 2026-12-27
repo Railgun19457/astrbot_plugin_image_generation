@@ -63,7 +63,7 @@ def extension_defaults(row):
     return result
 
 
-def model_row(provider, model):
+def model_row(provider, model, *, sources=None):
     manual = provider.extra.get("model_profiles", {}).get(model, {})
     if not isinstance(manual, dict):
         raise ModelConfigError("模型配置应为对象")
@@ -83,7 +83,53 @@ def model_row(provider, model):
         )
     ):
         remote = {"enabled": False}
-    return {**remote, **manual}
+    logical = manual.get("logical_id") or model
+    if not isinstance(logical, str):
+        raise ModelConfigError("逻辑模型 ID 应为文本")
+    shared = provider.extra.get("_logical_defaults", {}).get(
+        logical.strip().casefold(), {}
+    )
+    row = {**remote, **shared, **manual}
+    if sources is not None:
+        sources.update({k: "远端发现" for k in remote})
+        sources.update({k: "逻辑模型" for k in shared})
+        sources.update({k: "本地覆盖" for k in manual})
+    for key in ("enabled", "edit", "gif", "text_to_image"):
+        if remote.get(key) is False and key not in manual:
+            row[key] = False
+            if sources is not None:
+                sources[key] = "远端发现"
+    for field in ("max_refs", "min_refs"):
+        limit = remote.get(field)
+        if type(limit) is int and limit > 0 and field in shared and field not in manual:
+            value = shared[field]
+            if type(value) is not int:
+                raise ModelConfigError("参考图限制须为整数")
+            if (field == "max_refs" and (not value or value > limit)) or (
+                field == "min_refs" and value < limit
+            ):
+                row[field] = limit
+                if sources is not None:
+                    sources[field] = "远端发现"
+    for field in ("aspect_ratios", "resolutions", "sizes"):
+        if remote.get(field) and shared.get(field) and field not in manual:
+            allowed = [v for v in shared[field] if v in remote[field]]
+            if not allowed:
+                raise ModelConfigError(f"{model} 的 {field} 与远端能力无交集")
+            row[field] = allowed
+            if sources is not None and allowed != shared[field]:
+                sources[field] = "逻辑模型与远端交集"
+    if remote.get("references") == "none" and "references" not in manual:
+        for key, value in {
+            "references": "none",
+            "edit": False,
+            "min_refs": 0,
+            "max_refs": 0,
+        }.items():
+            row[key] = value
+            if sources is not None:
+                sources[key] = "远端发现"
+    return row
 
 
 def profiles(providers):
@@ -94,7 +140,8 @@ def profiles(providers):
             raise ModelConfigError("model_profiles 应为按模型 ID 索引的对象")
         for model in provider.available_models:
             key = f"{provider.name}/{model}" if provider.name else model
-            row = model_row(provider, model)
+            sources = {}
+            row = model_row(provider, model, sources=sources)
             if not isinstance(row, dict):
                 raise ModelConfigError(f"{key} 模型配置应为对象")
             data = {"parameters": list(extension_defaults(row))}
@@ -184,14 +231,10 @@ def profiles(providers):
             )
             manual = rows.get(model, {})
             data["capability_sources"] = {
-                field: (
-                    "本地覆盖"
-                    if field in manual
-                    else "远端发现"
-                    if field in row
-                    else "供应商默认"
-                )
+                field: sources.get(field, "供应商默认")
                 for field in (
+                    "min_refs",
+                    "max_refs",
                     "references",
                     "text_to_image",
                     "edit",

@@ -300,7 +300,9 @@ class PageConfigMixin:
 
         body = await request.json(default={})
         try:
-            catalog = self.plugin.config_manager.draft_catalog(body["providers"])
+            catalog = self.plugin.config_manager.draft_catalog(
+                body["providers"], body.get("models")
+            )
             if body.get("compare"):
                 # Return only the effective, non-credential fields for this model.
                 fields = (
@@ -310,6 +312,9 @@ class PageConfigMixin:
                     "edit",
                     "gif",
                     "sizes",
+                    "min_refs",
+                    "aspect_ratios",
+                    "resolutions",
                     "max_refs",
                     "priority",
                     "auto_select",

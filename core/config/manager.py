@@ -11,6 +11,7 @@ from astrbot.core.config.astrbot_config import AstrBotConfig
 
 from ..oauth import CodexOAuthStore
 from ..routing.catalog import profiles
+from ..routing.logical import model_defaults
 from ..shared.constants import (
     ALL_LLM_TOOLS,
     ALL_RESULT_INFO_ITEMS,
@@ -168,9 +169,13 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         api_providers_raw = self._page_settings.get("api_providers", [])
 
         fallback_runtime_cfg = generation_runtime_cfg or gen_cfg
-        inputs = (api_providers_raw, fallback_runtime_cfg)
+        inputs = (
+            api_providers_raw,
+            fallback_runtime_cfg,
+            self._page_settings.get("models", {}),
+        )
         if getattr(self, "_provider_inputs", None) != inputs:
-            providers = self._load_provider_configs(*inputs)
+            providers = self._configured_providers(*inputs)
             catalog = profiles(providers)
             self._provider_inputs = copy.deepcopy(inputs)
             self._all_provider_configs = providers
@@ -630,8 +635,17 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for key in PAGE_CONFIG_KEYS
         }
 
-    def draft_catalog(self, providers):
-        return profiles(self._load_provider_configs(providers, {}))
+    def _configured_providers(self, raw, runtime, models):
+        providers = self._load_provider_configs(raw, runtime)
+        defaults = model_defaults(models)
+        for provider in providers:
+            provider.extra["_logical_defaults"] = defaults
+        return providers
+
+    def draft_catalog(self, providers, models=None):
+        if models is None:
+            models = self._page_settings.get("models", {})
+        return profiles(self._configured_providers(providers, {}, models))
 
     def save_full_config(self, incoming: dict[str, Any], *, sessions=None) -> None:
         """Save configuration edits from the Dashboard Page."""
@@ -646,7 +660,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             if isinstance(item, dict):
                 validate_http(item)
         self._validate_page_settings(next_page)
-        catalog = self.draft_catalog(next_page["api_providers"])
+        catalog = self.draft_catalog(
+            next_page["api_providers"], next_page.get("models", {})
+        )
         routing = self._parse_model_routing_settings(next_page["model_routing"])
         if sessions is not None:
             from ..routing.preview import check_removed

@@ -297,6 +297,9 @@ class GenerationService:
                     for m in cfg.extra.get("model_cache", [])
                 )
                 or cfg.extra.get("model_profiles", {}).get(cfg.model)
+                or cfg.extra.get("_logical_defaults", {}).get(
+                    profile["logical_id"].casefold()
+                )
             ):
                 reason = incompatible(
                     profile,

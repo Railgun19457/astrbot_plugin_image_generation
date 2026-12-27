@@ -48,6 +48,7 @@ from .models import GenerationSettings, UsageSettings
 LOG = log_prefix("Config")
 
 PAGE_CONFIG_KEYS: tuple[str, ...] = (
+    "models",
     "api_providers",
     "generation",
     "generation_runtime",
@@ -94,6 +95,7 @@ def default_page_settings() -> dict[str, Any]:
     """
     return {
         "enable_llm_tool": list(DEFAULT_ENABLED_LLM_TOOLS),
+        "models": {},
         "api_providers": [],
         "generation": {
             "agent_delivery": True,
@@ -206,7 +208,7 @@ class PageSettingsStore:
         if not self.exists():
             self.save()
         loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
-        if loaded.pop("schema_version", None) != 1:
+        if loaded.pop("schema_version", None) != 2:
             raise ValueError("配置需要迁移或版本过高")
         self.data = _merge_defaults(default_page_settings(), loaded)
         return self.data
@@ -216,7 +218,7 @@ class PageSettingsStore:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.file_path.with_suffix(".json.tmp")
         tmp_path.write_text(
-            json.dumps({**self.data, "schema_version": 1}, ensure_ascii=False, indent=2)
+            json.dumps({**self.data, "schema_version": 2}, ensure_ascii=False, indent=2)
             + "\n",
             encoding="utf-8",
         )

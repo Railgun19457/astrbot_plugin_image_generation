@@ -49,7 +49,7 @@ def validate(data):
         if field in data and not isinstance(data[field], type(default)):
             raise TypeError(f"{field} 配置格式无效")
     rules = data.get("model_routing", {}).get("model_fallbacks", {})
-    if data.get("schema_version") == 1 and (
+    if data.get("schema_version") in (1, 2) and (
         not isinstance(rules, dict)
         or not all(
             isinstance(k, str)
