@@ -390,27 +390,55 @@ let formInitialized = false;
 
 const presets = computed(() => props.pluginState?.presets || []);
 const personas = computed(() => props.pluginState?.personas || []);
-const maxImageCount = computed(() => props.pluginState?.max_image_count || 8);
+const maxImageCount = computed(() => props.pluginState?.max_image_count || 10);
+
 // Capability flags follow the model picked in the form; the active model only
 // acts as the fallback while the model list is unavailable.
 const inheritedModel = computed(() => {
-  for (const [names, items] of [[selectedPresets.value, presets.value], [selectedPersonas.value, personas.value]]) {
+  for (const [names, items] of [
+    [selectedPresets.value, presets.value],
+    [selectedPersonas.value, personas.value],
+  ]) {
     for (const name of names) {
-      const bound = items.find(item => item.name === name)?.model;
+      const bound = items.find((item) => item.name === name)?.model;
       if (bound) return bound;
     }
   }
   return props.pluginState?.current_model || "";
 });
-const selectedModelCapabilities = computed(() => {
- const key=form.model || inheritedModel.value;
- const state=props.pluginState || {};
- const caps=state.model_capabilities || {};
- if(caps[key])return caps[key];
- const matches=Object.entries(state.model_channels||{}).filter(([,id])=>id.toLowerCase()===key.toLowerCase() || state.routes?.[key]).map(([channel])=>caps[channel]).filter(Boolean);
- if(!matches.length)return state;
- return Object.fromEntries(Object.keys(matches[0]).map(field=>[field,matches.some(c=>c[field])]));
+
+const inheritedModelLabel = computed(() => {
+  const key = inheritedModel.value;
+  if (!key) return "未配置";
+  const state = props.pluginState || {};
+  return (
+    state.routes?.[key]?.display_name ||
+    state.model_names?.[key] ||
+    key
+  );
 });
+
+const selectedModelCapabilities = computed(() => {
+  const key = form.model || inheritedModel.value;
+  const state = props.pluginState || {};
+  const caps = state.model_capabilities || {};
+  if (caps[key]) return caps[key];
+  const matches = Object.entries(state.model_channels || {})
+    .filter(
+      ([, id]) =>
+        id.toLowerCase() === key.toLowerCase() || Boolean(state.routes?.[key]),
+    )
+    .map(([channel]) => caps[channel])
+    .filter(Boolean);
+  if (!matches.length) return state;
+  return Object.fromEntries(
+    Object.keys(matches[0]).map((field) => [
+      field,
+      matches.some((c) => c[field]),
+    ]),
+  );
+});
+
 const supportsAspectRatio = computed(
   () => selectedModelCapabilities.value?.supports_aspect_ratio !== false,
 );
@@ -422,16 +450,46 @@ const supportsImageToImage = computed(
 );
 
 const modelOptions = computed(() => {
- const state=props.pluginState || {};
- const channels=state.model_channels || Object.fromEntries((state.available_models||[]).map(key=>[key,""]));
- const groups=new Map();
- for(const id of Object.values(channels)) if(id)groups.set(id.toLowerCase(),id);
- return [
-   {title:"跟随模板或默认模型 · "+inheritedModel.value,value:""},
-   ...Object.entries(state.routes||{}).map(([value,r])=>({value,title:r.display_name,subtitle:"自动路由 · "+value.slice(7)})),
-   ...[...groups.values()].map(id=>({title:state.model_names?.[Object.keys(channels).find(k=>channels[k]===id)]||id,value:id,subtitle:"逻辑模型"})),
-   ...Object.keys(channels).map(key=>({title:state.model_names?.[key]?key.split("/")[0]+" / "+state.model_names[key]:key,value:key,subtitle:"指定供应商"})),
- ];
+  const state = props.pluginState || {};
+  const channels =
+    state.model_channels ||
+    Object.fromEntries((state.available_models || []).map((key) => [key, ""]));
+  const groups = new Map();
+  for (const [channel, id] of Object.entries(channels)) {
+    if (id && !groups.has(id.toLowerCase())) {
+      groups.set(id.toLowerCase(), { id, sample: channel });
+    }
+  }
+  const routes = Object.entries(state.routes || {}).map(([value, r]) => ({
+    value,
+    title: r.display_name || value.slice(7),
+    subtitle: "自动路由 · " + value.slice(7),
+    group: "route",
+    route: true,
+  }));
+  const logical = [...groups.values()].map(({ id, sample }) => ({
+    title: state.model_names?.[sample] || id,
+    value: id,
+    subtitle: "按优先级选择供应商",
+    group: "logical",
+  }));
+  const exact = Object.keys(channels).map((key) => ({
+    title: state.model_names?.[key]
+      ? key.split("/")[0] + " / " + state.model_names[key]
+      : key,
+    value: key,
+    subtitle: "指定供应商",
+    group: "exact",
+  }));
+  return [
+    {
+      title: "跟随模板或默认模型 · " + inheritedModelLabel.value,
+      value: "",
+    },
+    ...routes,
+    ...logical,
+    ...exact,
+  ];
 });
 const modelHint = computed(() =>
   modelOptions.value.length ? "" : t("form.noModels", "使用当前配置模型"),
@@ -552,6 +610,7 @@ async function submit() {
     }
     notify(t("message.taskSubmitted", "任务已提交"));
     form.prompt = "";
+    form.gif = false;
     releaseUploadPreviews(uploads.value);
     uploads.value = [];
     selectedPresets.value = [];

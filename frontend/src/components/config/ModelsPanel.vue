@@ -367,7 +367,15 @@
             @update:model-value="toggleLink"
         /></v-card-title>
         <v-card-text>
-          <div class="d-flex align-center justify-end mb-2"><RefMenu :items="channelLinks" @jump="selected=null;emit('jump',$event)"/></div><FormField
+          <div class="d-flex align-center justify-end mb-2">
+            <RefMenu
+              :items="channelLinks"
+              @jump="
+                finishChannel();
+                if (!selected) emit('jump', $event);
+              "
+            />
+          </div><FormField
             kind="combobox"
             class="mb-4"
             label="实际请求模型 ID"
@@ -522,10 +530,11 @@ function badges(g) {
 }
 const refs = computed(() => references(props.config, props.sessions));
 function links(g) {
+  const idFold = g.id.toLowerCase();
+  const keys = new Set(g.channels.map((c) => c.key.toLowerCase()));
   return refs.value.filter(
     (r) =>
-      r.value.toLowerCase() === g.id.toLowerCase() ||
-      g.channels.some((c) => c.key === r.value),
+      r.value.toLowerCase() === idFold || keys.has(r.value.toLowerCase()),
   );
 }
 const filtered = computed(() =>
@@ -643,14 +652,18 @@ function undoChannel() {
   selected.value = null;
 }
 const duplicate = computed(() => {
-  const id = newId.value.toLowerCase();
-  return (
+  const id = newId.value.trim().toLowerCase();
+  const selfFold = renaming.value?.id?.toLowerCase() || "";
+  if (
     ["自动", "auto", "__proto__", "constructor", "prototype"].includes(id) ||
-    groups.value.some(
-      (g) =>
-        g.id.toLowerCase() === id ||
-        g.channels.some((c) => c.key.toLowerCase() === id),
-    )
+    id.startsWith("@route/")
+  ) {
+    return true;
+  }
+  return groups.value.some(
+    (g) =>
+      (g.id.toLowerCase() === id && g.id.toLowerCase() !== selfFold) ||
+      g.channels.some((c) => c.key.toLowerCase() === id),
   );
 });
 function updateCommon(row) {

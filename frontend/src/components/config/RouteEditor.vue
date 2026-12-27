@@ -297,12 +297,13 @@ function add() {
 function duplicateRoute(routeId) {
   const src = routing.value.routes[routeId];
   if (!src) return;
-  let copyId = `${routeId}_copy`;
+  const stem = routeId.slice(0, 52);
+  let copyId = `${stem}_copy`;
   const existing = new Set(
     Object.keys(routing.value.routes).map((k) => k.toLowerCase()),
   );
   for (let i = 2; existing.has(copyId.toLowerCase()); i += 1) {
-    copyId = `${routeId}_copy_${i}`;
+    copyId = `${stem}_copy_${i}`;
   }
   const cloned = JSON.parse(JSON.stringify(src));
   cloned.display_name = (src.display_name || routeId) + " 副本";

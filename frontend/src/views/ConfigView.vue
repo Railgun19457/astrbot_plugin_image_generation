@@ -138,8 +138,8 @@
           <div v-for="[oldName, newName] in renames" :key="oldName">
             {{ oldName }} → {{ newName }} ·
             {{
-              knownSessions.filter((s) =>
-                s.session_model?.startsWith(oldName + "/"),
+              Object.values(sessionModelsDraft).filter((m) =>
+                String(m || "").startsWith(oldName + "/"),
               ).length
             }}
             个会话绑定
@@ -215,7 +215,6 @@
             :config="draft"
             :session-models="sessionModelsDraft"
             :known-sessions="knownSessions"
-            :available-models="availableModels"
             :choices="modelOptions(draft)"
             :current-model="draft.generation.model || currentModel"
             @update:session-models="sessionModelsDraft = $event"
@@ -226,7 +225,6 @@
             v-else-if="!['providers', 'models'].includes(activeSection)"
             :section="activeSection"
             :config="draft"
-            :available-models="draftAvailableModels"
             :known-sessions="knownSessions"
             :chat-providers="chatProviders"
           />
@@ -263,6 +261,10 @@ import { useConfigSave } from "../composables/useConfigSave.js";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
 import ModelsPanel from "../components/config/ModelsPanel.vue";
 import RoutingPanel from "../components/config/RoutingPanel.vue";
+import {
+  DEFAULT_NON_RETRYABLE_KEYWORDS,
+  FAILURE_KINDS,
+} from "../constants/options.mjs";
 import {
   modelGroups,
   modelOptions,
@@ -346,13 +348,15 @@ function createEmptyConfig() {
     },
     generation_runtime: {
       timeout: 180,
-      retry_interval_ms:0,retry_errors:["limit","network","server","other"],max_retry_attempts: 3,
+      retry_interval_ms: 0,
+      retry_errors: ["limit", "network", "server", "other"],
+      max_retry_attempts: 3,
       debug_request_logging: false,
       show_user_error_details: false,
       non_retryable_status_codes: [400, 401, 403, 404, 405, 422],
-      non_retryable_error_keywords: [],
+      non_retryable_error_keywords: [...DEFAULT_NON_RETRYABLE_KEYWORDS],
       max_concurrent_tasks: 3,
-      max_running_generation_tasks: 3,
+      max_running_generation_tasks: 1,
       max_queued_generation_tasks: 20,
     },
     user_limits: {
@@ -400,8 +404,8 @@ function createEmptyConfig() {
     model_routing: {
       routes: {},
       max_attempts: 0,
-      model_failures:["limit","network","server","other","unavailable"],failures: ["limit", "network", "server", "other","unavailable"],
-
+      model_failures: FAILURE_KINDS.map((f) => f.value),
+      failures: FAILURE_KINDS.map((f) => f.value),
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
       fallback_models: [],
@@ -518,8 +522,9 @@ const changeLabels = computed(() => {
       ? []
       : [scope.value];
   }
+  const activeParents = new Set(modified.value.map(parent));
   return sections.value
-    .filter((s) => modified.value.includes(s.value))
+    .filter((s) => activeParents.has(s.value))
     .map((s) => s.label);
 });
 const hasDraft = computed(() =>
@@ -533,7 +538,9 @@ const hasDraft = computed(() =>
 );
 
 const templateModels = computed(() =>
-  modelOptions(draft.value).map((o) => o.value),
+  modelOptions(draft.value)
+    .filter((o) => !o.props?.disabled)
+    .map((o) => o.value),
 );
 const returnPage = ref("");
 function useTemplate(entry) {
@@ -560,46 +567,6 @@ function addShortcut(parameters) {
 }
 provide("addShortcut", addShortcut);
 
-const draftAvailableModels = computed(() => {
-  const natural = [];
-  const seen = new Set();
-  for (const provider of draft.value.api_providers || []) {
-    const providerName = String(provider?.name || "").trim();
-    for (const model of provider?.available_models || []) {
-      const m = String(model || "").trim();
-      if (!m) {
-        continue;
-      }
-      const key = providerName ? `${providerName}/${m}` : m;
-      if (!seen.has(key)) {
-        seen.add(key);
-        natural.push(key);
-      }
-    }
-  }
-  if (!natural.length) {
-    return availableModels.value;
-  }
-  const order = draft.value.model_routing?.model_order || [];
-  if (!order.length) {
-    return natural;
-  }
-  const ordered = [];
-  const placed = new Set();
-  for (const key of order) {
-    if (seen.has(key) && !placed.has(key)) {
-      placed.add(key);
-      ordered.push(key);
-    }
-  }
-  for (const key of natural) {
-    if (!placed.has(key)) {
-      ordered.push(key);
-    }
-  }
-  return ordered;
-});
-
 const sections = computed(() => [
   {
     value: "providers",
@@ -612,12 +579,6 @@ const sections = computed(() => [
     label: t("config.nav.models", "模型管理"),
     icon: "$swap",
     badge: modelGroups(draft.value).length || null,
-  },
-  {
-    value: "auto",
-    label: "自动路由",
-    icon: "$swap",
-    badge: null,
   },
   {
     value: "routing",
@@ -636,12 +597,6 @@ const sections = computed(() => [
     label: t("config.nav.limits", "使用限制"),
     icon: "$users",
     badge: null,
-  },
-  {
-    value: "shortcuts",
-    label: "快捷指令",
-    icon: "$tools",
-    badge: draft.value.shortcuts.length || null,
   },
   {
     value: "tools",
@@ -692,18 +647,22 @@ function renameLogical(from, to) {
   const original =
     [...logicalRenames.value].find(([, name]) => name === from)?.[0] ?? from;
   const saved = JSON.parse(savedSnapshot.value);
-  if (modelGroups(saved).some((g) => g.id === original)) {
+  if (
+    modelGroups(saved).some(
+      (g) => g.id.toLowerCase() === original.toLowerCase(),
+    )
+  ) {
     if (original === to) logicalRenames.value.delete(original);
     else logicalRenames.value.set(original, to);
   }
   const move = (v) => (v?.toLowerCase() === from.toLowerCase() ? to : v);
   draft.value.generation.model = move(draft.value.generation.model);
   const routing = draft.value.model_routing;
-  for(const r of Object.values(routing.routes)){
-    if(r.fallback)r.fallback=move(r.fallback)
-    for(const {settings:s} of r.nodes){
-      if(s?.model)s.model=move(s.model)
-      if(s?.models)s.models=s.models.map(move)
+  for (const r of Object.values(routing.routes)) {
+    if (r.fallback) r.fallback = move(r.fallback);
+    for (const { settings: s } of r.nodes) {
+      if (s?.model) s.model = move(s.model);
+      if (s?.models) s.models = s.models.map(move);
     }
   }
   routing.fallback_models = routing.fallback_models.map(move);
@@ -713,12 +672,14 @@ function renameLogical(from, to) {
   }
   routing.model_fallbacks = nextFallbacks;
   for (const command of draft.value.shortcuts) {
-    if (command.parameters?.model?.toLowerCase() === from.toLowerCase())
+    if (command.parameters?.model?.toLowerCase() === from.toLowerCase()) {
       command.parameters.model = to;
+    }
   }
   for (const [umo, model] of Object.entries(sessionModelsDraft.value)) {
-    if (model?.toLowerCase() === from.toLowerCase())
+    if (model?.toLowerCase() === from.toLowerCase()) {
       sessionModelsDraft.value[umo] = to;
+    }
   }
 }
 const renames = ref(new Map());
@@ -927,6 +888,8 @@ async function saveConfig() {
       ),
     });
     if (!data.reloaded) {
+      const hadRename =
+        logicalRenames.value.size > 0 || renames.value.size > 0;
       for (const templates of [
         draft.value.prompt_templates,
         snapshot.prompt_templates,
@@ -942,12 +905,17 @@ async function saveConfig() {
           if (renamed) row.model = renamed[1];
           else
             for (const [old, name] of renames.value) {
-              if (row.model.startsWith(old + "/")) {
+              if (row.model.toLowerCase().startsWith(old.toLowerCase() + "/")) {
                 row.model = name + row.model.slice(old.length);
                 break;
               }
             }
         }
+      }
+      if (hadRename && serverBaseline.value.prompt_templates) {
+        serverBaseline.value.prompt_templates = copy(
+          data.config.prompt_templates,
+        );
       }
       submitted.prompt_templates = copy(draft.value.prompt_templates);
     }

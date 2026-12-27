@@ -60,12 +60,29 @@ import { computed } from "vue";
 import ConfigField from "./ConfigField.vue";
 
 const props = defineProps({ form: Object });
+function parseDiscovery(raw) {
+  try {
+    const parsed = JSON.parse(raw || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 const endpoint = computed({
-  get: () => JSON.parse(props.form.discovery_json || "{}").endpoint || "",
+  get: () => parseDiscovery(props.form.discovery_json).endpoint || "",
   set: (value) => {
-    const spec = JSON.parse(props.form.discovery_json || "{}");
-    props.form.discovery_json = value.trim()
-      ? JSON.stringify({ ...spec, endpoint: value.trim() })
+    const spec = parseDiscovery(props.form.discovery_json);
+    const trimmed = String(value || "").trim();
+    if (trimmed) {
+      spec.endpoint = trimmed;
+    } else {
+      delete spec.endpoint;
+    }
+    props.form.discovery_json = Object.keys(spec).length
+      ? JSON.stringify(spec)
       : "";
   },
 });

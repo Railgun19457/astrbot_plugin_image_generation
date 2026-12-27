@@ -1,3 +1,6 @@
+import { modelGroups } from "../../composables/modelCatalog.mjs";
+import { ROUTE_PREFIX } from "../../constants/options.mjs";
+
 export const types = {
   start: "开始",
   has_refs: "是否有参考图",
@@ -55,9 +58,6 @@ export const operations = {
   lt: "小于",
   lte: "至多",
   range: "范围",
-};
-export const templates = {
-  has_refs: "文生图与图生图",
 };
 export const uid = () => Math.random().toString(36).slice(2, 12);
 export function branch(t, values = []) {
@@ -153,56 +153,118 @@ export function layout(g) {
   return positions;
 }
 export function reachable(g, start) {
+  const nodes = new Map((g.nodes || []).map((n) => [n.id, n]));
+  const portSets = new Map(
+    (g.nodes || []).map((n) => [n.id, new Set(ports(n).map((p) => p.id))]),
+  );
   const found = new Set([start]);
-  for (let i = 0; i < g.nodes.length; i++)
-    for (const e of g.edges) if (found.has(e.source)) found.add(e.target);
+  for (let i = 0; i < (g.nodes || []).length; i++) {
+    for (const e of g.edges || []) {
+      if (
+        found.has(e.source) &&
+        nodes.has(e.target) &&
+        portSets.get(e.source)?.has(e.port)
+      ) {
+        found.add(e.target);
+      }
+    }
+  }
   return found;
 }
+
 export function checkRoutes(config) {
   const routing = config.model_routing;
-  const valid = new Set();
-  for (const p of config.api_providers)
-    for (const id of p.available_models || []) {
-      const row = p.model_profiles?.[id] || {};
-      if (row.enabled !== false) valid.add(row.logical_id || id);
-    }
-  for (const [id, g] of Object.entries(routing.routes)) {
+  const groups = modelGroups(config);
+  const valid = new Set(
+    groups
+      .filter((g) => g.channels.some((c) => c.enabled))
+      .map((g) => g.id.toLowerCase()),
+  );
+  const taken = new Set(
+    groups.flatMap((g) => [
+      g.id.toLowerCase(),
+      ...g.channels.map((c) => c.key.toLowerCase()),
+    ]),
+  );
+  for (const [id, g] of Object.entries(routing.routes || {})) {
     const fail = (m) => {
       throw Error("自动路由 " + id + " · " + m);
     };
-    const start = g.nodes.find((n) => n.type === "start");
-    if (!start || reachable(g, start.id).size !== g.nodes.length)
-      fail("存在孤立节点");
+    if (!/^[\p{L}\d_-]{1,64}$/u.test(id)) fail("路由 ID 无效");
+    const routeKey = (ROUTE_PREFIX + id).toLowerCase();
+    if (taken.has(routeKey)) fail("路由 ID 重复或与模型冲突");
+    taken.add(routeKey);
+
+    const nodes = g.nodes || [];
+    if (!nodes.length || nodes.length > 256) fail("节点数量超出允许范围");
+    const starts = nodes.filter((n) => n.type === "start");
+    if (starts.length !== 1) fail("必须且只能有一个开始节点");
+    const start = starts[0];
+    if (reachable(g, start.id).size !== nodes.length) fail("存在孤立节点");
     if (
       !g.fallback &&
-      !g.nodes.some((n) => ["model", "reject"].includes(n.type))
+      !nodes.some((n) => ["model", "reject"].includes(n.type))
     )
       fail("请设置输出或兜底模型");
-    if (g.fallback && !valid.has(g.fallback)) fail("兜底模型不可用");
-    for (const n of g.nodes) {
+    if (g.fallback && !valid.has(String(g.fallback).toLowerCase()))
+      fail("兜底模型不可用");
+
+    for (const n of nodes) {
       const s = n.settings || {};
       if (
         n.type === "model" &&
-        (!s.models.length || s.models.some((k) => !valid.has(k)))
+        (!Array.isArray(s.models) ||
+          !s.models.length ||
+          s.models.some((k) => !valid.has(String(k || "").toLowerCase())))
       )
         fail("请选择可用模型");
-      if (n.type === "available" && !valid.has(s.model))
+      if (
+        n.type === "available" &&
+        !valid.has(String(s.model || "").toLowerCase())
+      )
         fail("请选择待判断的模型");
       if (s.branches) {
-        if (
-          !s.branches.length ||
-          s.branches.some((b) => b.values && !b.values.length)
-        )
-          fail("请填写分支条件");
-        if (
-          n.type === "weight" &&
-          (!s.branches.some((b) => b.weight > 0) ||
-            s.branches.some((b) => b.weight < 0))
-        )
-          fail("权重无效");
+        if (!Array.isArray(s.branches) || !s.branches.length || s.branches.length > 100)
+          fail("分支数量无效");
+        if (n.type === "weight") {
+          const validWeights = s.branches.every(
+            (b) =>
+              typeof b.weight === "number" &&
+              Number.isFinite(b.weight) &&
+              b.weight >= 0 &&
+              b.weight <= 1e9,
+          );
+          if (!validWeights || !s.branches.some((b) => b.weight > 0))
+            fail("权重无效");
+        } else if (numeric.includes(n.type)) {
+          for (const b of s.branches) {
+            if (
+              !Number.isInteger(b.value) ||
+              b.value < 0 ||
+              b.value > 1e9 ||
+              (b.op === "range" &&
+                (!Number.isInteger(b.max) ||
+                  b.max < b.value ||
+                  b.max > 1e9))
+            )
+              fail("数值条件无效（须为非负整数且范围上限不小于下限）");
+          }
+        } else {
+          if (
+            s.branches.some(
+              (b) =>
+                !Array.isArray(b.values) ||
+                !b.values.length ||
+                b.values.some((v) => typeof v !== "string" || !v.trim()),
+            )
+          )
+            fail("请填写有效的分支条件");
+        }
       }
     }
-    for (const e of g.edges)
-      if (reachable(g, e.target).has(e.source)) fail("不能循环连线");
+    for (const e of g.edges || []) {
+      if (e.target === start.id || reachable(g, e.target).has(e.source))
+        fail("不能循环连线");
+    }
   }
 }

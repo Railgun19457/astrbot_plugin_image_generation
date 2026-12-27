@@ -500,7 +500,7 @@
 
             <ConfigField
               label="使用限制权限（黑白名单）"
-              description="与左侧「使用限制」页中的黑白名单实时同步。"
+              description="保存配置后与左侧「使用限制」页同步生效。"
             >
               <FormField kind="select"
                 v-model="addDialog.access"
@@ -593,7 +593,6 @@ const props = defineProps({
   sessionModels: { type: Object, default: () => ({}) },
   knownSessions: { type: Array, default: () => [] },
   choices: { type: Array, default: () => [] },
-  availableModels: { type: Array, default: () => [] },
   currentModel: { type: String, default: "" },
 });
 
@@ -619,9 +618,21 @@ const addDialog = reactive({
 const selectedUmoSet = computed(() => new Set(selectedUmos.value));
 
 const choiceMap = computed(
-  () => new Map(props.choices.filter((o) => !o.header).map((o) => [o.value, o])),
+  () =>
+    new Map(
+      props.choices
+        .filter((o) => !o.header)
+        .map((o) => [String(o.value || "").toLowerCase(), o]),
+    ),
 );
-const validChoiceSet = computed(() => new Set(choiceMap.value.keys()));
+const validChoiceSet = computed(
+  () =>
+    new Set(
+      props.choices
+        .filter((o) => !o.header && !o.props?.disabled)
+        .map((o) => String(o.value || "").toLowerCase()),
+    ),
+);
 
 function parseUmoParts(umo) {
   const parts = String(umo || "").split(":");
@@ -668,7 +679,9 @@ const sessions = computed(() => {
   for (const item of map.values()) {
     const bound = String(props.sessionModels?.[item.umo] || "").trim();
     const is_override = Boolean(bound);
-    const is_override_valid = Boolean(bound && validChoiceSet.value.has(bound));
+    const is_override_valid = Boolean(
+      bound && validChoiceSet.value.has(bound.toLowerCase()),
+    );
     rows.push({
       ...item,
       session_model: bound,
@@ -824,14 +837,18 @@ function formatMessageType(raw) {
 
 function sessionSelectItems(session) {
   const currentLabel =
-    choiceMap.value.get(props.currentModel)?.title || props.currentModel;
+    choiceMap.value.get(String(props.currentModel || "").toLowerCase())?.title ||
+    props.currentModel;
   const defaultLabel = currentLabel
     ? t("config.sessions.followGlobalWithName", "跟随全局默认 ({model})", {
         model: currentLabel,
       })
     : t("config.sessions.followGlobal", "跟随全局默认");
   const items = [{ title: defaultLabel, value: "" }, ...props.choices];
-  if (session.session_model && !validChoiceSet.value.has(session.session_model)) {
+  if (
+    session.session_model &&
+    !validChoiceSet.value.has(session.session_model.toLowerCase())
+  ) {
     items.push({
       title: `${session.session_model} (${t("config.sessions.invalidShort", "已失效")})`,
       value: session.session_model,
@@ -951,7 +968,9 @@ function submitAddDialog() {
 function clearInvalid() {
   updateModels((next) => {
     for (const [umo, model] of Object.entries(next)) {
-      if (!validChoiceSet.value.has(model)) delete next[umo];
+      if (!validChoiceSet.value.has(String(model || "").toLowerCase())) {
+        delete next[umo];
+      }
     }
   });
 }

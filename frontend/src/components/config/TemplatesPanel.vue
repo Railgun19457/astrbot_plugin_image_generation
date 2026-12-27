@@ -229,14 +229,19 @@
                   {{ entry.imageCount ? entry.imageCount + " 张参考图" : "有参考图" }}
                 </span>
               </div>
-              <div v-if="entry.model" class="text-body-2 text-truncate" :title="entry.model">
-                <span v-if="!models.includes(entry.model)" class="text-warning">模型不可用 · </span>{{ entry.model }}
-
+              <div
+                v-if="entry.model"
+                class="text-body-2 text-truncate"
+                :title="modelLabel(config, entry.model)"
+              >
+                <span v-if="!hasModel(entry.model)" class="text-warning"
+                  >模型不可用 · </span
+                >{{ modelLabel(config, entry.model) }}
               </div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
                 {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
               </div>
-              <v-btn class="mt-2" variant="tonal" color="primary" size="small" :disabled="!entry.name || (!!entry.model && !models.includes(entry.model))"
+              <v-btn class="mt-2" variant="tonal" color="primary" size="small" :disabled="!entry.name || (!!entry.model && !hasModel(entry.model))"
                 @click="emit('generate', { kind: activeKind, name: entry.name })">带入生成</v-btn>
               <v-btn size="small" class="mt-2" variant="text" :disabled="!entry.name" @click="emit('shortcut',{[activeKind+'s']:[entry.name]})">创建快捷指令</v-btn>
             </div>
@@ -451,6 +456,7 @@
 <script setup>
 import EmptyState from "../common/EmptyState.vue";
 import ModelSelector from "../common/ModelSelector.vue";
+import { modelLabel } from "../../composables/modelCatalog.mjs";
 import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiGet, uploadFile } from "../../api";
@@ -600,12 +606,26 @@ const filteredItems = computed(() => {
     if (!q) {
       return true;
     }
-    return [item.name, item.prompt, item.aspectRatio, item.resolution]
+    return [
+      item.name,
+      item.prompt,
+      item.aspectRatio,
+      item.resolution,
+      item.model,
+      item.model ? modelLabel(props.config, item.model) : "",
+    ]
       .join(" ")
       .toLowerCase()
       .includes(q);
   });
 });
+
+const validModelSet = computed(
+  () => new Set((props.models || []).map((m) => String(m || "").toLowerCase())),
+);
+function hasModel(model) {
+  return validModelSet.value.has(String(model || "").toLowerCase());
+}
 
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)),

@@ -1,7 +1,12 @@
+import { ROUTE_PREFIX } from "../constants/options.mjs";
+
 const fold = (s) => s.trim().toLowerCase();
 
 export function modelGroups(config) {
   const groups = new Map();
+  const modelMap = new Map(
+    Object.entries(config.models || {}).map(([k, v]) => [fold(k), v]),
+  );
   function ensure(id) {
     const key = fold(id);
     if (!groups.has(key)) groups.set(key, { id, channels: [] });
@@ -9,16 +14,21 @@ export function modelGroups(config) {
   }
   for (const id of Object.keys(config.models || {})) ensure(id);
   const order = new Map(
-    config.model_routing.model_order.map((key, i) => [key, i]),
+    (config.model_routing?.model_order || []).map((key, i) => [key, i]),
   );
-  for (const provider of config.api_providers) {
+  for (const provider of config.api_providers || []) {
     for (const upstream of provider.available_models || []) {
       const key = provider.name + "/" + upstream;
       const row = provider.model_profiles?.[upstream] || {};
       const remote =
         provider.model_cache?.find((m) => m.id === upstream)?.capabilities ||
         {};
-      const group = ensure(row.logical_id?.trim() || upstream);
+      const logicalId = row.logical_id?.trim() || upstream;
+      const shared = modelMap.get(fold(logicalId)) || {};
+      const group = ensure(logicalId);
+      const effectiveEnabled =
+        row.enabled ??
+        (remote.enabled === false ? false : shared.enabled ?? remote.enabled ?? true);
       group.channels.push({
         key,
         provider,
@@ -26,13 +36,13 @@ export function modelGroups(config) {
         row,
         priority: row.priority ?? remote.priority ?? 0,
         order: order.get(key) ?? Infinity,
-        enabled: row.enabled ?? remote.enabled ?? true,
+        enabled: effectiveEnabled,
       });
     }
   }
   for (const group of groups.values()) {
     group.channels.sort((a, b) => b.priority - a.priority || a.order - b.order);
-    group.defaults = config.models[group.id] || {};
+    group.defaults = config.models?.[group.id] || modelMap.get(fold(group.id)) || {};
   }
   return [...groups.values()];
 }
@@ -85,7 +95,7 @@ export function modelOptions(config, exactOnly = false) {
     .map(({ _provider, _model, ...rest }) => rest);
   const routes = Object.entries(config.model_routing.routes || {}).map(
     ([id, r]) => ({
-      value: "@route/" + id,
+      value: ROUTE_PREFIX + id,
       title: r.display_name || id,
       subtitle: "自动路由 · " + id,
       route: true,

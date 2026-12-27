@@ -29,7 +29,22 @@ export function useConfigSave(conflicts, mergeConfig) {
           ([old, name]) => !names.has(old) && names.has(name),
         ),
       );
-      body = { ...body, base, config, provider_renames };
+      const logicalNames = new Set([
+        ...Object.keys(config.models || {}).map((k) => k.toLowerCase()),
+        ...(config.api_providers || []).flatMap((p) =>
+          (p.available_models || []).map((id) =>
+            (p.model_profiles?.[id]?.logical_id || id).trim().toLowerCase(),
+          ),
+        ),
+      ]);
+      const model_renames = Object.fromEntries(
+        Object.entries(body.model_renames || {}).filter(
+          ([old, nextName]) =>
+            !logicalNames.has(old.toLowerCase()) &&
+            logicalNames.has(nextName.toLowerCase()),
+        ),
+      );
+      body = { ...body, base, config, provider_renames, model_renames };
     }
   };
 }

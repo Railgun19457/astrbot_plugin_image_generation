@@ -169,18 +169,25 @@ async function preview() {
       routing: props.config.model_routing,
       query: {
         ...query,
+        count: Math.max(1, Number.parseInt(String(query.count ?? 1), 10) || 1),
+        references: Math.max(
+          0,
+          Number.parseInt(String(query.references ?? 0), 10) || 0,
+        ),
         route: props.routeId,
         default_ratio: props.config.generation.default_aspect_ratio,
         default_resolution: props.config.generation.default_resolution,
         merged: query.merged || query.prompt,
-        pixels: query.pixels.replace(/[X*×]/g, "x"),
+        pixels: String(query.pixels || "")
+          .trim()
+          .replace(/[X*×]/g, "x"),
       },
     });
     if (version === revision) rows.value = data.rows;
   } catch (e) {
     if (version === revision) error.value = e.message;
   } finally {
-    busy.value = false;
+    if (version === revision) busy.value = false;
   }
 }
 </script>

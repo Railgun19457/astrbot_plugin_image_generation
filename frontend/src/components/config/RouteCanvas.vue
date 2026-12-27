@@ -732,12 +732,27 @@ watch(expanded, () => fit());
 const past = ref([]);
 const future = ref([]);
 let restoring = "";
+let externalReset = false;
+
+watch(
+  () => props.graph,
+  (nextGraph, prevGraph) => {
+    if (nextGraph !== prevGraph && restoring === "") {
+      past.value = [];
+      future.value = [];
+      multi.value = [];
+      externalReset = true;
+    }
+  },
+);
 
 watch(
   () => JSON.stringify(props.graph),
   (newValue, old) => {
     trace.value = [];
-    if (newValue !== restoring) {
+    if (externalReset) {
+      externalReset = false;
+    } else if (newValue !== restoring) {
       past.value.push(old);
       if (past.value.length > 60) past.value.shift();
       future.value = [];
@@ -751,6 +766,7 @@ function travel(from, to) {
   if (!from.length) return;
   to.push(JSON.stringify(props.graph));
   restoring = from.pop();
+  multi.value = [];
   emit("replace", JSON.parse(restoring));
 }
 
@@ -863,6 +879,7 @@ function duplicate() {
       });
     }
   }
+  multi.value = [];
   fit();
 }
 
