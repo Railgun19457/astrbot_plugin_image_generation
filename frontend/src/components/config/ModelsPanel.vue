@@ -1,146 +1,231 @@
 <template>
   <div class="cfg-stack">
-    <section class="stat-card panel-card">
-      <div class="card-head">
-        <h2 class="section-title">模型管理</h2>
-        <v-btn
-          color="primary"
-          variant="tonal"
-          prepend-icon="$plus"
-          @click="startNaming()"
-          >新增逻辑模型</v-btn
+    <template v-if="!current"
+      ><section class="stat-card panel-card">
+        <div class="card-head">
+          <h2 class="section-title">模型管理</h2>
+          <v-btn
+            color="primary"
+            variant="tonal"
+            prepend-icon="$plus"
+            @click="startNaming()"
+            >添加模型</v-btn
+          >
+        </div>
+        <div class="cfg-grid">
+          <FormField
+            kind="text-field"
+            v-model="query"
+            label="搜索模型、别名或供应商"
+            clearable
+            hide-details
+          />
+          <FormField
+            kind="select"
+            v-model="filter"
+            label="供应商"
+            :items="config.api_providers.map((p) => p.name)"
+            clearable
+            hide-details
+          />
+        </div>
+      </section>
+      <div v-if="!filtered.length" class="stat-card panel-card empty-state">
+        {{ groups.length ? "没有匹配的模型" : "尚未接入模型" }}
+        <v-btn variant="text" color="primary" @click="emit('providers')"
+          >管理供应商</v-btn
         >
       </div>
-      <div class="cfg-grid">
-        <FormField kind="text-field"
-          v-model="query"
-          label="搜索模型、别名或渠道"
-          clearable
-          hide-details
-        />
-        <FormField kind="select"
-          v-model="filter"
-          label="供应商"
-          :items="config.api_providers.map((p) => p.name)"
-          clearable
-          hide-details
-        />
+      <div class="model-grid">
+        <button
+          v-for="group in filtered"
+          :key="group.id"
+          class="stat-card panel-card model-tile"
+          @click="editCommon(group)"
+        >
+          <strong class="text-h6">{{
+            group.defaults.display_name || group.id
+          }}</strong>
+          <div class="text-medium-emphasis">
+            {{
+              group.defaults.display_name
+                ? group.id
+                : group.channels.map((c) => c.provider.name).join(" · ") ||
+                  "未接入"
+            }}
+          </div>
+          <div class="d-flex flex-wrap ga-2 my-4">
+            <v-chip v-for="label in badges(group)" :key="label" size="small">{{
+              label
+            }}</v-chip>
+          </div>
+          <div class="d-flex justify-space-between mt-auto ga-2">
+            <span>{{
+              group.channels.length
+                ? group.channels.filter((c) => c.enabled).length +
+                  " / " +
+                  group.channels.length +
+                  " 个接入已启用"
+                : "未接入"
+            }}</span
+            ><span class="text-primary">模型配置 →</span>
+          </div>
+        </button>
       </div>
-    </section>
-    <div v-if="!filtered.length" class="stat-card panel-card empty-state">
-      {{ groups.length ? "没有匹配的模型" : "尚未接入模型" }}
-      <v-btn variant="text" color="primary" @click="emit('providers')"
-        >管理供应商</v-btn
-      >
-    </div>
-    <v-expansion-panels v-model="expanded" multiple>
-      <v-expansion-panel
-        v-for="group in filtered"
-        :key="group.id"
-        :value="group.id"
-        class="stat-card"
-      >
-        <v-expansion-panel-title>
-          <div class="model-heading">
-            <strong>{{ group.defaults.display_name || group.id }}</strong>
-            <span
-              v-if="group.defaults.display_name"
-              class="text-medium-emphasis"
-              >{{ group.id }}</span
+    </template>
+    <template v-else>
+      <section class="panel-card stat-card">
+        <div class="model-heading">
+          <v-btn variant="tonal" prepend-icon="$arrowLeft" @click="common = ''"
+            >返回模型</v-btn
+          >
+          <h2 class="section-title">
+            {{ current.defaults.display_name || current.id }}
+          </h2>
+          <v-spacer />
+          <DeleteButton
+            v-if="!current.channels.length"
+            label="删除模型"
+            confirm="删除未接入的模型和全部配置？"
+            @remove="
+              delete config.models[current.id];
+              common = '';
+            "
+          />
+        </div>
+        <v-tabs v-model="page" color="primary" class="mt-3"
+          ><v-tab value="basic">基础配置</v-tab
+          ><v-tab value="abilities">模型能力</v-tab
+          ><v-tab value="providers">供应商</v-tab></v-tabs
+        >
+      </section>
+      <section v-if="page !== 'providers'" class="stat-card panel-card">
+        <div class="model-heading mb-4">
+          <h3 class="section-title">
+            {{ page === "basic" ? "基本信息" : "生成能力" }}
+          </h3>
+          <v-spacer />
+          <v-btn variant="text" @click="undoCommon">撤销属性修改</v-btn>
+        </div>
+        <div v-if="page === 'basic'" class="d-flex align-center ga-2 mb-4">
+          <strong>模型 ID</strong>{{ current.id
+          }}<v-btn color="primary" variant="text" @click="startNaming(current)"
+            >修改</v-btn
+          >
+        </div>
+        <LogicalFields
+          :key="current.id"
+          :row="current.defaults"
+          :page="page"
+          :defaults="defaultsFor(current)"
+          @update="updateCommon"
+        />
+      </section>
+      <template v-else>
+        <section class="stat-card panel-card">
+          <div class="card-head">
+            <h3 class="section-title">供应商优先级</h3>
+            <v-btn variant="tonal" color="primary" @click="binding = true"
+              >添加供应商</v-btn
             >
-            <v-chip
-              size="small"
-              :color="
-                group.channels.some((c) => c.enabled) ? 'primary' : 'warning'
-              "
-            >
-              {{
-                group.channels.length
-                  ? group.channels.filter((c) => c.enabled).length +
-                    " / " +
-                    group.channels.length +
-                    " 渠道启用"
-                  : "未绑定渠道"
-              }}
-            </v-chip>
           </div>
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <div class="model-actions">
-            <v-btn variant="tonal" color="primary" @click="editCommon(group)"
-              >编辑公共属性</v-btn
-            >
-            <v-btn variant="text" @click="startNaming(group)">修改 ID</v-btn>
-            <v-btn
-              v-if="group.channels.length"
-              variant="text"
-              @click="compare = group.id"
-              >查看有效能力</v-btn
-            >
-            <v-btn
-              v-if="group.channels.length"
-              variant="text"
-              @click="addShortcut({ model: group.id })"
-              >创建快捷指令</v-btn
-            >
-            <DeleteButton
-              v-if="!group.channels.length"
-              label="删除未绑定模型"
-              confirm="删除该模型的公共设置？"
-              @remove="delete config.models[group.id]"
-            />
-          </div>
-          <p v-if="group.defaults.description" class="mb-3">
-            {{ group.defaults.description }}
+          <p v-if="!current.channels.length" class="empty-state">
+            尚未接入供应商
           </p>
           <div
-            v-for="(c, i) in group.channels"
+            v-for="(c, i) in current.channels"
             :key="c.key"
             class="channel-row"
+            draggable="true"
+            @dragstart="drag = i"
+            @dragend="drag = -1"
+            @dragover.prevent
+            @drop.prevent="drag >= 0 && moveChannel(current, drag, i - drag)"
           >
+            <span>{{ i + 1 }}</span>
             <div class="channel-name">
               <strong>{{ c.provider.name }}</strong>
               <div class="text-medium-emphasis">{{ c.upstream }}</div>
             </div>
-            <span>{{ c.enabled ? "优先级 " + c.priority : "已停用" }}</span>
+            <span>{{ c.enabled ? "已启用" : "已停用" }}</span>
             <div>
               <v-btn
                 icon="$arrowUp"
                 size="small"
                 variant="text"
-                aria-label="上移渠道"
+                aria-label="上移"
                 :disabled="!i"
-                @click="moveChannel(group, i, -1)"
+                @click="moveChannel(current, i, -1)"
               />
               <v-btn
                 icon="$arrowDown"
                 size="small"
                 variant="text"
-                aria-label="下移渠道"
-                :disabled="i === group.channels.length - 1"
-                @click="moveChannel(group, i, 1)"
+                aria-label="下移"
+                :disabled="i === current.channels.length - 1"
+                @click="moveChannel(current, i, 1)"
               />
               <v-btn variant="text" color="primary" @click="editChannel(c)"
-                >编辑渠道</v-btn
+                >配置</v-btn
               >
+              <DeleteButton
+                label="移除关联"
+                :confirm="
+                  '从模型移除 ' +
+                  c.key +
+                  '？' +
+                  links(current)
+                    .map((r) => r.label)
+                    .join('、')
+                "
+                @remove="detach(c)"
+              />
             </div>
           </div>
-          <div v-if="links(group).length" class="model-actions mt-3">
-            <span>使用位置</span>
-            <v-chip
-              v-for="(r, i) in links(group)"
-              :key="i"
-              @click="emit('jump', r.page)"
-              >{{ r.label }}</v-chip
-            >
-          </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+        </section>
+        <ChannelComparison
+          v-if="current.channels.length && !selected"
+          :model="current.id"
+          :providers="config.api_providers"
+          :models="config.models"
+        />
+        <v-dialog v-model="binding" max-width="520"
+          ><v-card class="ig-dialog-card"
+            ><v-card-title>添加供应商</v-card-title
+            ><v-card-text>
+              <FormField
+                kind="select"
+                label="供应商"
+                v-model="providerName"
+                :items="config.api_providers.map((p) => p.name)"
+                class="mb-4"
+              />
+              <FormField
+                kind="combobox"
+                label="实际请求模型 ID"
+                v-model="upstream"
+                :items="candidateIds"
+                :error-messages="
+                  bound ? '已接入，请从原模型的供应商配置中修改归属' : ''
+                "
+              /> </v-card-text
+            ><v-card-actions
+              ><v-btn @click="binding = false">取消</v-btn
+              ><v-btn
+                :disabled="!provider || !upstream?.trim() || bound"
+                color="primary"
+                @click="attach"
+                >添加</v-btn
+              ></v-card-actions
+            ></v-card
+          ></v-dialog
+        >
+      </template>
+    </template>
     <v-dialog v-model="creating" max-width="480">
       <v-card class="ig-dialog-card">
         <v-card-title>{{
-          renaming ? "修改逻辑模型 ID" : "新增逻辑模型"
+          renaming ? "修改逻辑模型 ID" : "添加模型"
         }}</v-card-title>
         <v-card-text v-if="renaming">
           <p>{{ renaming.id }} · {{ renaming.channels.length }} 个渠道</p>
@@ -148,7 +233,8 @@
           <div v-for="(r, i) in links(renaming)" :key="i">{{ r.label }}</div>
         </v-card-text>
         <v-card-text
-          ><FormField kind="text-field"
+          ><FormField
+            kind="text-field"
             v-model.trim="newId"
             label="逻辑模型 ID"
             :error-messages="
@@ -168,45 +254,13 @@
       </v-card>
     </v-dialog>
     <v-dialog
-      :model-value="!!current"
-      max-width="800"
-      scrollable
-      @update:model-value="common = ''"
-    >
-      <v-card v-if="current" class="ig-dialog-card">
-        <v-card-title>公共属性 · {{ current.id }}</v-card-title>
-        <v-card-text>
-          <p class="mb-4 text-medium-emphasis">
-            {{
-              current.channels.map((c) => c.key).join("、") || "尚未绑定渠道"
-            }}
-          </p>
-          <v-alert
-            v-if="overrides.length"
-            class="mb-4"
-            type="info"
-            variant="tonal"
-            >以下渠道保留独立覆盖值：{{ overrides.join("、") }}</v-alert
-          >
-          <LogicalFields :row="current.defaults" @update="updateCommon" />
-        </v-card-text>
-        <v-card-actions class="flex-wrap"
-          ><v-btn @click="undoCommon">撤销本次编辑</v-btn
-          ><v-btn @click="updateCommon({})">清除公共设置</v-btn
-          ><v-spacer /><v-btn color="primary" @click="common = ''"
-            >返回列表</v-btn
-          ></v-card-actions
-        >
-      </v-card>
-    </v-dialog>
-    <v-dialog
       :model-value="!!selected"
       max-width="860"
       scrollable
       @update:model-value="selected = null"
     >
       <v-card v-if="selected" class="ig-dialog-card">
-        <v-card-title>渠道 · {{ selected.key }}</v-card-title>
+        <v-card-title>供应商配置 · {{ selected.key }}</v-card-title>
         <v-card-text>
           <v-alert
             v-if="channelLinks.length"
@@ -235,22 +289,15 @@
           ><v-btn @click="undoChannel">撤销本次编辑</v-btn><v-spacer /><v-btn
             color="primary"
             @click="selected = null"
-            >返回列表</v-btn
+            >完成</v-btn
           ></v-card-actions
         >
       </v-card>
     </v-dialog>
-    <ChannelComparison
-      v-if="compare"
-      :model="compare"
-      :providers="config.api_providers"
-      :models="config.models"
-      @close="compare = ''"
-    />
   </div>
 </template>
 <script setup>
-import { computed, ref, inject, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   modelGroups,
   moveChannel,
@@ -266,14 +313,15 @@ const props = defineProps({
   initialProvider: String,
 });
 const emit = defineEmits(["jump", "providers", "rename"]);
-const addShortcut = inject("addShortcut");
+
 const query = ref(""),
   filter = ref(props.initialProvider || null),
-  expanded = ref([]);
+  page = ref("basic");
 watch(
   () => props.initialProvider,
   (name) => {
     if (name) {
+      common.value = "";
       filter.value = name;
       query.value = "";
     }
@@ -281,29 +329,79 @@ watch(
 );
 const selected = ref(null),
   common = ref(""),
-  compare = ref(""),
   creating = ref(false),
   newId = ref("");
 const groups = computed(() => modelGroups(props.config));
 const current = computed(() => groups.value.find((g) => g.id === common.value));
-const overrides = computed(
-  () =>
-    current.value?.channels
-      .filter((c) =>
-        Object.keys(c.row).some(
-          (k) =>
-            ![
-              "logical_id",
-              "enabled",
-              "parameters",
-              "priority",
-              "size_policy",
-              "default_size",
-            ].includes(k),
-        ),
-      )
-      .map((c) => c.key) || [],
+const drag = ref(-1),
+  binding = ref(false),
+  providerName = ref(""),
+  upstream = ref("");
+const provider = computed(() =>
+  props.config.api_providers.find((p) => p.name === providerName.value),
 );
+const candidateIds = computed(() =>
+  (provider.value?.model_cache || []).map((m) => m.id),
+);
+const bound = computed(() =>
+  provider.value?.available_models?.includes(upstream.value?.trim()),
+);
+watch(binding, (open) => {
+  if (open) {
+    providerName.value = "";
+    upstream.value = common.value;
+  }
+});
+function attach() {
+  const p = provider.value,
+    id = upstream.value.trim();
+  if (!p || !id || bound.value) return;
+  p.available_models = [...(p.available_models || []), id];
+  p.model_profiles = {
+    ...p.model_profiles,
+    [id]: { ...p.model_profiles?.[id], logical_id: common.value },
+  };
+  binding.value = false;
+}
+function detach(c) {
+  updateCommon(current.value.defaults);
+  c.provider.available_models = c.provider.available_models.filter(
+    (id) => id !== c.upstream,
+  );
+  if (c.provider.model_profiles) delete c.provider.model_profiles[c.upstream];
+}
+function defaultsFor(
+  group,
+  c = group.channels.find((c) => c.enabled) || group.channels[0],
+) {
+  const p = c?.provider || {},
+    caps = p.capability_options || [];
+  const refs = caps.includes("图生图") || caps.includes("image_to_image");
+  return {
+    text_to_image: caps.includes("文生图") || caps.includes("text_to_image"),
+    references: refs ? "optional" : "none",
+    edit: refs,
+    gif:
+      p.__template_key === "openai" &&
+      (p.auto_gif === true || p.output_format === "gif"),
+    selectable: true,
+    auto_select: false,
+    ...p.model_cache?.find((m) => m.id === c?.upstream)?.capabilities,
+  };
+}
+function badges(g) {
+  const rows = g.channels
+    .filter((c) => c.enabled)
+    .map((c) => ({ ...defaultsFor(g, c), ...g.defaults, ...c.row }));
+  return [
+    ["text_to_image", "文生图"],
+    ["edit", "图片编辑"],
+    ["gif", "GIF"],
+    ["references", "参考图"],
+  ]
+    .filter(([k]) => rows.some((r) => r[k] && r[k] !== "none"))
+    .map(([, v]) => v);
+}
 const refs = computed(() => references(props.config, props.sessions));
 function links(g) {
   return refs.value.filter(
@@ -349,6 +447,7 @@ function startNaming(group = null) {
   creating.value = true;
 }
 function editCommon(group) {
+  page.value = "basic";
   previous.value = Object.hasOwn(props.config.models, group.id)
     ? clone(group.defaults)
     : null;
@@ -359,15 +458,17 @@ function undoCommon() {
   else updateCommon(previous.value);
   common.value = "";
 }
+const channelBefore = ref(null);
 function editChannel(c) {
-  previous.value = c.provider.model_profiles
+  channelBefore.value = c.provider.model_profiles
     ? clone(c.provider.model_profiles)
     : null;
   selected.value = c;
 }
 function undoChannel() {
-  if (previous.value === null) delete selected.value.provider.model_profiles;
-  else selected.value.provider.model_profiles = previous.value;
+  if (channelBefore.value === null)
+    delete selected.value.provider.model_profiles;
+  else selected.value.provider.model_profiles = channelBefore.value;
   selected.value = null;
 }
 const duplicate = computed(() => {
@@ -403,7 +504,7 @@ function create() {
     renaming.value = null;
   } else props.config.models = { ...props.config.models, [newId.value]: {} };
   editCommon(groups.value.find((g) => g.id === newId.value));
-  expanded.value = [common.value];
+
   creating.value = false;
   newId.value = "";
   filter.value = null;
@@ -411,8 +512,25 @@ function create() {
 }
 </script>
 <style scoped>
+.model-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
+}
+.model-tile {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.model-tile > div {
+  width: 100%;
+}
+.model-tile:hover {
+  border-color: rgb(var(--v-theme-primary));
+}
 .model-heading,
-.model-actions,
 .channel-row {
   display: flex;
   align-items: center;

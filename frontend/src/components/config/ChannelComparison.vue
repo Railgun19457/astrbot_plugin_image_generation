@@ -1,54 +1,34 @@
 <template>
-  <v-dialog
-    :model-value="true"
-    max-width="960"
-    scrollable
-    @update:model-value="emit('close')"
-  >
-    <v-card class="ig-dialog-card">
-      <div class="ig-dialog-head">
-        <div>
-          <h3 class="ig-dialog-title">渠道对比 · {{ model }}</h3>
-          <p class="ig-dialog-subtitle">按当前草稿计算，未测试远端可用性。</p>
-        </div>
-        <v-btn
-          icon="$close"
-          variant="text"
-          aria-label="关闭"
-          @click="emit('close')"
-        />
-      </div>
-      <v-card-text class="ig-dialog-body">
-        <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
-        <v-progress-linear v-else-if="!channels" indeterminate />
-        <v-table v-else density="comfortable">
-          <thead>
-            <tr>
-              <th>配置项</th>
-              <th v-for="row in channels" :key="row.model">{{ row.model }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(label, k) in labels" :key="k">
-              <th :class="{ 'text-primary': differs(k) }">{{ label }}</th>
-              <td v-for="row in channels" :key="row.model">
-                {{ display(row, k) }}
-                <small class="d-block text-medium-emphasis">{{
-                  row.capability_sources[k]
-                }}</small>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-card-text>
-    </v-card>
-  </v-dialog>
+  <section class="stat-card panel-card">
+    <h3 class="section-title mb-4">各供应商实际能力</h3>
+    <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
+    <v-progress-linear v-else-if="!channels" indeterminate />
+    <v-table v-else density="comfortable">
+      <thead>
+        <tr>
+          <th>配置项</th>
+          <th v-for="row in channels" :key="row.model">{{ row.model }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(label, k) in labels" :key="k">
+          <th :class="{ 'text-primary': differs(k) }">{{ label }}</th>
+          <td v-for="row in channels" :key="row.model">
+            {{ display(row, k) }}
+            <small class="d-block text-medium-emphasis">{{
+              row.capability_sources[k]
+            }}</small>
+          </td>
+        </tr>
+      </tbody>
+    </v-table>
+  </section>
 </template>
 <script setup>
 import { onMounted, ref } from "vue";
 import { apiPost } from "../../api";
 const props = defineProps({ model: String, providers: Array, models: Object });
-const emit = defineEmits(["close"]);
+
 const channels = ref(null);
 const error = ref("");
 const labels = {

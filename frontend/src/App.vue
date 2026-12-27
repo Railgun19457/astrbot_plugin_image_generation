@@ -757,7 +757,8 @@ body {
 }
 
 /* Shared config panel layout & utility classes */
-.cfg-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:16px; align-items:start}
+.cfg-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start}
+@media(max-width:760px){.cfg-grid{grid-template-columns:minmax(0,1fr)}}
 .cfg-grid > * {min-width:0}
 .cfg-stack {
   display: flex;

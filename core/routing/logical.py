@@ -17,6 +17,8 @@ SHARED_FIELDS = frozenset(
         "aspect_ratios",
         "resolutions",
         "sizes",
+        "default_size",
+        "size_policy",
     }
 )
 
