@@ -1,5 +1,5 @@
 <template>
-  <v-autocomplete
+  <FormField kind="autocomplete"
     :model-value="modelValue"
     :items="items"
     :label="label"
@@ -12,7 +12,7 @@
     <template #item="{ props: option, item }">
       <v-list-item v-bind="option" :subtitle="item.raw.subtitle" />
     </template>
-  </v-autocomplete>
+  </FormField>
 </template>
 <script setup>
 import { computed } from "vue";

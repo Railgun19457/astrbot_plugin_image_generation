@@ -12,7 +12,7 @@
       >
     </div>
     <div class="cfg-grid">
-      <v-text-field
+      <FormField kind="text-field"
         v-model="query.prompt"
         variant="outlined"
         density="comfortable"
@@ -20,7 +20,7 @@
         hide-details
         @keyup.enter="preview"
       />
-      <v-text-field
+      <FormField kind="text-field"
         v-model.number="query.references"
         variant="outlined"
         density="comfortable"
@@ -29,7 +29,7 @@
         min="0"
         hide-details
       />
-      <v-select
+      <FormField kind="select"
         v-model="query.ratio"
         :items="ASPECT_RATIOS"
         label="宽高比"
@@ -37,7 +37,7 @@
         density="comfortable"
         hide-details
       />
-      <v-select
+      <FormField kind="select"
         v-model="query.resolution"
         :items="RESOLUTIONS"
         label="分辨率"

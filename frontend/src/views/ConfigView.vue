@@ -14,7 +14,8 @@
     />
 
     <div v-else :class="{ 'config-layout': !library }">
-      <v-select
+      <FormField
+        kind="select"
         v-if="!library"
         class="mobile-section"
         label="配置分区"
@@ -70,6 +71,15 @@
 
       <!-- Main Config Content -->
       <div class="config-main" :inert="saving">
+        <v-tabs
+          v-if="library"
+          :model-value="library"
+          color="primary"
+          @update:model-value="emit('configure', $event)"
+        >
+          <v-tab value="preset">预设</v-tab
+          ><v-tab value="persona">人设</v-tab></v-tabs
+        >
         <SaveBar
           :scope="scope"
           :busy="saving"
@@ -80,19 +90,24 @@
           <div
             v-for="(row, index) in previewChanges"
             :key="index"
-            class="mb-3"
+            class="py-3 border-b"
             style="overflow-wrap: anywhere"
           >
             <strong>{{ row.label }}</strong>
-            <div class="text-body-2">
-              {{
-                row.before === row.after
-                  ? row.before + " · 已修改"
-                  : row.before + " → " + row.after
-              }}
+            <div v-if="row.before === row.after" class="text-medium-emphasis">
+              已更新
+            </div>
+            <div v-else class="d-flex flex-wrap align-center ga-2 mt-1">
+              <span v-if="row.before !== '未设置'" class="text-error">{{
+                row.before
+              }}</span>
+              <span v-if="row.after === '未设置'">已移除</span>
+              <template v-else
+                ><span>{{ row.before === "未设置" ? "新增" : "→" }}</span
+                ><span class="text-success">{{ row.after }}</span></template
+              >
             </div>
           </div>
-          <p v-if="!library && providerPanel?.dirty">包含正在编辑的供应商</p>
         </SaveBar>
         <v-alert
           v-if="!library && activeSection === 'sessions'"
@@ -131,7 +146,7 @@
           保存时将同步迁移同名模型的全局默认、模板、路由和会话绑定。仍被引用的模型无法删除。
         </v-alert>
         <v-btn
-          v-if="!library && activeSection === 'tools' && returnPage"
+          v-if="!library && activeSection === 'shortcuts' && returnPage"
           variant="text"
           prepend-icon="$arrowLeft"
           @click="
@@ -410,7 +425,13 @@ const previewChanges = computed(() => {
       : Object.fromEntries(
           changes.value.filter(here).map((key) => [key, value[key]]),
         );
-  return summarize(pick(saved), pick(draft.value));
+  const next = pick(draft.value);
+  const before = pick(saved);
+  if (!library.value && providerPanel.value?.dirty) {
+    before.api_providers = saved.api_providers;
+    next.api_providers = providerPanel.value.preview;
+  }
+  return summarize(before, next);
 });
 const saveError = ref("");
 const scope = computed(
@@ -466,8 +487,8 @@ function useTemplate(entry) {
 }
 function addShortcut(parameters) {
   returnPage.value = library.value || activeSection.value;
-  selectSection("tools");
-  if (activeSection.value !== "tools") return;
+  selectSection("shortcuts");
+  if (activeSection.value !== "shortcuts") return;
   draft.value.shortcuts.unshift(shortcutDraft({ parameters }));
   emit("configure");
 }
@@ -545,6 +566,12 @@ const sections = computed(() => [
     badge: null,
   },
   {
+    value: "shortcuts",
+    label: "快捷指令",
+    icon: "$tools",
+    badge: draft.value.shortcuts.length || null,
+  },
+  {
     value: "tools",
     label: "指令与 LLM 工具",
     icon: "$tools",
@@ -579,7 +606,7 @@ const sections = computed(() => [
 const navigation = computed(() =>
   [
     ["模型接入", "providers", "models", "routing"],
-    ["生成与交互", "generation", "tools"],
+    ["生成与交互", "generation", "shortcuts", "tools"],
     ["权限与安全", "sessions", "limits", "safety"],
     ["运行维护", "runtime", "tools_history"],
   ].map(([title, ...keys]) => ({
@@ -854,7 +881,7 @@ async function saveConfig() {
     emit("config-saved");
   } catch (error) {
     saveError.value = error?.message || "保存失败，已保留草稿";
-    if (/快捷指令/.test(saveError.value)) activeSection.value = "tools";
+    if (/快捷指令/.test(saveError.value)) activeSection.value = "shortcuts";
     else if (/模型|渠道/.test(saveError.value)) activeSection.value = "models";
     else if (/供应商/.test(saveError.value)) activeSection.value = "providers";
     errorSection.value = activeSection.value;

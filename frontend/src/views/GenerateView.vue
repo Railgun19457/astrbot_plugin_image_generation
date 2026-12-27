@@ -20,7 +20,7 @@
 
       <div class="form-stack">
         <ConfigField :label="t('form.prompt', '提示词')">
-          <v-textarea
+          <FormField kind="textarea"
             v-model="form.prompt"
             :placeholder="t('form.promptPlaceholder', '描述你想生成的画面，也可以只选择预设或人设。')"
             rows="6"
@@ -42,7 +42,7 @@
           </ConfigField>
 
           <ConfigField :label="t('form.imageCount', '生成数量')">
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="form.imageCount"
               type="number"
               :min="1"
@@ -57,7 +57,7 @@
             :label="t('form.aspectRatio', '宽高比')"
             :disabled="!supportsAspectRatio"
           >
-            <v-select
+            <FormField kind="select"
               v-model="form.aspectRatio"
               :items="aspectRatioOptions"
               :disabled="!supportsAspectRatio"
@@ -71,7 +71,7 @@
             :label="t('form.resolution', '分辨率')"
             :disabled="!supportsResolution"
           >
-            <v-select
+            <FormField kind="select"
               v-model="form.resolution"
               :items="resolutionOptions"
               :disabled="!supportsResolution"

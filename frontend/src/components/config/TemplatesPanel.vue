@@ -25,7 +25,7 @@
 
       <!-- Search + Filter + Page Size Toolbar -->
       <div class="tpl-toolbar">
-        <v-text-field
+        <FormField kind="text-field"
           v-model="keyword"
           :placeholder="
             activeKind === 'preset'
@@ -54,7 +54,7 @@
             </button>
           </div>
 
-          <v-select
+          <FormField kind="select"
             v-model="pageSize"
             :items="PAGE_SIZE_OPTIONS"
             item-title="title"
@@ -114,7 +114,7 @@
         <template v-if="activeKind === 'preset'">
           <div class="batch-bar__group">
             <span class="batch-bar__label">批量尺寸覆盖</span>
-            <v-select
+            <FormField kind="select"
               v-model="batchAspectRatio"
               :items="batchAspectRatioItems"
               item-title="title"
@@ -124,7 +124,7 @@
               hide-details
               class="batch-bar__select"
             />
-            <v-select
+            <FormField kind="select"
               v-model="batchResolution"
               :items="batchResolutionItems"
               item-title="title"
@@ -315,7 +315,7 @@
               :label="editor.kind === 'preset' ? '预设名称' : '人设名称'"
               required
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model="editor.name"
                 :placeholder="
                   editor.kind === 'preset'
@@ -339,7 +339,7 @@
                   : '命中该人设时自动拼接进提示词。'
               "
             >
-              <v-textarea
+              <FormField kind="textarea"
                 v-model="editor.prompt"
                 placeholder="输入详细的风格或人物描述"
                 rows="5"
@@ -351,7 +351,7 @@
 
             <div v-if="editor.kind === 'preset'" class="editor-grid">
               <ConfigField label="默认宽高比">
-                <v-select
+                <FormField kind="select"
                   v-model="editor.aspectRatio"
                   :items="aspectRatioItems"
                   item-title="title"
@@ -362,7 +362,7 @@
                 />
               </ConfigField>
               <ConfigField label="默认分辨率">
-                <v-select
+                <FormField kind="select"
                   v-model="editor.resolution"
                   :items="resolutionItems"
                   item-title="title"
@@ -382,7 +382,7 @@
                   <v-icon v-else icon="$image" size="22" />
                 </div>
                 <div class="ref-box__controls">
-                  <v-text-field v-model="editor.images[i]" :label="'参考图 ' + (i+1)" placeholder="https://…"
+                  <FormField kind="text-field" v-model="editor.images[i]" :label="'参考图 ' + (i+1)" placeholder="https://…"
                     density="compact" variant="outlined" hide-details :disabled="uploading" @blur="ensurePreview(src.trim())" />
                   <div class="ref-box__btns">
                     <template v-if="editor.kind === 'persona'">

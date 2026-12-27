@@ -24,7 +24,7 @@
     <div class="keys-list">
       <div v-for="(_, index) in keys" :key="index" class="key-row">
         <span class="key-index">{{ index + 1 }}</span>
-        <v-text-field
+        <FormField kind="text-field"
           v-model="keys[index]"
           :aria-label="'密钥 ' + (index + 1)"
           :type="show ? 'text' : 'password'"

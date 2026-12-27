@@ -1,16 +1,16 @@
 <template>
   <div class="cfg-grid">
-    <v-text-field
+    <FormField kind="text-field"
       :model-value="row.display_name"
       label="显示名称"
       @update:model-value="set('display_name', $event)"
     />
-    <v-text-field
+    <FormField kind="text-field"
       :model-value="row.description"
       label="用途描述"
       @update:model-value="set('description', $event)"
     />
-    <v-combobox
+    <FormField kind="combobox"
       v-for="(label, key) in lists"
       :key="key"
       :model-value="row[key] || []"
@@ -20,7 +20,7 @@
       closable-chips
       @update:model-value="set(key, $event)"
     />
-    <v-select
+    <FormField kind="select"
       v-for="(label, key) in flags"
       :key="key"
       :label="label"
@@ -28,13 +28,13 @@
       :items="choices"
       @update:model-value="set(key, $event)"
     />
-    <v-select
+    <FormField kind="select"
       label="参考图"
       :model-value="row.references || 'inherit'"
       :items="refs"
       @update:model-value="set('references', $event)"
     />
-    <v-text-field
+    <FormField kind="text-field"
       v-for="(label, key) in limits"
       :key="key"
       :label="label"

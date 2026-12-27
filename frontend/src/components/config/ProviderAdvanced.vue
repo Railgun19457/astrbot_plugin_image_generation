@@ -5,16 +5,16 @@
       <v-expansion-panel title="调度与重试">
         <v-expansion-panel-text>
           <div class="advanced-grid">
-            <v-text-field
+            <FormField kind="text-field"
               v-model="form.schedule_group"
               label="调度分组（默认按供应商）"
             />
-            <v-select
+            <FormField kind="select"
               v-model="form.retry_policy"
               :items="policies"
               label="重试策略"
             />
-            <v-text-field
+            <FormField kind="text-field"
               v-for="(label, k) in schedule"
               :key="k"
               v-model.number="form[k]"
@@ -36,7 +36,7 @@
           <p>
             留空使用内置拉取方式，填写后请在上方手动拉取。仅使用可信的模型列表接口。
           </p>
-          <v-textarea
+          <FormField kind="textarea"
             v-model="form.discovery_json"
             label="发现请求 JSON"
             class="mt-3"
@@ -46,7 +46,7 @@
       </v-expansion-panel>
     </v-expansion-panels>
     <template v-if="form.__template_key === 'custom_http'">
-      <v-select
+      <FormField kind="select"
         v-model="form.request_mode"
         class="mt-5"
         label="HTTP 请求模式"
@@ -59,7 +59,7 @@
       <v-expansion-panels variant="accordion">
         <v-expansion-panel v-for="(label, k) in stages" :key="k" :title="label">
           <v-expansion-panel-text>
-            <v-textarea
+            <FormField kind="textarea"
               v-model="form[k]"
               rows="5"
               label="JSON 对象"

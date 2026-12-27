@@ -11,8 +11,8 @@
                 type="button"
                 role="tab"
                 class="plugin-tab"
-                :class="{ 'plugin-tab--active': tab === item.value }"
-                :aria-selected="tab === item.value"
+                :class="{ 'plugin-tab--active': (tab === 'persona' ? 'preset' : tab) === item.value }"
+                :aria-selected="(tab === 'persona' ? 'preset' : tab) === item.value"
                 @click="tab = item.value"
               >
                 <v-icon :icon="item.icon" size="18" />
@@ -134,8 +134,8 @@ const navTabs = computed(() => [
   { value: "generate", label: t("nav.generate", "生成"), icon: "$plus" },
   { value: "tasks", label: t("nav.tasks", "任务"), icon: "$list" },
   { value: "gallery", label: t("nav.gallery", "图库"), icon: "$images" },
-  { value: "persona", label: "人设", icon: "$users" },
-  { value: "preset", label: "预设", icon: "$layers" },
+
+  { value: "preset", label: "提示词", icon: "$layers" },
   { value: "config", label: t("nav.config", "配置"), icon: "$cog" },
 ]);
 

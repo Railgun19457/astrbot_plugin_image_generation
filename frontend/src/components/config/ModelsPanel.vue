@@ -12,13 +12,13 @@
         >
       </div>
       <div class="cfg-grid">
-        <v-text-field
+        <FormField kind="text-field"
           v-model="query"
           label="搜索模型、别名或渠道"
           clearable
           hide-details
         />
-        <v-select
+        <FormField kind="select"
           v-model="filter"
           label="供应商"
           :items="config.api_providers.map((p) => p.name)"
@@ -148,7 +148,7 @@
           <div v-for="(r, i) in links(renaming)" :key="i">{{ r.label }}</div>
         </v-card-text>
         <v-card-text
-          ><v-text-field
+          ><FormField kind="text-field"
             v-model.trim="newId"
             label="逻辑模型 ID"
             :error-messages="

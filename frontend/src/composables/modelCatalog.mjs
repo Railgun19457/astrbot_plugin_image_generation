@@ -80,7 +80,7 @@ export function references(config, sessions = []) {
         item.preset_name ? "preset" : "persona",
       );
   for (const s of config.shortcuts)
-    add(s.parameters?.model, "指令 · " + s.aliases.join("、"), "tools");
+    add(s.parameters?.model, "指令 · " + s.aliases.join("、"), "shortcuts");
   for (const key of config.model_routing.fallback_models)
     add(key, "全局回退", "routing");
   for (const [source, targets] of Object.entries(

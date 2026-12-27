@@ -1,24 +1,22 @@
 <template>
   <div class="cfg-stack">
-    <!-- Generation & LLM Tools -->
-    <template v-if="section === 'tools'">
+    <CommandOverview v-if="section==='shortcuts'" :config="config"/>
+    <template v-else-if="section==='tools'">
       <section class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h2 class="section-title">LLM 工具开关</h2>
-          </div>
-        </div>
-
-        <div class="d-flex flex-wrap ga-4">
-          <v-checkbox v-for="tool in LLM_TOOL_OPTIONS" :key="tool"
-            v-model="config.enable_llm_tool" :label="tool" :value="tool" hide-details />
-        </div>
-        <div class="d-flex align-center mt-3">
-          <v-switch v-model="config.generation.agent_delivery" label="由 AI 决定何时发送结果" hide-details />
-          <HelpTip text="同时启用生图和任务工具时，任务完成后唤醒 AI。关闭此项或停用任务工具后由插件直接发送。" />
+        <h2 class="section-title mb-3">LLM 工具</h2>
+        <div v-for="(desc,tool) in LLM_TOOL_OPTIONS" :key="tool" class="d-flex align-center justify-space-between py-3 border-b ga-3">
+          <div><strong>{{tool}}</strong><div class="text-body-2 text-medium-emphasis">{{desc}}</div></div>
+          <v-switch v-model="config.enable_llm_tool" multiple :aria-label="tool" :value="tool" hide-details class="flex-grow-0"/>
         </div>
       </section>
-    <CommandOverview :config="config" />
+      <section class="stat-card panel-card">
+        <h2 class="section-title mb-4">结果投递</h2>
+        <v-radio-group v-model="config.generation.agent_delivery" hide-details>
+          <v-radio v-for="item in delivery" :key="item.title" :value="item.value" class="border rounded-lg pa-3 mb-2" :class="{'bg-surface-light':item.value===config.generation.agent_delivery}">
+          <template #label><div>{{item.title}}<div class="text-body-2 text-medium-emphasis">{{item.text}}</div></div></template>
+          </v-radio>
+        </v-radio-group>
+      </section>
     </template>
     <template v-else-if="section === 'generation'">
       <section class="stat-card panel-card">
@@ -33,7 +31,7 @@
             label="默认宽高比"
             description="选择“不指定”时请求中不携带比例字段。"
           >
-            <v-select
+            <FormField kind="select"
               v-model="config.generation.default_aspect_ratio"
               :items="ASPECT_RATIO_OPTIONS"
               variant="outlined"
@@ -46,7 +44,7 @@
             label="默认分辨率"
             description="选择“不指定”时请求中不携带分辨率字段。"
           >
-            <v-select
+            <FormField kind="select"
               v-model="config.generation.default_resolution"
               :items="RESOLUTION_OPTIONS"
               variant="outlined"
@@ -59,7 +57,7 @@
             label="默认出图数量"
             description="未指定数量时单个任务默认生成的图片张数。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation.default_image_count"
               type="number"
               :min="1"
@@ -74,7 +72,7 @@
             label="单次最大出图数量"
             description="限制单次任务最多生成的图片数，超出自动截断。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation.max_image_count"
               type="number"
               :min="1"
@@ -89,7 +87,7 @@
             label="单条消息最多图片数"
             description="多图任务超出该值后自动分批发送，结果信息附在最后一批。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation.max_images_per_message"
               type="number"
               :min="1"
@@ -118,7 +116,7 @@
             label="开始生图任务提示模板"
             description="任务开始时发送的提示，留空则不发送。点击下方占位符可快速插入。"
           >
-            <v-textarea
+            <FormField kind="textarea"
               v-model="config.generation.start_task_message_template"
               placeholder="例如: 已开始生图任务{image_count_block} [任务ID: {task_id}]"
               rows="3"
@@ -156,7 +154,7 @@
             label="默认超时时间（秒）"
             description="单次模型请求超时时间，供应商配置可单独覆盖。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation_runtime.timeout"
               type="number"
               :min="1"
@@ -171,7 +169,7 @@
             label="默认重试次数"
             description="单次模型请求失败后的最大重试次数，供应商配置可单独覆盖。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation_runtime.max_retry_attempts"
               type="number"
               :min="0"
@@ -186,7 +184,7 @@
             label="最大并发生图请求数"
             description="同时调用图像接口的 HTTP 请求上限。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="config.generation_runtime.max_concurrent_tasks"
               type="number"
               :min="1"
@@ -201,7 +199,7 @@
             label="最大并发完整生图任务数"
             description="同时运行的完整生图任务数（工作协程数），修改后热生效。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_runtime.max_running_generation_tasks
               "
@@ -218,7 +216,7 @@
             label="最大排队生图任务数"
             description="队列满时会拒绝新任务，不包含正在运行中的任务。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_runtime.max_queued_generation_tasks
               "
@@ -258,15 +256,13 @@
           </div>
         </div>
 
-        <v-expansion-panels class="mt-4">
-          <v-expansion-panel title="停止重试条件">
-            <v-expansion-panel-text>
+<h3 class="mt-5 mb-3">停止重试条件</h3>            
         <div class="cfg-subblock">
           <ConfigField
             label="不可重试 HTTP 状态码"
             description="命中这些 HTTP 状态码时立即失败，不再重试（输入数字后按回车）。"
           >
-            <v-combobox
+            <FormField kind="combobox"
               v-model="nonRetryableCodesModel"
               placeholder="例如: 400, 401, 403"
               multiple
@@ -284,7 +280,7 @@
             label="不可重试错误关键词"
             description="错误文本包含任一关键词时立即失败，不再重试。"
           >
-            <v-combobox
+            <FormField kind="combobox"
               v-model="config.generation_runtime.non_retryable_error_keywords"
               placeholder="输入关键词后按回车添加"
               multiple
@@ -296,9 +292,9 @@
             />
           </ConfigField>
         </div>
-            </v-expansion-panel-text>
-          </v-expansion-panel>
-        </v-expansion-panels>
+            
+          
+        
       </section>
     </template>
 
@@ -316,7 +312,7 @@
             label="会话 UMO 黑名单"
             description="命中的会话无法使用生图功能。"
           >
-            <v-combobox
+            <FormField kind="combobox"
               v-model="umoBlacklistModel"
               :items="sessionUmoOptions"
               item-title="title"
@@ -336,7 +332,7 @@
             label="使用限制白名单 UMO"
             description="命中的会话跳过黑名单、频率限制与每日额度，但仍记录每日用量。"
           >
-            <v-combobox
+            <FormField kind="combobox"
               v-model="umoWhitelistModel"
               :items="sessionUmoOptions"
               item-title="title"
@@ -356,7 +352,7 @@
             label="黑名单拒绝提示"
             description="黑名单命中时返回给用户的文本，留空则静默拒绝。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model="config.user_limits.blacklist_block_message"
               placeholder="留空则静默拒绝"
               variant="outlined"
@@ -370,7 +366,7 @@
               label="速率限制（秒）"
               description="同一会话两次请求间的最小间隔，填 0 表示不限制。"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="config.user_limits.rate_limit_seconds"
                 type="number"
                 :min="0"
@@ -385,7 +381,7 @@
               label="最大参考图大小（MB）"
               description="超过该大小的参考图将被忽略。"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="config.user_limits.max_image_size_mb"
                 type="number"
                 :min="1"
@@ -427,7 +423,7 @@
                 :disabled="!config.user_limits.enable_group_daily_limit"
                 class="mt-4"
               >
-                <v-text-field
+                <FormField kind="text-field"
                   v-model.number="config.user_limits.group_daily_limit_count"
                   :disabled="!config.user_limits.enable_group_daily_limit"
                   type="number"
@@ -458,7 +454,7 @@
                 :disabled="!config.user_limits.enable_user_daily_limit"
                 class="mt-4"
               >
-                <v-text-field
+                <FormField kind="text-field"
                   v-model.number="config.user_limits.user_daily_limit_count"
                   :disabled="!config.user_limits.enable_user_daily_limit"
                   type="number"
@@ -503,7 +499,7 @@
           label="审核白名单 UMO"
           important description="命中的会话将跳过提示词审核与生成图片审核。"
         >
-          <v-combobox
+          <FormField kind="combobox"
             v-model="safetyWhitelistModel"
             :items="sessionUmoOptions"
             item-title="title"
@@ -541,7 +537,7 @@
             label="屏蔽词列表"
             description="提示词包含任一屏蔽词时直接拒绝生图（无需开启 AI 审核也会生效）。"
           >
-            <v-combobox
+            <FormField kind="combobox"
               v-model="config.safety_audit.prompt_audit.blocked_words"
               placeholder="输入屏蔽词后按回车添加"
               multiple
@@ -558,7 +554,7 @@
               label="AI 审核模型"
               description="留空时使用当前会话的对话模型。"
             >
-              <v-select
+              <FormField kind="select"
                 v-model="config.safety_audit.prompt_audit.ai_provider_id"
                 :items="chatProviderOptions"
                 item-title="title"
@@ -573,7 +569,7 @@
               label="审核模型重试次数"
               description="AI 审核调用失败或输出格式异常时的最大重试次数。"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="
                   config.safety_audit.prompt_audit.max_retry_attempts
                 "
@@ -591,7 +587,7 @@
             label="AI 提示词审核提示词"
             description="支持 {prompt} 占位符，未包含时会自动附加用户提示词。"
           >
-            <v-textarea
+            <FormField kind="textarea"
               v-model="config.safety_audit.prompt_audit.ai_prompt"
               rows="6"
               auto-grow
@@ -624,7 +620,7 @@
               label="AI 审核模型"
               description="需选择支持视觉理解的模型；留空时使用当前会话模型。"
             >
-              <v-select
+              <FormField kind="select"
                 v-model="config.safety_audit.image_audit.ai_provider_id"
                 :items="chatProviderOptions"
                 item-title="title"
@@ -639,7 +635,7 @@
               label="审核模型重试次数"
               description="AI 图片审核调用失败时的最大重试次数。"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="
                   config.safety_audit.image_audit.max_retry_attempts
                 "
@@ -657,7 +653,7 @@
             label="AI 图片审核提示词"
             description="仅在包含 {prompt} 时附带原始生图提示词。"
           >
-            <v-textarea
+            <FormField kind="textarea"
               v-model="config.safety_audit.image_audit.ai_prompt"
               rows="6"
               auto-grow
@@ -696,7 +692,7 @@
             important description="创建时间超过该时长的积压任务在重启时自动取消，防止停机很久后误发旧图；填 0 表示不限制。"
             :disabled="!config.generation_task_history.resume_tasks_on_reload"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_task_history.resume_task_max_age_minutes
               "
@@ -759,7 +755,7 @@
             label="任务历史保留条数"
             description="活跃任务不会因历史裁剪被删除。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_task_history.generation_task_history_limit
               "
@@ -776,7 +772,7 @@
             label="任务历史保留天数"
             description="填 0 表示不按时间清理，仅按条数限制。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_task_history
                   .generation_task_history_retention_days
@@ -794,7 +790,7 @@
             label="持久化图片数量上限"
             important description="超出后按生成时间删除最旧图片；填 0 表示不限制。"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model.number="
                 config.generation_task_history.persisted_image_limit
               "
@@ -820,7 +816,8 @@ import { ASPECT_RATIOS as ASPECT_RATIO_OPTIONS, RESOLUTIONS as RESOLUTION_OPTION
 import ConfigField from "./ConfigField.vue";
 
 const RESULT_INFO_OPTIONS = ["耗时", "模型", "生成数量", "用量", "任务ID"];
-const LLM_TOOL_OPTIONS = ["生图工具", "预设查询工具", "生图任务工具", "预设编辑工具"];
+const delivery=[{title:"AI 决定",value:true,text:"同时启用生图和任务工具时，任务完成后唤醒 AI。否则由插件直接发送。"},{title:"插件直接发送",value:false,text:"任务完成后直接将图片发到当前会话。"}]
+const LLM_TOOL_OPTIONS = {"生图工具":"生成图片或编辑参考图","预设查询工具":"查看可用预设","生图任务工具":"查询生图任务和生成结果","预设编辑工具":"管理提示词预设"};
 const START_PLACEHOLDERS = [
   "{task_id}",
   "{model}",

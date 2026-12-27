@@ -14,14 +14,14 @@
           >设置归属与覆盖</v-btn
         >
         <div v-else class="cfg-grid">
-          <v-combobox
+          <FormField kind="combobox"
             v-model="row.logical_id"
             label="逻辑模型 ID"
             :items="groups.map((g) => g.id)"
             :placeholder="model"
             clearable
           />
-          <v-text-field
+          <FormField kind="text-field"
             v-model.number="row.priority"
             label="渠道优先级"
             type="number"
@@ -41,14 +41,14 @@
           <template
             v-if="['custom_http', 'openai'].includes(form.__template_key)"
           >
-            <v-select
+            <FormField kind="select"
               v-model="row.default_size"
               :items="row.sizes || inheritedSizes"
               clearable
               label="默认像素尺寸"
               hint="未指定时采用原生尺寸列表首项"
             />
-            <v-select
+            <FormField kind="select"
               v-model="row.size_policy"
               label="尺寸策略"
               :placeholder="
@@ -61,7 +61,7 @@
               ]"
             />
           </template>
-          <v-textarea
+          <FormField kind="textarea"
             v-if="form.__template_key === 'custom_http'"
             label="扩展参数定义 JSON"
             :model-value="parameterText"

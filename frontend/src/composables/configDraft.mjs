@@ -4,7 +4,7 @@ const section = {
   api_providers: "providers",
   models: "models",
   model_routing: "routing",
-  shortcuts: "tools",
+  shortcuts: "shortcuts",
   enable_llm_tool: "tools",
   generation: "generation",
   generation_runtime: "runtime",

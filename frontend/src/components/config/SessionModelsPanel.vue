@@ -77,7 +77,7 @@
       <!-- Global Default Model Switch -->
       <!-- Search + Multi-Filter Toolbar -->
       <div class="session-toolbar">
-        <v-text-field
+        <FormField kind="text-field"
           v-model="keyword"
           :placeholder="
             t(
@@ -474,7 +474,7 @@
               "
               required
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model="addDialog.umo"
                 placeholder="例如: aiocqhttp:GroupMessage:123456789"
                 variant="outlined"
@@ -502,7 +502,7 @@
               label="使用限制权限（黑白名单）"
               description="与左侧「使用限制」页中的黑白名单实时同步。"
             >
-              <v-select
+              <FormField kind="select"
                 v-model="addDialog.access"
                 :items="ACCESS_OPTIONS"
                 item-title="title"

@@ -32,7 +32,7 @@
 
     <section class="stat-card panel-card">
       <div class="filter-bar">
-        <v-text-field
+        <FormField kind="text-field"
           v-model="filters.keyword"
           :placeholder="t('gallery.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 模型')"
           density="compact"
@@ -43,7 +43,7 @@
           class="filter-bar__keyword"
           @update:model-value="debouncedReload"
         />
-        <v-select
+        <FormField kind="select"
           v-model="filters.model"
           :items="modelOptions"
           density="compact"
@@ -52,7 +52,7 @@
           class="filter-bar__model"
           @update:model-value="reload(true)"
         />
-        <v-select
+        <FormField kind="select"
           v-model="filters.limit"
           :items="[24, 48, 96, 150]"
           density="compact"

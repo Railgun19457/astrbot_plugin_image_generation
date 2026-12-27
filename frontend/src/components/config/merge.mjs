@@ -34,6 +34,42 @@ const labels = {
   default_resolution: "默认分辨率",
   default_aspect_ratio: "默认宽高比",
   model_routing: "路由与回退",
+  api_keys: "API 密钥",
+  available_models: "接入模型",
+  model_profiles: "模型配置",
+  model_cache: "模型候选",
+  cache_time: "模型列表刷新时间",
+  base_url: "接口地址",
+  timeout: "超时",
+  model: "模型",
+  parameters: "参数",
+  aliases: "别名",
+  enabled: "启用",
+  priority: "优先级",
+  edit: "图片编辑",
+  gif: "GIF",
+  references: "参考图",
+  min_refs: "最少参考图",
+  max_refs: "最多参考图",
+  auto_route: "自动路由",
+  agent_delivery: "AI 决定投递",
+  display_name: "显示名称",
+  text_to_image: "文生图",
+  aspect_ratios: "宽高比",
+  resolutions: "分辨率",
+  sizes: "像素尺寸",
+  tags: "标签",
+  description: "用途说明",
+  selectable: "允许指定",
+  auto_select: "参与自动路由",
+  fallback_models: "回退顺序",
+  enable_fallback_models: "跨模型回退",
+  enable_cross_channel_retry: "跨供应商重试",
+  prefer_session: "优先当前会话",
+  show_route: "显示选模依据",
+  target: "目标指令",
+  count: "数量",
+  prompt: "提示词",
   models: "模型",
   shortcuts: "快捷指令",
   enable_llm_tool: "LLM 工具",
@@ -51,13 +87,92 @@ export function summarize(base, draft) {
   const rows = [];
   function visit(a, b, path) {
     if (equal(a, b)) return;
-    if (object(a) && object(b) && path[0] !== "api_providers") {
-      for (const key of new Set([...Object.keys(a), ...Object.keys(b)]))
-        visit(a[key], b[key], [...path, key]);
+    const key = path.at(-1);
+    const provider = path[0] === "api_providers";
+    const name =
+      key === "shortcuts"
+        ? (r) => (r.aliases?.length ? "/" + r.aliases.join("、/") : "")
+        : Object.hasOwn(identity, key)
+          ? identity[key]
+          : null;
+    if (name && Array.isArray(a) && Array.isArray(b)) {
+      const maps = [a, b].map((list) => new Map(list.map((r) => [name(r), r])));
+      if (
+        maps.every(
+          (m, i) => m.size === [a, b][i].length && [...m.keys()].every(Boolean),
+        )
+      ) {
+        for (const id of new Set(maps.flatMap((m) => [...m.keys()])))
+          visit(maps[0].get(id), maps[1].get(id), [...path, id]);
+        if (
+          equal([...maps[0].keys()].sort(), [...maps[1].keys()].sort()) &&
+          !equal(a.map(name), b.map(name))
+        )
+          visit(a.map(name), b.map(name), [...path, "顺序"]);
+        return;
+      }
+    }
+    const hidden =
+      provider &&
+      path.length > 2 &&
+      ![
+        "available_models",
+        "timeout",
+        "model_profiles",
+        "priority",
+        "enabled",
+        "logical_id",
+        "edit",
+        "gif",
+        "references",
+        "min_refs",
+        "max_refs",
+        "sizes",
+        "text_to_image",
+        "aspect_ratios",
+        "resolutions",
+        "default_size",
+        "size_policy",
+        "max_inflight",
+        "min_interval_ms",
+        "retry_count",
+      ].includes(
+        path[2] === "model_profiles" && path.length === 4
+          ? "model_profiles"
+          : key,
+      );
+    if (
+      !hidden &&
+      ((object(a) && object(b)) ||
+        ((key === "model_profiles" || path.at(-2) === "model_profiles") &&
+          (object(a) || object(b))))
+    ) {
+      for (const k of new Set([
+        ...Object.keys(a || {}),
+        ...Object.keys(b || {}),
+      ]))
+        visit(a?.[k], b?.[k], [...path, k]);
       return;
     }
-    const label = path[0] === "api_providers" ? "供应商及渠道" : labelFor(path);
-    rows.push({ label, before: describe(path, a), after: describe(path, b) });
+    const title = labelFor(path).replace(/^api_providers/, "供应商");
+    function value(v) {
+      if (v === undefined) return "未设置";
+      if (hidden) return "已配置";
+      if (object(v))
+        return key === "model_cache" ? "已刷新" : v.target || "已配置";
+      if (typeof v === "boolean") return v ? "开启" : "关闭";
+      if (provider && key === "available_models" && Array.isArray(v))
+        return v.join("、") || "无";
+      const text = describe(path, v);
+      return text === "内容已隐藏"
+        ? text
+        : typeof v === "string"
+          ? v || "空"
+          : Array.isArray(v) && v.every((x) => typeof x === "string")
+            ? v.join("、") || "无"
+            : text;
+    }
+    rows.push({ label: title, before: value(a), after: value(b) });
   }
   visit(base, draft, []);
   return rows;

@@ -27,18 +27,15 @@
         >保存{{ scope }}</v-btn
       >
     </div>
-    <v-dialog v-model="reviewing" max-width="480" scrollable>
+    <v-dialog v-model="reviewing" max-width="680" scrollable>
       <v-card class="ig-dialog-card">
-        <v-card-title>本次保存范围</v-card-title>
+        <v-card-title>待保存的更改</v-card-title>
         <v-card-text>
-          <v-list
-            ><v-list-item v-for="name in changes" :key="name" :title="name"
-          /></v-list>
           <slot />
         </v-card-text>
         <v-card-actions
           ><v-spacer /><v-btn @click="reviewing = false"
-            >返回</v-btn
+            >返回编辑</v-btn><v-btn color="primary" @click="reviewing=false;$emit('save')">保存更改</v-btn
           ></v-card-actions
         >
       </v-card>

@@ -4,7 +4,8 @@
       <h2 class="section-title">快捷指令</h2>
       <v-btn color="primary" variant="tonal" @click="add">新增指令</v-btn>
     </div>
-    <v-text-field
+    <FormField
+      kind="text-field"
       v-if="config.shortcuts.length > 3"
       v-model="query"
       label="搜索指令、别名、说明"
@@ -16,115 +17,166 @@
       {{ config.shortcuts.length ? "没有匹配的指令" : "尚未添加快捷指令" }}
     </p>
     <v-defaults-provider :defaults="inputs">
-      <v-expansion-panels v-model="opened" multiple>
-        <v-expansion-panel
-          v-for="{ row, i } in visible"
-          :key="identity(row)"
-          :value="identity(row)"
+      <div
+        v-for="{ row, i } in visible"
+        :key="identity(row)"
+        class="d-flex align-center border-b py-3 ga-3"
+      >
+        <button class="command-row" @click="opened = [identity(row)]">
+          <strong>{{
+            row.aliases.map((a) => "/" + a).join("、") || "新指令"
+          }}</strong>
+          <span>{{ row.target }}</span
+          ><span class="text-medium-emphasis">{{
+            row.parameters?.model || row.description || "—"
+          }}</span>
+        </button>
+        <v-switch
+          v-model="row.enabled"
+          aria-label="启用指令"
+          hide-details
+          class="flex-grow-0"
+        />
+        <v-btn variant="text" color="primary" @click="opened = [identity(row)]"
+          >编辑</v-btn
         >
-          <v-expansion-panel-title>
-            {{ row.enabled === false ? "已停用 · " : ""
-            }}{{ row.aliases.map((a) => "/" + a).join(" · ") || "新指令" }} →
-            {{ row.target }}
-          </v-expansion-panel-title>
-          <v-expansion-panel-text>
-            <div class="cfg-grid">
-              <v-combobox
-                v-model="row.aliases"
-                :autofocus="!row.aliases.length"
-                label="指令别名"
-                hint="输入后按回车，不带 /"
-                multiple
-                chips
-                closable-chips
-              />
-              <v-select
-                v-model="row.target"
-                label="目标指令"
-                :items="targets"
-                @update:model-value="reset(row)"
-              />
-              <v-text-field v-model="row.description" label="说明" />
-              <v-switch
-                v-model="row.enabled"
-                label="启用"
-                color="primary"
-                hide-details
-              />
+        <v-dialog
+          :model-value="opened.includes(identity(row))"
+          max-width="760"
+          scrollable
+          @update:model-value="opened = []"
+        >
+          <v-card class="ig-dialog-card"
+            ><v-card-title>编辑快捷指令</v-card-title
+            ><v-card-text>
+              <h3 class="mb-3">基本信息</h3>
+              <div class="cfg-grid">
+                <FormField
+                  kind="combobox"
+                  v-model="row.aliases"
+                  :autofocus="!row.aliases.length"
+                  label="指令别名"
+                  hint="输入后按回车，不带 /"
+                  multiple
+                  chips
+                  closable-chips
+                />
+                <FormField
+                  kind="select"
+                  v-model="row.target"
+                  label="目标指令"
+                  :items="targets"
+                  @update:model-value="reset(row)"
+                />
+                <FormField
+                  kind="text-field"
+                  v-model="row.description"
+                  label="说明"
+                />
+                <v-switch
+                  v-model="row.enabled"
+                  label="启用"
+                  color="primary"
+                  hide-details
+                />
+              </div>
               <template v-if="row.target === '生图'">
-                <ModelSelector
-                  v-model="row.parameters.model"
-                  :config="config"
-                  automatic
-                />
-                <v-select
-                  v-model="row.parameters.presets"
-                  label="预设"
-                  :items="presets"
-                  multiple
-                  chips
-                />
-                <v-select
-                  v-model="row.parameters.personas"
-                  label="人设"
-                  :items="personas"
-                  multiple
-                  chips
-                />
-                <v-text-field
-                  v-model.number="row.parameters.count"
-                  label="数量"
-                  type="number"
-                  min="1"
-                />
-                <v-text-field
-                  v-model="row.parameters.ratio"
-                  label="比例"
-                  placeholder="16:9"
-                />
-                <v-select
-                  v-model="row.parameters.resolution"
-                  label="分辨率"
-                  :items="['1K', '1.5K', '2K', '4K']"
-                  clearable
-                />
-                <v-text-field
-                  v-model="row.parameters.pixels"
-                  label="像素尺寸"
-                  hint="与比例、分辨率互斥"
-                  placeholder="1216x832"
-                />
-                <v-textarea
+                <h3 class="my-4">生图参数</h3>
+                <div class="cfg-grid">
+                  <ModelSelector
+                    v-model="row.parameters.model"
+                    :config="config"
+                    automatic
+                  />
+                  <FormField
+                    kind="text-field"
+                    v-model.number="row.parameters.count"
+                    label="数量"
+                    type="number"
+                    min="1"
+                  />
+                  <FormField
+                    kind="text-field"
+                    v-model="row.parameters.ratio"
+                    label="比例"
+                    placeholder="16:9"
+                  />
+                  <FormField
+                    kind="select"
+                    v-model="row.parameters.resolution"
+                    label="分辨率"
+                    :items="['1K', '1.5K', '2K', '4K']"
+                    clearable
+                  />
+                  <FormField
+                    kind="text-field"
+                    v-model="row.parameters.pixels"
+                    label="像素尺寸"
+                    hint="与比例、分辨率互斥"
+                    placeholder="1216x832"
+                  />
+                </div>
+                <h3 class="my-4">提示词</h3>
+                <div class="cfg-grid">
+                  <FormField
+                    kind="select"
+                    v-model="row.parameters.presets"
+                    label="预设"
+                    :items="presets"
+                    multiple
+                    chips
+                  />
+                  <FormField
+                    kind="select"
+                    v-model="row.parameters.personas"
+                    label="人设"
+                    :items="personas"
+                    multiple
+                    chips
+                  />
+                </div>
+                <FormField
+                  kind="textarea"
+                  class="mt-4"
                   v-model="row.parameters.prompt"
                   label="前置提示词"
-                  rows="2"
-                />
-                <v-switch
-                  v-model="row.parameters.edit"
-                  label="编辑"
-                  hide-details
-                />
-                <v-switch
-                  v-model="row.parameters.gif"
-                  label="GIF"
-                  hide-details
-                />
-              </template>
-              <v-text-field
+                  rows="2" />
+                <h3 class="my-4">生成选项</h3>
+                <div class="cfg-grid">
+                  <v-switch
+                    v-model="row.parameters.edit"
+                    label="编辑"
+                    hide-details
+                  />
+                  <v-switch
+                    v-model="row.parameters.gif"
+                    label="GIF"
+                    hide-details
+                  /></div
+              ></template>
+              <FormField
+                kind="text-field"
                 v-else
                 v-model="row.args"
                 label="默认子命令和参数"
+              /> </v-card-text
+            ><v-card-actions
+              ><v-btn variant="text" @click="undo(row, i)">撤销本次编辑</v-btn>
+              <DeleteButton
+                label="删除快捷指令"
+                confirm="从草稿移除此快捷指令及全部别名？"
+                @remove="
+                  opened = [];
+                  config.shortcuts.splice(i, 1);
+                "
               />
-            </div>
-            <v-btn variant="text" @click="undo(row, i)">撤销本次编辑</v-btn>
-            <DeleteButton
-              label="删除快捷指令"
-              confirm="从草稿移除此快捷指令及全部别名？"
-              @remove="config.shortcuts.splice(i, 1)"
-            />
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
+              <v-spacer /><v-btn color="primary" @click="opened = []"
+                >完成</v-btn
+              ></v-card-actions
+            ></v-card
+          ></v-dialog
+        >
+      </div>
     </v-defaults-provider>
   </section>
 </template>
@@ -205,3 +257,20 @@ function add() {
   props.config.shortcuts.unshift(shortcutDraft());
 }
 </script>
+
+<style scoped>
+.command-row {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 2fr 1fr 2fr;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .command-row {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

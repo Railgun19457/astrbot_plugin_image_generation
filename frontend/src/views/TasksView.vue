@@ -25,7 +25,7 @@
       <div class="tasks-list-slot">
         <section class="stat-card panel-card tasks-list-panel">
           <div class="filter-grid">
-            <v-text-field
+            <FormField kind="text-field"
               v-model="filters.keyword"
               :placeholder="t('tasks.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO')"
               density="compact"
@@ -36,7 +36,7 @@
               class="filter-keyword"
               @update:model-value="debouncedReload"
             />
-            <v-select
+            <FormField kind="select"
               v-model="filters.source"
               :items="sourceOptions"
               density="compact"
@@ -44,7 +44,7 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <v-select
+            <FormField kind="select"
               v-model="filters.model"
               :items="modelOptions"
               density="compact"
@@ -52,7 +52,7 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <v-select
+            <FormField kind="select"
               v-model="filters.days"
               :items="dayOptions"
               density="compact"
@@ -60,7 +60,7 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <v-select
+            <FormField kind="select"
               v-model="filters.limit"
               :items="[10, 30, 50, 100]"
               density="compact"

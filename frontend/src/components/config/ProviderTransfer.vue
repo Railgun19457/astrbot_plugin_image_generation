@@ -30,7 +30,7 @@
       hide-details
       @update:model-value="load"
     />
-    <v-textarea
+    <FormField kind="textarea"
       v-model="text"
       class="mt-3"
       label="粘贴或预览 JSON"

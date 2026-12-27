@@ -21,7 +21,7 @@
         </v-btn>
       </div>
 
-      <v-text-field v-if="providers.length" v-model="query" label="搜索供应商、协议或模型" clearable hide-details class="mb-4" />
+      <FormField kind="text-field" v-if="providers.length" v-model="query" label="搜索供应商、协议或模型" clearable hide-details class="mb-4" />
       <div v-if="!providers.length" class="empty-state centered">
         {{
           t(
@@ -184,7 +184,7 @@
             :description="fieldHint('name')"
             required
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model="editor.form.name"
               placeholder="例如: OpenAI官方 / 中转站A"
               variant="outlined"
@@ -198,7 +198,7 @@
             :label="fieldLabel('base_url', '接口地址')"
             :description="fieldHint('base_url')"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model="editor.form.base_url"
               placeholder="留空使用默认地址，或填写 https://..."
               variant="outlined"
@@ -212,7 +212,7 @@
             :label="fieldLabel('proxy', '代理地址')"
             :description="fieldHint('proxy')"
           >
-            <v-text-field
+            <FormField kind="text-field"
               v-model="editor.form.proxy"
               placeholder="可选，例如: http://127.0.0.1:7890"
               variant="outlined"
@@ -315,7 +315,7 @@
           </dl>
         </div>
 
-        <v-select
+        <FormField kind="select"
           v-if="!codexAuth.status?.authorized && reusableCodexCredentials.length"
           class="oauth-reuse"
           label="使用已有登录"
@@ -356,7 +356,7 @@
         </div>
 
         <div v-if="!codexAuth.status?.authorized || codexAuth.authorizeUrl" class="oauth-complete-row">
-          <v-textarea
+          <FormField kind="textarea"
             v-model="codexAuth.callbackInput"
             label="回调地址或 auth.json"
             variant="outlined"
@@ -424,7 +424,7 @@
         </div>
         <!-- Current Selected Models + Manual Add -->
         <div class="manual-add-row">
-          <v-text-field
+          <FormField kind="text-field"
             v-model="manualModelInput"
             placeholder="手动输入模型 ID，按回车添加（支持逗号分隔批量添加）"
             variant="outlined"
@@ -532,7 +532,7 @@
           </div>
 
           <div class="remote-picker__toolbar">
-            <v-text-field
+            <FormField kind="text-field"
               v-model="remote.keyword"
               placeholder="搜索远程模型 ID / 归属方"
               prepend-inner-icon="$search"
@@ -626,7 +626,7 @@
               :label="fieldLabel('timeout', '超时时间覆盖（秒）')"
               :description="fieldHint('timeout')"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="editor.form.timeout"
                 type="number"
                 :min="0"
@@ -643,7 +643,7 @@
               :label="fieldLabel('max_retry_attempts', '重试次数覆盖')"
               :description="fieldHint('max_retry_attempts')"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="editor.form.max_retry_attempts"
                 type="number"
                 :min="0"
@@ -671,7 +671,7 @@
               :label="fieldLabel(key)"
               :description="fieldHint(key)"
             >
-              <v-combobox
+              <FormField kind="combobox"
                 v-model="editor.form[key]"
                 :aria-label="fieldLabel(key)"
                 :items="codexControllerModels"
@@ -714,7 +714,7 @@
               :label="fieldLabel(key, key)"
               :description="fieldHint(key)"
             >
-              <v-select
+              <FormField kind="select"
                 v-model="editor.form[key]"
                 :items="selectOptionsForField(key)"
                 item-title="title"
@@ -732,7 +732,7 @@
               :label="fieldLabel(key, key)"
               :description="fieldHint(key)"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model.number="editor.form[key]"
                 type="number"
                 :min="fieldMeta(key).slider?.min"
@@ -749,7 +749,7 @@
               :label="fieldLabel(key, key)"
               :description="fieldHint(key)"
             >
-              <v-combobox
+              <FormField kind="combobox"
                 v-model="editor.form[key]"
                 :items="fieldMeta(key).options || []"
                 placeholder="输入后按回车添加"
@@ -771,7 +771,7 @@
               :badge="fieldMeta(key).editor_language === 'json' ? 'JSON' : ''"
               :error="jsonError(key)"
             >
-              <v-textarea
+              <FormField kind="textarea"
                 v-model="editor.form[key]"
                 :placeholder="
                   fieldMeta(key).editor_language === 'json'
@@ -791,7 +791,7 @@
               :label="fieldLabel(key, key)"
               :description="fieldHint(key)"
             >
-              <v-text-field
+              <FormField kind="text-field"
                 v-model="editor.form[key]"
                 placeholder="填写参数值"
                 variant="outlined"
@@ -1177,7 +1177,12 @@ function applyTemplate(item,index) {
 const originalForm = ref("");
 const dirty = computed(() => editor.open &&
   (editor.index < 0 || JSON.stringify(editor.form) !== originalForm.value));
-defineExpose({ dirty, saveEditor, closeEditor });
+const preview=computed(()=>{
+ const result=[...providers.value]
+ result[editor.index<0?result.length:editor.index]=editor.form
+ return result
+})
+defineExpose({ preview, dirty, saveEditor, closeEditor });
 
 function startCreate(templateKey) {
   pickerOpen.value = false;
