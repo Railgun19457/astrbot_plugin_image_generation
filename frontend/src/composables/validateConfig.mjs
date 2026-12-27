@@ -1,3 +1,4 @@
+import {checkRoutes} from "../components/config/routeGraph.mjs"
 export function validateConfig(draft) {
   for (const provider of draft.api_providers) {
     for (const [model, row] of Object.entries(provider.model_profiles || {})) {
@@ -9,6 +10,7 @@ export function validateConfig(draft) {
     }
   }
 
+  checkRoutes(draft)
   const used = new Set(["生图", "预设", "生图任务", "生图取消", "生图模型"]);
   for (const [index, row] of draft.shortcuts.entries()) {
     if (!row.aliases.length)

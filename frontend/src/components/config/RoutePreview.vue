@@ -46,6 +46,37 @@
         density="comfortable"
         hide-details
       />
+      <FormField
+        kind="text-field"
+        label="张数"
+        type="number"
+        min="1"
+        v-model.number="query.count"
+      />
+      <FormField kind="text-field" label="像素尺寸" v-model="query.pixels" />
+      <FormField
+        v-if="graph.nodes.some((n) => n.settings.merged)"
+        kind="textarea"
+        rows="2"
+        label="合并后的提示词"
+        v-model="query.merged"
+      />
+      <template v-for="key in extras" :key="key">
+        <FormField
+          v-if="['presets', 'personas'].includes(key)"
+          kind="combobox"
+          multiple
+          chips
+          :label="types[key]"
+          v-model="query[key]"
+        />
+        <FormField
+          v-else
+          kind="text-field"
+          :label="types[key]"
+          v-model="query[key]"
+        />
+      </template>
     </div>
     <div class="d-flex flex-wrap ga-4">
       <v-switch
@@ -57,35 +88,48 @@
       <v-switch v-model="query.gif" color="primary" label="GIF" hide-details />
     </div>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
-    <v-table v-if="rows?.length" density="comfortable">
-      <thead>
-        <tr>
-          <th>模型</th>
-          <th>试算结果</th>
-          <th>匹配词</th>
-          <th>优先级</th>
-          <th>原生尺寸</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in rows" :key="row.model">
-          <td>{{ row.model }}</td>
-          <td>{{ row.reason || "候选 " + row.rank }}</td>
-          <td>{{ row.matches?.join("、") || "—" }}</td>
-          <td>{{ row.priority }}</td>
-          <td>{{ row.size || "—" }}</td>
-        </tr>
-      </tbody>
-    </v-table>
-    <p v-else-if="rows" class="section-subtitle">请先在供应商中添加模型。</p>
+    <div v-if="rows" class="result">
+      <strong>{{
+        rows.error || (rows.fallback ? "兜底 · " : "选中 · ") + rows.model
+      }}</strong>
+      <p v-for="(step, i) in rows.trace" :key="step.id">
+        {{ i + 1 }}. {{ types[step.type] }}
+        {{
+          ports(graph.nodes.find((n) => n.id === step.id)).find(
+            (p) => p.id === step.port,
+          )?.label
+        }}
+      </p>
+      <p v-for="(r, i) in rows.skipped" :key="i">
+        {{ r.model }} · {{ r.reason }}
+      </p>
+      <p v-if="rows.alternatives.length">
+        预计回退 · {{ rows.alternatives.join(" → ") }}
+      </p>
+    </div>
   </section>
 </template>
 <script setup>
-import { reactive, ref, watch } from "vue";
+import { ports, types } from "./routeGraph.mjs";
+import { computed, reactive, ref, watch } from "vue";
 import { apiPost } from "../../api";
 import { ASPECT_RATIOS, RESOLUTIONS } from "../../utils";
-const props = defineProps({ config: Object });
+const props = defineProps({ config: Object, routeId: String, graph: Object });
+const emit = defineEmits(["trace"]);
+const extras = computed(() =>
+  ["source", "session_type", "session", "user", "presets", "personas"].filter(
+    (t) => props.graph.nodes.some((n) => n.type === t),
+  ),
+);
+
 const query = reactive({
+  count: 1,
+  pixels: "",
+  merged: "",
+  presets: [],
+  personas: [],
+  source: "指令",
+  session_type: "私聊",
   prompt: "",
   references: 0,
   ratio: "不指定",
@@ -94,6 +138,7 @@ const query = reactive({
   gif: false,
 });
 const rows = ref(null);
+watch(rows, (r) => emit("trace", r?.trace || []));
 const error = ref("");
 const busy = ref(false);
 let revision = 0;
@@ -115,7 +160,12 @@ async function preview() {
       providers: props.config.api_providers,
       models: props.config.models,
       routing: props.config.model_routing,
-      query: { ...query, current: props.config.generation.model },
+      query: {
+        ...query,
+        route: props.routeId,
+        merged: query.merged || query.prompt,
+        pixels: query.pixels.replace(/[X*×]/g, "x"),
+      },
     });
     if (version === revision) rows.value = data.rows;
   } catch (e) {
@@ -125,3 +175,12 @@ async function preview() {
   }
 }
 </script>
+<style scoped>
+.cfg-grid {
+  grid-template-columns: 1fr;
+}
+.result {
+  overflow-wrap: anywhere;
+  line-height: 1.9;
+}
+</style>

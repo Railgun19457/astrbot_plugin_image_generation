@@ -1,48 +1,7 @@
 <template>
   <div class="cfg-stack">
-    <template v-if="page==='auto'" >
-      <section class="stat-card panel-card">
-        <div class="card-head">
-          <h2 class="section-title">自动路由</h2>
-          <v-switch
-            class="flex-grow-0"
-            label="启用"
-            v-model="routing.auto_route"
-          />
-        </div>
-        <template v-if="routing.auto_route">
-          <FormField
-            kind="select"
-            label="路由策略"
-            v-model="routing.strategy"
-            :items="[
-              { title: '优先匹配提示词与模型标签', value: 'match' },
-              { title: '仅按能力和优先级选择', value: 'priority' },
-            ]"
-          />
-          <div class="cfg-grid mt-4">
-            <v-switch
-              v-model="routing.prefer_session"
-              label="同分优先当前会话"
-            /><v-switch v-model="routing.show_route" label="显示选模依据" />
-          </div>
-          <h3 class="mt-4 mb-2">候选模型</h3>
-          <div class="d-flex flex-wrap ga-2">
-            <span
-              v-if="!candidates.length"
-              class="text-medium-emphasis align-self-center"
-              >请在模型配置中开启「参与自动路由」</span
-            >
-            <v-chip v-for="g in candidates" :key="g.id">{{ g.id }}</v-chip>
-            <v-btn variant="text" color="primary" @click="$emit('models')"
-              >管理模型</v-btn
-            >
-          </div>
-        </template>
-      </section>
-      <RoutePreview v-if="routing.auto_route" :config="config" />
-    </template>
-    <template v-else-if="page==='routing'">
+    <RouteEditor v-if="page === 'auto'" :config="config" :sessions="sessions" />
+    <template v-else-if="page === 'routing'">
       <section class="stat-card panel-card">
         <h2 class="section-title mb-4">默认模型</h2>
         <ModelSelector
@@ -50,8 +9,8 @@
           :config="config"
           label="模型或指定供应商"
           placeholder="首个可用模型"
-        />
-      </section></template><template v-else>
+        /></section></template
+    ><template v-else>
       <section class="stat-card panel-card">
         <h2 class="section-title mb-2">
           重试与回退
@@ -84,14 +43,71 @@
             min="0"
           />
         </div>
-        <div class="cfg-grid my-4"><FormField kind="text-field" label="原供应商最多尝试次数（含首次）" type="number" min="1" max="10" v-model.number="config.generation_runtime.max_retry_attempts"/>
-<FormField kind="text-field" label="重试间隔（毫秒）" placeholder="0 使用自动退避" type="number" min="0" max="60000" v-model.number="config.generation_runtime.retry_interval_ms"/></div>
-<v-table><thead><tr><th>错误类型</th><th>原供应商重试</th><th>换供应商</th><th>换模型</th></tr></thead><tbody>
-<tr v-for="e in errors" :key="e.value"><td>{{e.title}}</td>
-<td><v-checkbox v-if="e.value!=='unavailable'" hide-details :aria-label="e.title+'原地重试'" v-model="config.generation_runtime.retry_errors" :value="e.value"/><span v-else>—</span></td>
-<td><v-checkbox hide-details :aria-label="e.title+'换供应商'" :disabled="!routing.enable_cross_channel_retry" v-model="routing.failures" :value="e.value"/></td>
-<td><v-checkbox hide-details :aria-label="e.title+'换模型'" :disabled="!routing.enable_fallback_models" v-model="routing.model_failures" :value="e.value"/></td></tr>
-<tr><td>参数、鉴权、审核拒绝或受理状态不明</td><td colspan="3">停止，避免重复提交</td></tr></tbody></v-table>
+        <div class="cfg-grid my-4">
+          <FormField
+            kind="text-field"
+            label="原供应商最多尝试次数（含首次）"
+            type="number"
+            min="1"
+            max="10"
+            v-model.number="config.generation_runtime.max_retry_attempts"
+          />
+          <FormField
+            kind="text-field"
+            label="重试间隔（毫秒）"
+            placeholder="0 使用自动退避"
+            type="number"
+            min="0"
+            max="60000"
+            v-model.number="config.generation_runtime.retry_interval_ms"
+          />
+        </div>
+        <v-table
+          ><thead>
+            <tr>
+              <th>错误类型</th>
+              <th>原供应商重试</th>
+              <th>换供应商</th>
+              <th>换模型</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="e in errors" :key="e.value">
+              <td>{{ e.title }}</td>
+              <td>
+                <v-checkbox
+                  v-if="e.value !== 'unavailable'"
+                  hide-details
+                  :aria-label="e.title + '原地重试'"
+                  v-model="config.generation_runtime.retry_errors"
+                  :value="e.value"
+                /><span v-else>—</span>
+              </td>
+              <td>
+                <v-checkbox
+                  hide-details
+                  :aria-label="e.title + '换供应商'"
+                  :disabled="!routing.enable_cross_channel_retry"
+                  v-model="routing.failures"
+                  :value="e.value"
+                />
+              </td>
+              <td>
+                <v-checkbox
+                  hide-details
+                  :aria-label="e.title + '换模型'"
+                  :disabled="!routing.enable_fallback_models"
+                  v-model="routing.model_failures"
+                  :value="e.value"
+                />
+              </td>
+            </tr>
+            <tr>
+              <td>参数、鉴权、审核拒绝或受理状态不明</td>
+              <td colspan="3">停止，避免重复提交</td>
+            </tr>
+          </tbody></v-table
+        >
         <h3 class="mt-5 mb-3">原供应商额外停止条件</h3>
         <div class="cfg-subblock">
           <ConfigField
@@ -130,7 +146,7 @@
             />
           </ConfigField>
         </div>
-<template v-if="routing.enable_fallback_models">
+        <template v-if="routing.enable_fallback_models">
           <h3 class="text-subtitle-1 mt-3 mb-2">全局回退顺序</h3>
           <OrderedModels
             v-model="routing.fallback_models"
@@ -180,15 +196,15 @@
 </template>
 <script setup>
 import { computed, ref } from "vue";
-import { modelOptions, modelGroups } from "../../composables/modelCatalog.mjs";
+import { modelOptions } from "../../composables/modelCatalog.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import HelpTip from "../common/HelpTip.vue";
 import ConfigField from "./ConfigField.vue";
 import OrderedModels from "./OrderedModels.vue";
-import RoutePreview from "./RoutePreview.vue";
+import RouteEditor from "./RouteEditor.vue";
 defineEmits(["models"]);
-const props = defineProps({ config: Object, page: String });
+const props = defineProps({ config: Object, sessions: Array, page: String });
 const nonRetryableCodesModel = computed({
   get: () =>
     (props.config.generation_runtime.non_retryable_status_codes || []).map(
@@ -204,25 +220,16 @@ const nonRetryableCodesModel = computed({
 });
 
 const errors = [
- {title:"模型不可用",value:"unavailable"},
+  { title: "模型不可用", value: "unavailable" },
   { title: "请求限流", value: "limit" },
   { title: "连接或超时", value: "network" },
   { title: "服务异常", value: "server" },
   { title: "其他可回退错误", value: "other" },
 ];
-const candidates = computed(() =>
-  modelGroups(props.config).filter((g) =>
-    g.channels.some(
-      (c) =>
-        c.enabled &&
-        (c.row.auto_select ?? g.defaults.auto_select) &&
-        (c.row.selectable ?? g.defaults.selectable ?? true),
-    ),
-  ),
-);
-
 const routing = computed(() => props.config.model_routing);
-const channels = computed(() => modelOptions(props.config).filter(o=>!o.route));
+const channels = computed(() =>
+  modelOptions(props.config).filter((o) => !o.route),
+);
 const source = ref("");
 function setChain(items) {
   if (items.length) routing.value.model_fallbacks[source.value] = items;

@@ -199,7 +199,7 @@
           />
           <v-tabs v-if="subpages[parent(activeSection)]" :model-value="activeSection" @update:model-value="selectSection">
 <v-tab v-for="(label,key) in subpages[parent(activeSection)]" :key="key" :value="key">{{ label }}</v-tab></v-tabs>
-<RoutingPanel
+<RoutingPanel :sessions="knownSessions"
             v-if="parent(activeSection)==='routing'"
             :page="activeSection"
             :config="draft"
