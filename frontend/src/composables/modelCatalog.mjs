@@ -93,7 +93,7 @@ export function modelOptions(config, exactOnly = false) {
         collator.compare(norm(a._model), norm(b._model)),
     )
     .map(({ _provider, _model, ...rest }) => rest);
-  const routes = Object.entries(config.model_routing.routes || {}).map(
+  const routes = Object.entries(config.model_routing?.routes || {}).map(
     ([id, r]) => ({
       value: ROUTE_PREFIX + id,
       title: r.display_name || id,
