@@ -18,7 +18,7 @@
               <v-text-field v-model="row.description" label="说明" />
               <v-switch v-model="row.enabled" label="启用" color="primary" hide-details />
               <template v-if="row.target==='生图'">
-                <v-combobox v-model="row.parameters.model" label="模型或精确渠道" :items="models" clearable />
+                <ModelSelector v-model="row.parameters.model" :config="config" automatic />
                 <v-select v-model="row.parameters.presets" label="预设" :items="presets" multiple chips />
                 <v-select v-model="row.parameters.personas" label="人设" :items="personas" multiple chips />
                 <v-text-field v-model.number="row.parameters.count" label="数量" type="number" min="1" />
@@ -41,11 +41,11 @@
 <script setup>
 import DeleteButton from "../common/DeleteButton.vue";
 import { shortcutDraft } from "./commands.mjs";
+import ModelSelector from "../common/ModelSelector.vue";
 import { computed } from "vue";
 const props = defineProps({ config: { type:Object, required:true } });
 const targets=["生图","生图模型","生图任务","生图取消","预设"];
 const inputs=Object.fromEntries(["VCombobox","VTextarea","VTextField","VSelect"].map(k=>[k,{variant:"outlined",density:"comfortable",hideDetails:"auto"}]));
-const models=computed(()=>[...new Set(["自动",...props.config.api_providers.flatMap(p=>(p.available_models||[]).flatMap(id=>[p.model_profiles?.[id]?.logical_id||id,p.name+"/"+id]))])]);
 const presets=computed(()=>props.config.prompt_templates.preset_templates.map(p=>p.preset_name));
 const personas=computed(()=>props.config.prompt_templates.personas.map(p=>p.persona_name));
 function reset(row) {

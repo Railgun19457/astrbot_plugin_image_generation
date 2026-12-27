@@ -1,6 +1,6 @@
 <template>
   <div class="cfg-stack">
-    <ProviderTransfer v-if="!editor.open" :providers="providers" @apply="applyTemplate" />
+
     <!-- Provider List View -->
     <section v-if="!editor.open" class="stat-card panel-card">
       <div class="card-head">
@@ -8,14 +8,6 @@
           <h2 class="section-title">
             {{ t("config.providers.title", "图像模型供应商") }}
           </h2>
-          <p class="section-subtitle">
-            {{
-              t(
-                "config.providers.subtitle",
-                "连接图像服务并接入模型",
-              )
-            }}
-          </p>
         </div>
 
         <v-btn
@@ -29,6 +21,7 @@
         </v-btn>
       </div>
 
+      <v-text-field v-if="providers.length" v-model="query" label="搜索供应商、协议或模型" clearable hide-details class="mb-4" />
       <div v-if="!providers.length" class="empty-state centered">
         {{
           t(
@@ -38,9 +31,10 @@
         }}
       </div>
 
+      <div v-else-if="!filtered.length" class="empty-state centered">没有匹配的供应商</div>
       <div v-else class="provider-grid">
         <div
-          v-for="(item, index) in providers"
+          v-for="{item,index} in filtered"
           :key="index"
           class="provider-card"
         >
@@ -460,12 +454,6 @@
                 {{ (editor.form.available_models || []).length }}
               </span>
             </h3>
-            <p class="section-subtitle">
-              {{
-                fieldHint("available_models") ||
-                "支持从供应商远程接口一键拉取模型并勾选启用，也支持手动添加自定义模型名称。"
-              }}
-            </p>
           </div>
 
           <div class="inline-actions">
@@ -488,6 +476,14 @@
         </div>
 
         <p v-if="editor.form.cache_time" class="section-subtitle">最近成功拉取：{{new Date(editor.form.cache_time).toLocaleString()}} · 缓存随配置保存，远端下架不会删除本地模型。</p>
+        <v-alert v-if="missing.length" type="warning" variant="tonal" class="mb-3">
+          远端列表已移除，仍保留本地配置：{{missing.join("、")}}
+        </v-alert>
+        <div v-if="remote.fetched" class="d-flex flex-wrap ga-2 my-3">
+          <v-chip size="small">已接入 {{remote.models.filter(m=>selectedModelSet.has(m.id)).length}}</v-chip>
+          <v-chip size="small">可接入 {{remote.models.filter(m=>!selectedModelSet.has(m.id)).length}}</v-chip>
+          <v-chip v-if="addedIds.length" size="small" color="primary">新增 {{addedIds.length}}</v-chip>
+        </div>
         <!-- Current Selected Models + Manual Add -->
         <div class="manual-add-row">
           <v-text-field
@@ -883,6 +879,7 @@
 
     </template>
 
+    <ProviderTransfer v-if="!editor.open" :providers="providers" @apply="applyTemplate" />
     <!-- Choose Provider Template Dialog -->
     <v-dialog v-model="pickerOpen" max-width="820" scrollable>
       <v-card class="ig-dialog-card">
@@ -1122,6 +1119,10 @@ async function copyCodexAuthorizeUrl() {
 onBeforeUnmount(resetCodexAuthState);
 
 const providers = computed(() => props.modelValue || []);
+const query=ref("");
+const filtered=computed(()=>providers.value.map((item,index)=>({item,index})).filter(({item})=>
+  [item.name,templateTitle(item.__template_key),...(item.available_models||[])].join(" ").toLowerCase().includes(query.value?.trim().toLowerCase()||"")
+));
 const templates = computed(
   () => props.schema?.api_providers?.templates || {},
 );
@@ -1200,6 +1201,11 @@ const canSaveEditor = computed(() => {
   return true;
 });
 
+const addedIds=ref([]);
+const missing=computed(()=>{
+ const present=new Set(remote.models.map(m=>m.id));
+ return remote.fetched ? (editor.form.available_models||[]).filter(id=>editor.form.discovered_ids?.includes(id) && !present.has(id)) : [];
+});
 const selectedModelSet = computed(
   () =>
     new Set(
@@ -1305,6 +1311,7 @@ function unselectAllFilteredRemote() {
 
 function resetRemoteState() {
   remote.loading = false;
+  addedIds.value=[];
   remote.fetched = false;
   remote.error = "";
   remote.sourceUrl = "";
@@ -1331,6 +1338,7 @@ async function fetchRemoteModels() {
     const known = new Set([...(editor.form.discovered_ids || []), ...previous]);
     const ids = res.models.map(m=>m.id);
     const added = ids.filter(id=>!previous.has(id));
+    addedIds.value=added;
     editor.form.discovered_ids = [...new Set([...known,...ids])];
     remote.models = res.models;
     editor.form.model_cache = JSON.parse(JSON.stringify(res.models));

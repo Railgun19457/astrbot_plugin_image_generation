@@ -61,6 +61,7 @@
           :kind="library || 'preset'"
           ref="templates"
           :model-value="draft.prompt_templates"
+          :config="draft"
           :models="templateModels"
           :busy="saving"
           :persist="stageTemplates"
@@ -77,14 +78,9 @@
             :schema="schema"
           />
 
-          <ModelManagementPanel
-            :initial-provider="modelFilter"
-            v-if="['models', 'routing'].includes(activeSection)"
-            :section="activeSection"
-            :config="draft"
-            :schema="schema"
-          />
-
+          <ModelsPanel v-if="activeSection==='models'" :config="draft" :sessions="knownSessions"
+            :initial-provider="modelFilter" @providers="selectSection('providers')" @jump="jump" />
+          <RoutingPanel v-else-if="activeSection==='routing'" :config="draft" />
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
             :known-sessions="knownSessions"
@@ -118,7 +114,9 @@ import ConflictDialog from "../components/config/ConflictDialog.vue";
 import { shortcutDraft } from "../components/config/commands.mjs";
 import { review } from "../components/config/merge.mjs";
 import GeneralConfigPanel from "../components/config/GeneralConfigPanel.vue";
-import ModelManagementPanel from "../components/config/ModelManagementPanel.vue";
+import ModelsPanel from "../components/config/ModelsPanel.vue";
+import RoutingPanel from "../components/config/RoutingPanel.vue";
+import {modelGroups, modelOptions} from "../composables/modelCatalog.mjs";
 import ProvidersPanel from "../components/config/ProvidersPanel.vue";
 import SessionModelsPanel from "../components/config/SessionModelsPanel.vue";
 import TemplatesPanel from "../components/config/TemplatesPanel.vue";
@@ -305,8 +303,7 @@ const hasDraft = computed(() =>
   ),
 );
 
-const templateModels = computed(() => [...new Set([...availableModels.value,
-  ...draft.value.api_providers.flatMap(p => (p.available_models || []).map(id => p.model_profiles?.[id]?.logical_id || id))])]);
+const templateModels = computed(()=>modelOptions(draft.value).map(o=>o.value));
 function addShortcut(parameters) {
   selectSection("tools");
   if(activeSection.value!=="tools") return;
@@ -366,7 +363,7 @@ const sections = computed(() => [
     value: "models",
     label: t("config.nav.models", "模型管理"),
     icon: "$swap",
-    badge: draftAvailableModels.value.length || null,
+    badge: modelGroups(draft.value).length || null,
   },
   {
     value: "routing",
@@ -460,6 +457,10 @@ async function loadConfig() {
 }
 
 const modelFilter = ref("");
+function jump(page) {
+  if (["preset","persona"].includes(page)) emit("configure", page);
+  else selectSection(page);
+}
 function openModels(name) {
   selectSection("models");
   modelFilter.value = name;

@@ -251,7 +251,7 @@
               </div>
               <div v-if="entry.model" class="text-body-2 text-truncate" :title="entry.model">
                 <span v-if="!models.includes(entry.model)" class="text-warning">模型不可用 · </span>{{ entry.model }}
-                <div class="section-subtitle">{{ bindingPolicy }}</div>
+
               </div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
                 {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
@@ -349,8 +349,7 @@
             </ConfigField>
 
             <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
-              <v-autocomplete v-model="editor.model" :items="props.models" clearable
-                placeholder="跟随会话或默认模型" variant="outlined" density="comfortable" hide-details />
+              <ModelSelector v-model="editor.model" :config="config" label="模型或指定渠道" placeholder="跟随会话或默认模型" />
             </ConfigField>
             <ConfigField
               :label="editor.kind === 'preset' ? '预设提示词' : '人设描述'"
@@ -470,6 +469,7 @@
 </template>
 
 <script setup>
+import ModelSelector from "../common/ModelSelector.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { apiGet, uploadFile } from "../../api";
@@ -497,6 +497,7 @@ const props = defineProps({
   persist: { type: Function, required: true },
   busy: Boolean,
   kind: { type: String, required: true },
+  config: Object,
   models: { type: Array, default: () => [] },
   modelValue: { type: Object, default: () => ({}) },
 });

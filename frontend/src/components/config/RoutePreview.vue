@@ -111,7 +111,7 @@ async function preview() {
   error.value = "";
   try {
     const data = await apiPost("page/routing/preview", {
-      providers: props.config.api_providers,
+      providers: props.config.api_providers, models: props.config.models,
       routing: props.config.model_routing,
       query: { ...query, current: props.config.generation.model },
     });

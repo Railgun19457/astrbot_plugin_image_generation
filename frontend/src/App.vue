@@ -103,7 +103,7 @@
           :workspace="tab"
           :refresh-key="refreshKey"
           @generate="initialTemplate = $event; tab = 'generate'"
-          @configure="tab = 'config'"
+          @configure="tab = $event || 'config'"
           @config-saved="handleConfigSaved"
         />
       </div>
@@ -823,6 +823,8 @@ body {
 }
 
 /* Shared config panel layout & utility classes */
+.cfg-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:16px; align-items:start}
+.cfg-grid > * {min-width:0}
 .cfg-stack {
   display: flex;
   flex-direction: column;

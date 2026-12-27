@@ -1,0 +1,66 @@
+const fold = s => s.trim().toLowerCase();
+
+export function modelGroups(config) {
+  const groups = new Map();
+  function ensure(id) {
+    const key = fold(id);
+    if (!groups.has(key)) groups.set(key, { id, channels: [] });
+    return groups.get(key);
+  }
+  for (const id of Object.keys(config.models || {})) ensure(id);
+  const order = new Map(config.model_routing.model_order.map((key,i)=>[key,i]));
+  for (const provider of config.api_providers) {
+    for (const upstream of provider.available_models || []) {
+      const key = provider.name + "/" + upstream;
+      const row = provider.model_profiles?.[upstream] || {};
+      const remote = provider.model_cache?.find(m=>m.id===upstream)?.capabilities || {};
+      const group = ensure(row.logical_id?.trim() || upstream);
+      group.channels.push({key,provider,upstream,row,
+        priority:row.priority ?? remote.priority ?? 0, order:order.get(key) ?? Infinity,
+        enabled:row.enabled ?? remote.enabled ?? true});
+    }
+  }
+  for (const group of groups.values()) {
+    group.channels.sort((a,b)=>b.priority-a.priority || a.order-b.order);
+    group.defaults = config.models[group.id] || {};
+  }
+  return [...groups.values()];
+}
+
+export function modelOptions(config, exactOnly=false) {
+  const groups=modelGroups(config);
+  const logical=groups.filter(g=>g.channels.length).map(g=>({
+    title:(g.defaults.display_name ? g.defaults.display_name+" · " : "")+g.id,
+    value:g.id, subtitle:"逻辑模型 · "+g.channels.length+" 个渠道",
+  }));
+  const exact=groups.flatMap(g=>g.channels.map(c=>({
+    title:c.key,value:c.key,subtitle:"指定渠道 · "+g.id,props:{disabled:!c.enabled},
+  })));
+  return exactOnly ? exact : [...logical,...exact];
+}
+
+export function references(config,sessions=[]) {
+  const rows=[];
+  const add=(value,label,page)=>{if(value) rows.push({value,label,page})};
+  add(config.generation.model,"默认模型","routing");
+  for(const s of sessions) add(s.session_model,"会话 · "+(s.umo || s.unified_msg_origin || s.session_model),"sessions");
+  for(const key of ["preset_templates","personas"])
+    for(const item of config.prompt_templates[key] || [])
+      add(item.model,item.preset_name ? "预设 · "+item.preset_name : "人设 · "+item.persona_name,item.preset_name?"preset":"persona");
+  for(const s of config.shortcuts) add(s.parameters?.model,"指令 · "+s.aliases.join("、"),"tools");
+  for(const key of config.model_routing.fallback_models) add(key,"全局回退","routing");
+  for(const [source,targets] of Object.entries(config.model_routing.model_fallbacks)) {
+    add(source,"专属回退来源","routing");
+    for(const key of targets) add(key,"专属回退 · "+source,"routing");
+  }
+  return rows;
+}
+
+export function moveChannel(group,index,offset) {
+  const rows=[...group.channels];
+  rows.splice(index+offset,0,...rows.splice(index,1));
+  const top=Math.max(rows.length, ...rows.map(c=>c.priority));
+  rows.forEach(({provider,upstream,row},i)=>{
+    provider.model_profiles={...provider.model_profiles,[upstream]:{...row,priority:top-i}};
+  });
+}
