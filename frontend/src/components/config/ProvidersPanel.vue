@@ -66,7 +66,7 @@
                 :disabled="!!duplicatingProvider && duplicatingProvider !== item"
                 @click="duplicateProvider(index)"
               />
-              <DeleteButton label="删除" :confirm="'将从草稿中删除供应商「' + item.name + '」及其渠道。保存前可撤销。'" @remove="removeProvider(index)" />
+              <DeleteButton label="删除" :confirm="removalText(item)" @remove="removeProvider(index)" />
             </div>
           </div>
 
@@ -168,6 +168,10 @@
         </div>
       </section>
 
+      <v-alert v-if="editor.index>=0 && providers[editor.index] && providerRefs(providers[editor.index]).length" type="info" variant="tonal">
+        关联配置
+        <v-chip v-for="(r,i) in providerRefs(providers[editor.index])" :key="i" class="ma-1" @click="emit('jump',r.page)">{{r.label}}</v-chip>
+      </v-alert>
       <!-- Section 1: Connection -->
       <section class="stat-card panel-card">
         <div class="card-head compact">
@@ -225,67 +229,7 @@
         </div>
       </section>
 
-      <!-- Section 2: API Keys -->
-      <section v-if="hasField('api_keys')" class="stat-card panel-card">
-        <div class="card-head compact">
-          <div>
-            <h3 class="section-title">
-              {{ fieldLabel("api_keys", "API 密钥") }}
-            </h3>
-            <p class="section-subtitle">
-              {{ fieldHint("api_keys") || "可添加多个密钥用于请求失败时自动轮换。" }}
-            </p>
-          </div>
-
-          <div class="inline-actions">
-            <v-btn
-              variant="text"
-              rounded="lg"
-              :prepend-icon="showKeys ? '$eyeOff' : '$eye'"
-              @click="showKeys = !showKeys"
-            >
-              {{
-                showKeys
-                  ? t("config.providers.hideKeys", "隐藏密钥")
-                  : t("config.providers.showKeys", "显示明文")
-              }}
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="tonal"
-              rounded="lg"
-              prepend-icon="$plus"
-              @click="editor.form.api_keys.push('')"
-            >
-              {{ t("config.providers.addKey", "添加密钥") }}
-            </v-btn>
-          </div>
-        </div>
-
-        <div v-if="!editor.form.api_keys.length" class="hint-banner">
-          <v-icon icon="$key" size="18" />
-          <span>尚未添加 API 密钥，点击右上角“添加密钥”填写。</span>
-        </div>
-
-        <div v-else class="keys-list">
-          <div
-            v-for="(_, kIdx) in editor.form.api_keys"
-            :key="kIdx"
-            class="key-row"
-          >
-            <span class="key-index">#{{ kIdx + 1 }}</span>
-            <v-text-field
-              v-model="editor.form.api_keys[kIdx]"
-              :type="showKeys ? 'text' : 'password'"
-              placeholder="填写 API Key / Access Token"
-              variant="outlined"
-              density="comfortable"
-              hide-details
-            />
-            <DeleteButton label="删除该密钥" @remove="editor.form.api_keys.splice(kIdx, 1)" />
-          </div>
-        </div>
-      </section>
+      <ProviderKeys v-if="hasField('api_keys')" :keys="editor.form.api_keys" />
 
       <section
         v-if="editor.templateKey === 'codex_oauth'"
@@ -929,6 +873,8 @@
 </template>
 
 <script setup>
+import ProviderKeys from "./ProviderKeys.vue";
+import {useProviderDiscovery} from "../../composables/useProviderDiscovery";
 import DeleteButton from "../common/DeleteButton.vue";
 import { computed, inject, onBeforeUnmount, reactive, ref } from "vue";
 import { apiGet, apiPost } from "../../api";
@@ -949,15 +895,24 @@ const COMMON_KEYS = new Set([
 ]);
 
 const props = defineProps({
+  references: {type:Array, default:()=>[]},
   modelValue: { type: Array, default: () => [] },
   schema: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue", "rename", "models"]);
+const emit = defineEmits(["update:modelValue", "rename", "models","jump"]);
+function providerRefs(provider){
+ const keys=new Set((provider.available_models||[]).flatMap(id=>[provider.name+"/"+id,provider.model_profiles?.[id]?.logical_id || id]));
+ return props.references.filter(r=>keys.has(r.value));
+}
+function removalText(provider){
+ const labels=providerRefs(provider).map(r=>r.label);
+ return "将从草稿中删除供应商「"+provider.name+"」及其渠道。" + (labels.length?"关联配置："+labels.join("、"):"保存前可撤销。");
+}
 const notify = inject("notify", () => {});
 
 const pickerOpen = ref(false);
-const showKeys = ref(false);
+
 const manualModelInput = ref("");
 const codexAuthUrlInput = ref(null);
 const duplicatingProvider = ref(null);
@@ -1201,163 +1156,7 @@ const canSaveEditor = computed(() => {
   return true;
 });
 
-const addedIds=ref([]);
-const missing=computed(()=>{
- const present=new Set(remote.models.map(m=>m.id));
- return remote.fetched ? (editor.form.available_models||[]).filter(id=>editor.form.discovered_ids?.includes(id) && !present.has(id)) : [];
-});
-const selectedModelSet = computed(
-  () =>
-    new Set(
-      (editor.form.available_models || [])
-        .map((m) => String(m || "").trim())
-        .filter(Boolean),
-    ),
-);
-
-function isModelSelected(modelId) {
-  return selectedModelSet.value.has(modelId);
-}
-
-function toggleModelSelection(modelId) {
-  const list = [...(editor.form.available_models || [])];
-  const idx = list.indexOf(modelId);
-  if (idx >= 0) {
-    list.splice(idx, 1);
-  } else {
-    list.push(modelId);
-  }
-  editor.form.available_models = list;
-}
-
-function removeSelectedModel(modelId) {
-  editor.form.available_models = (editor.form.available_models || []).filter(
-    (item) => item !== modelId,
-  );
-}
-
-function addManualModels() {
-  const raw = manualModelInput.value.trim();
-  if (!raw) {
-    return;
-  }
-  const tokens = raw
-    .split(/[\n,，]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const current = [...(editor.form.available_models || [])];
-  const existing = new Set(current);
-  for (const token of tokens) {
-    if (!existing.has(token)) {
-      existing.add(token);
-      current.push(token);
-    }
-  }
-  editor.form.available_models = current;
-  manualModelInput.value = "";
-}
-
-const remoteImageCount = computed(
-  () => remote.models.filter((item) => item.likely_image).length,
-);
-
-const remoteSelectedCount = computed(
-  () => remote.models.filter((item) => selectedModelSet.value.has(item.id)).length,
-);
-
-const remoteFilterTabs = computed(() => [
-  { value: "all", label: `全部 (${remote.models.length})` },
-  { value: "image", label: `推荐生图 (${remoteImageCount.value})` },
-  { value: "selected", label: `已选 (${remoteSelectedCount.value})` },
-]);
-
-const filteredRemoteModels = computed(() => {
-  const q = remote.keyword.trim().toLowerCase();
-  return remote.models.filter((item) => {
-    if (remote.filter === "image" && !item.likely_image) {
-      return false;
-    }
-    if (remote.filter === "selected" && !selectedModelSet.value.has(item.id)) {
-      return false;
-    }
-    if (!q) {
-      return true;
-    }
-    return [item.id, item.name, item.owned_by]
-      .join(" ")
-      .toLowerCase()
-      .includes(q);
-  });
-});
-
-function selectAllFilteredRemote() {
-  const current = [...(editor.form.available_models || [])];
-  const existing = new Set(current);
-  for (const item of filteredRemoteModels.value) {
-    if (!existing.has(item.id)) {
-      existing.add(item.id);
-      current.push(item.id);
-    }
-  }
-  editor.form.available_models = current;
-}
-
-function unselectAllFilteredRemote() {
-  const toRemove = new Set(filteredRemoteModels.value.map((item) => item.id));
-  editor.form.available_models = (editor.form.available_models || []).filter(
-    (id) => !toRemove.has(id),
-  );
-}
-
-function resetRemoteState() {
-  remote.loading = false;
-  addedIds.value=[];
-  remote.fetched = false;
-  remote.error = "";
-  remote.sourceUrl = "";
-  remote.models = [];
-  remote.keyword = "";
-  remote.filter = "all";
-}
-
-async function fetchRemoteModels() {
-  const version = editorVersion;
-  remote.loading = true;
-  remote.error = "";
-  try {
-    const res = await apiPost("page/providers/fetch-models", {
-      provider: editor.form,
-    });
-    if (editorVersion !== version) return;
-    if (editor.templateKey === "codex_oauth" && codexAuth.status) {
-      codexAuth.status.discovered_models = res.discovered_models || [];
-      codexAuth.status.default_controller_model = res.default_controller_model || "";
-    }
-    if (!Array.isArray(res?.models) || !res.models.length) throw Error("未获得模型，保留上次缓存");
-    const previous = new Set((editor.form.model_cache || []).map(m=>m.id));
-    const known = new Set([...(editor.form.discovered_ids || []), ...previous]);
-    const ids = res.models.map(m=>m.id);
-    const added = ids.filter(id=>!previous.has(id));
-    addedIds.value=added;
-    editor.form.discovered_ids = [...new Set([...known,...ids])];
-    remote.models = res.models;
-    editor.form.model_cache = JSON.parse(JSON.stringify(res.models));
-    editor.form.cache_time = new Date().toISOString();
-    remote.sourceUrl = res?.source_url || "";
-    remote.fetched = true;
-    remote.filter =
-      remote.models.some((m) => m.likely_image) && remote.models.length > 20
-        ? "image"
-        : "all";
-    notify(`已拉取 ${remote.models.length} 个远程模型，其中新增 ${added.length} 个`);
-  } catch (error) {
-    if (editorVersion !== version) return;
-    remote.error = error?.message || "拉取远程模型失败";
-    notify(remote.error, "error");
-  } finally {
-    if (editorVersion === version) remote.loading = false;
-  }
-}
+const {addedIds,missing,selectedModelSet,isModelSelected,toggleModelSelection,removeSelectedModel,addManualModels,remoteFilterTabs,filteredRemoteModels,selectAllFilteredRemote,unselectAllFilteredRemote,resetRemoteState,fetchRemoteModels}=useProviderDiscovery(editor,remote,codexAuth,manualModelInput,notify,()=>editorVersion);
 
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
@@ -1398,7 +1197,7 @@ defineExpose({ dirty, saveEditor, closeEditor });
 
 function startCreate(templateKey) {
   pickerOpen.value = false;
-  showKeys.value = false;
+
   manualModelInput.value = "";
   resetRemoteState();
   resetCodexAuthState();
@@ -1417,7 +1216,7 @@ function openEdit(index) {
   if (!item) {
     return;
   }
-  showKeys.value = false;
+
   manualModelInput.value = "";
   resetRemoteState();
   resetCodexAuthState();
@@ -1714,26 +1513,6 @@ function saveEditor(silent = false) {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
 }
 
-.keys-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.key-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.key-index {
-  min-width: 30px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--stats-muted);
-  text-align: center;
-}
-
 .manual-add-row {
   display: flex;
   align-items: center;
@@ -1936,34 +1715,10 @@ function saveEditor(silent = false) {
   color: rgb(var(--v-theme-success));
 }
 
-/* Capability Toggle Pills */
-.cap-toggle-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-
-
-
 .mono-textarea :deep(textarea) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13.5px;
   line-height: 1.55;
-}
-
-.editor-footer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 16px 24px;
-}
-
-.editor-footer-bar__tip {
-  font-size: 13.5px;
-  color: var(--stats-muted);
 }
 
 /* Template Picker Grid */

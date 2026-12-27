@@ -81,7 +81,7 @@
   </div>
 </template>
 <script setup>
-import {computed,ref,inject} from "vue";
+import {computed,ref,inject,watch} from "vue";
 import {modelGroups,moveChannel,references} from "../../composables/modelCatalog.mjs";
 import ModelProfile from "./ModelProfile.vue";
 import LogicalFields from "./LogicalFields.vue";
@@ -91,6 +91,7 @@ const props=defineProps({config:Object,sessions:Array,initialProvider:String});
 const emit=defineEmits(["jump","providers"]);
 const addShortcut=inject("addShortcut");
 const query=ref(""),filter=ref(props.initialProvider||null),expanded=ref([]);
+watch(()=>props.initialProvider,name=>{if(name){filter.value=name;query.value=""}});
 const selected=ref(null),common=ref(""),compare=ref(""),creating=ref(false),newId=ref("");
 const groups=computed(()=>modelGroups(props.config));
 const current=computed(()=>groups.value.find(g=>g.id===common.value));

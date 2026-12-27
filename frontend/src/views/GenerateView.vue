@@ -38,15 +38,8 @@
             :description="modelHint"
             class="params-grid__model"
           >
-            <v-select
-              v-model="form.model"
-              :items="modelOptions"
-              placeholder="选择生图模型"
-              variant="outlined"
-              density="comfortable"
-              prepend-inner-icon="$image"
-              hide-details
-            />
+            <ModelSelector v-model="form.model" :options="modelOptions" :automatic="pluginState?.auto_route"
+              :placeholder="'跟随模板或默认模型 · '+inheritedModel" label="生成模型" />
           </ConfigField>
 
           <ConfigField :label="t('form.imageCount', '生成数量')">
@@ -335,6 +328,7 @@
 </template>
 
 <script setup>
+import ModelSelector from "../components/common/ModelSelector.vue";
 import {
   computed,
   inject,
@@ -409,11 +403,15 @@ const inheritedModel = computed(() => {
   }
   return props.pluginState?.current_model || "";
 });
-const selectedModelCapabilities = computed(
-  () =>
-    (props.pluginState?.model_capabilities || {})[form.model || inheritedModel.value] ||
-    props.pluginState,
-);
+const selectedModelCapabilities = computed(() => {
+ const key=form.model || inheritedModel.value;
+ const state=props.pluginState || {};
+ const caps=state.model_capabilities || {};
+ if(caps[key])return caps[key];
+ const matches=Object.entries(state.model_channels||{}).filter(([,id])=>id.toLowerCase()===key.toLowerCase() || key==="自动").map(([channel])=>caps[channel]).filter(Boolean);
+ if(!matches.length)return state;
+ return Object.fromEntries(Object.keys(matches[0]).map(field=>[field,matches.some(c=>c[field])]));
+});
 const supportsAspectRatio = computed(
   () => selectedModelCapabilities.value?.supports_aspect_ratio !== false,
 );
@@ -424,14 +422,17 @@ const supportsImageToImage = computed(
   () => selectedModelCapabilities.value?.supports_image_to_image !== false,
 );
 
-const modelOptions = computed(() => [
-  { title: "跟随模板或默认模型：" + inheritedModel.value, value: "" },
-  ...(props.pluginState?.available_models || []).map((model) => ({
-    title: model,
-    value: model,
-  })),
-]);
-
+const modelOptions = computed(() => {
+ const state=props.pluginState || {};
+ const channels=state.model_channels || Object.fromEntries((state.available_models||[]).map(key=>[key,""]));
+ const groups=new Map();
+ for(const id of Object.values(channels)) if(id)groups.set(id.toLowerCase(),id);
+ return [
+   {title:"跟随模板或默认模型 · "+inheritedModel.value,value:""},
+   ...[...groups.values()].map(id=>({title:id,value:id,subtitle:"逻辑模型"})),
+   ...Object.keys(channels).map(key=>({title:key,value:key,subtitle:"指定渠道"})),
+ ];
+});
 const modelHint = computed(() =>
   modelOptions.value.length ? "" : t("form.noModels", "使用当前配置模型"),
 );

@@ -4,16 +4,17 @@
       <h2 class="section-title">快捷指令</h2>
       <v-btn color="primary" variant="tonal" @click="add">新增指令</v-btn>
     </div>
-    <p class="section-subtitle mb-4">输入别名后按回车，不带 /。生图时可用 [参数] 覆盖默认值。</p>
+    <v-text-field v-if="config.shortcuts.length>3" v-model="query" label="搜索指令、别名、说明" clearable class="mb-4" hide-details />
+    <p v-if="!visible.length" class="empty-state">{{config.shortcuts.length?"没有匹配的指令":"尚未添加快捷指令"}}</p>
     <v-defaults-provider :defaults="inputs">
-      <v-expansion-panels multiple>
-        <v-expansion-panel v-for="(row,i) in config.shortcuts" :key="i">
+      <v-expansion-panels v-model="opened" multiple>
+        <v-expansion-panel v-for="{row,i} in visible" :key="identity(row)" :value="identity(row)">
           <v-expansion-panel-title>
             {{ row.enabled === false ? "已停用 · " : "" }}{{ row.aliases.map(a=>"/"+a).join(" · ") || "新指令" }} → {{ row.target }}
           </v-expansion-panel-title>
           <v-expansion-panel-text>
             <div class="cfg-grid">
-              <v-combobox v-model="row.aliases" label="指令别名" multiple chips closable-chips />
+              <v-combobox v-model="row.aliases" :autofocus="!row.aliases.length" label="指令别名" hint="输入后按回车，不带 /" multiple chips closable-chips />
               <v-select v-model="row.target" label="目标指令" :items="targets" @update:model-value="reset(row)" />
               <v-text-field v-model="row.description" label="说明" />
               <v-switch v-model="row.enabled" label="启用" color="primary" hide-details />
@@ -42,8 +43,17 @@
 import DeleteButton from "../common/DeleteButton.vue";
 import { shortcutDraft } from "./commands.mjs";
 import ModelSelector from "../common/ModelSelector.vue";
-import { computed } from "vue";
+import { computed,ref,watch } from "vue";
 const props = defineProps({ config: { type:Object, required:true } });
+const ids=new WeakMap();
+let serial=0;
+function identity(row){if(!ids.has(row))ids.set(row,++serial);return ids.get(row)}
+const query=ref(""),opened=ref([]);
+const visible=computed(()=>props.config.shortcuts.map((row,i)=>({row,i})).filter(({row})=>
+  props.config.shortcuts.length<=3 || [row.target,row.description,...row.aliases].join(" ").toLowerCase().includes(query.value?.trim().toLowerCase()||"")));
+watch(()=>props.config.shortcuts[0],row=>{
+ if(row&&!row.aliases.length){query.value="";opened.value=[identity(row)]}
+},{immediate:true});
 const targets=["生图","生图模型","生图任务","生图取消","预设"];
 const inputs=Object.fromEntries(["VCombobox","VTextarea","VTextField","VSelect"].map(k=>[k,{variant:"outlined",density:"comfortable",hideDetails:"auto"}]));
 const presets=computed(()=>props.config.prompt_templates.preset_templates.map(p=>p.preset_name));

@@ -27,6 +27,7 @@
         </section>
       </v-card-text>
       <v-card-actions class="ig-dialog-actions">
+        <v-btn @click="finish('reload')">放弃本次更改并加载服务器版本</v-btn>
         <v-spacer /><v-btn @click="finish(null)">返回编辑</v-btn>
         <v-btn
           color="primary"

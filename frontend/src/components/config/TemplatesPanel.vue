@@ -6,19 +6,6 @@
       <div class="card-head">
         <div>
           <h2 class="section-title">{{ activeKind === "preset" ? "预设" : "人设" }} · {{ activeKind === "preset" ? presetList.length : personaList.length }}</h2>
-          <p class="section-subtitle">
-            {{
-              activeKind === "preset"
-                ? t(
-                    "config.templates.presetsHint",
-                    "可复用的风格/画风预设，支持预设提示词、默认比例/分辨率和参考图。",
-                  )
-                : t(
-                    "config.templates.personasHint",
-                    "配置固定人物外观描述与角色参考图，方便自拍、头像或角色出镜场景直接调用。",
-                  )
-            }}
-          </p>
         </div>
 
         <v-btn

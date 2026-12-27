@@ -197,6 +197,12 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "current_model": current_model,
                 "available_models": plugin.config_manager.available_models,
                 "model_capabilities": self._model_capabilities(),
+                "auto_route": plugin.config_manager.auto_route,
+                "model_channels": {
+                    key: row["logical_id"]
+                    for key, row in plugin.config_manager.catalog.items()
+                    if row["enabled"] and row["selectable"]
+                },
                 "default_image_count": plugin.config_manager.generation.default_image_count,
                 "max_image_count": plugin.config_manager.generation.max_image_count,
                 "default_aspect_ratio": plugin.config_manager.generation.default_aspect_ratio,
