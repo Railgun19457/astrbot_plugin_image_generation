@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from typing import Any
 
@@ -841,16 +842,45 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     @property
     def choices(self):
-        return [*self.route_options, *self.available_models]
+        routes = sorted(
+            self.route_options,
+            key=lambda k: (
+                0 if k == self.default_choice else 1,
+                (self.route_options[k].get("display_name") or k).casefold(),
+                k.casefold(),
+            ),
+        )
+        return [*routes, *self.available_models]
 
     @property
     def available_models(self) -> list[str]:
-        """Return all configured selectable models in `provider/model` format."""
+        """Return all configured selectable models grouped by logical model and priority."""
         ordered = self._build_model_choices(
             self._all_provider_configs,
             model_order=self._plugin_config.model_routing_settings.model_order,
         )
-        return [key for key in ordered if self.catalog[key]["enabled"]]
+        enabled = [key for key in ordered if self.catalog[key]["enabled"]]
+        order_pos = {key: i for i, key in enumerate(enabled)}
+
+        def natural_key(text: str):
+            norm = re.sub(r"[\s_-]+", " ", text).strip()
+            return [
+                (0, int(part)) if part.isdigit() else (1, part.casefold())
+                for part in re.split(r"(\d+)", norm)
+                if part
+            ]
+
+        def sort_key(key: str):
+            p = self.catalog[key]
+            group_label = p.get("display_name") or p.get("logical_id") or key
+            return (
+                natural_key(group_label),
+                (p.get("logical_id") or key).casefold(),
+                -int(p.get("priority", 0) or 0),
+                order_pos[key],
+            )
+
+        return sorted(enabled, key=sort_key)
 
     @property
     def all_provider_configs(self) -> list[AdapterConfig]:

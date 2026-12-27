@@ -63,11 +63,19 @@ async def model_command(self, event: AstrMessageEvent):
 
         current_label = label_for(effective_model) if effective_model else "未配置"
         lines = [f"📋 可用模型（当前：{current_label}）"]
+        saw_route = False
+        saw_model = False
         for idx, model in enumerate(models, 1):
             p = (
                 self.config_manager.route_options.get(model)
                 or self.config_manager.catalog[model]
             )
+            is_route = p.get("type") == "route"
+            if is_route:
+                saw_route = True
+            elif saw_route and not saw_model:
+                lines.append("")
+                saw_model = True
             name = label_for(model)
             extras: list[str] = []
             if aliases := p.get("aliases"):
