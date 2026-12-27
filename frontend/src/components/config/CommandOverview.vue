@@ -288,9 +288,10 @@ function previewCommand(row) {
     p.edit && "编辑",
     p.gif && "gif",
   ].filter(Boolean);
+  const sample = "一只猫";
   const head = args.length ? `[${args.join(" ")}] ` : "";
-  const body = p.prompt ? `${p.prompt} <用户输入>` : "<用户输入>";
-  return `${alias} 一只猫 → /生图 ${head}${body}`;
+  const body = p.prompt ? `${p.prompt} ${sample}` : sample;
+  return `${alias} ${sample} → /生图 ${head}${body}`;
 }
 function add() {
   props.config.shortcuts.unshift(shortcutDraft());
