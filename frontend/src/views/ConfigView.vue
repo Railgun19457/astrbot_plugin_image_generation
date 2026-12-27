@@ -188,7 +188,12 @@
             @jump="jump"
             @rename="renameLogical"
           />
-          <RoutingPanel v-if="activeSection === 'routing'" :config="draft" />
+          <RoutingPanel
+            v-if="['routing', 'auto'].includes(activeSection)"
+            :automatic="activeSection === 'auto'"
+            :config="draft"
+            @models="selectSection('models')"
+          />
           <SessionModelsPanel
             v-else-if="activeSection === 'sessions'"
             :known-sessions="knownSessions"
@@ -353,6 +358,9 @@ function createEmptyConfig() {
     },
     model_routing: {
       auto_route: false,
+      strategy: "match",
+      max_attempts: 0,
+      failures: ["limit", "network", "server", "other"],
       prefer_session: true,
       enable_cross_channel_retry: false,
       enable_fallback_models: false,
@@ -548,6 +556,12 @@ const sections = computed(() => [
     badge: modelGroups(draft.value).length || null,
   },
   {
+    value: "auto",
+    label: "自动路由",
+    icon: "$swap",
+    badge: null,
+  },
+  {
     value: "routing",
     label: "路由与回退",
     icon: "$fallback",
@@ -605,7 +619,7 @@ const sections = computed(() => [
 
 const navigation = computed(() =>
   [
-    ["模型接入", "providers", "models", "routing"],
+    ["模型接入", "providers", "models", "routing", "auto"],
     ["生成与交互", "generation", "shortcuts", "tools"],
     ["权限与安全", "sessions", "limits", "safety"],
     ["运行维护", "runtime", "tools_history"],
@@ -624,6 +638,12 @@ function renameLogical(from, to) {
     if (original === to) logicalRenames.value.delete(original);
     else logicalRenames.value.set(original, to);
   }
+  const move = (v) => (v?.toLowerCase() === from.toLowerCase() ? to : v);
+  draft.value.generation.model = move(draft.value.generation.model);
+  const routing = draft.value.model_routing;
+  routing.fallback_models = routing.fallback_models.map(move);
+  for (const [key, chain] of Object.entries(routing.model_fallbacks))
+    routing.model_fallbacks[key] = chain.map(move);
   for (const command of draft.value.shortcuts) {
     if (command.parameters?.model?.toLowerCase() === from.toLowerCase())
       command.parameters.model = to;
@@ -684,7 +704,7 @@ function openModels(name) {
 function selectSection(section) {
   modelFilter.value = "";
   if (section === activeSection.value) return;
-  if (providerPanel.value?.dirty) providerPanel.value.saveEditor(true);
+  if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   activeSection.value = section;
 }
 

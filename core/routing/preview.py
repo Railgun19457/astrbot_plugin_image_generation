@@ -1,6 +1,6 @@
 """Dry-run only: no generator, remote discovery, quota or network calls."""
 
-from .catalog import incompatible, matched_terms, rank_models, select_size
+from .catalog import incompatible, matched_terms, rank_models, route_keys, select_size
 
 
 def preview(catalog, query, routing):
@@ -8,6 +8,9 @@ def preview(catalog, query, routing):
     if count < 0:
         raise ValueError("参考图数量不能为负")
     current = query.get("current", "")
+    current = next(
+        iter(route_keys(catalog, current, routing.get("model_order", []))), current
+    )
     args = (
         count,
         bool(query.get("gif")),
@@ -21,6 +24,7 @@ def preview(catalog, query, routing):
         current,
         *args,
         **opts,
+        strategy=routing.get("strategy", "match"),
         prefer_session=routing.get("prefer_session", True),
     )
     rows = []
@@ -35,7 +39,9 @@ def preview(catalog, query, routing):
                 model=key,
                 logical_id=p["logical_id"],
                 reason=reason,
-                matches=matched_terms(p, str(query.get("prompt", ""))),
+                matches=[]
+                if routing.get("strategy") == "priority"
+                else matched_terms(p, str(query.get("prompt", ""))),
                 priority=p["priority"],
                 rank=ranked.index(key) + 1 if key in ranked else 0,
                 size="" if reason else select_size(p, args[2], args[3], opts["pixels"]),

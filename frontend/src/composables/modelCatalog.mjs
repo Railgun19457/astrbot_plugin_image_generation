@@ -45,7 +45,7 @@ export function modelOptions(config, exactOnly = false) {
       title:
         (g.defaults.display_name ? g.defaults.display_name + " · " : "") + g.id,
       value: g.id,
-      subtitle: "逻辑模型 · " + g.channels.length + " 个渠道",
+      subtitle: "按优先级选择供应商",props:{disabled:!g.channels.some(c=>c.enabled)},
     }));
   const exact = groups.flatMap((g) =>
     g.channels.map((c) => ({

@@ -16,7 +16,17 @@ export function draftSections(base, draft) {
   const result = new Set();
   for (const [key, name] of Object.entries(section)) {
     if (same(base[key], draft[key])) continue;
-    if (key === "generation") {
+    if (key === "model_routing") {
+      for (const k of Object.keys(draft[key]))
+        if (!same(base[key]?.[k], draft[key][k]))
+          result.add(
+            ["strategy", "auto_route", "prefer_session", "show_route"].includes(
+              k,
+            )
+              ? "auto"
+              : "routing",
+          );
+    } else if (key === "generation") {
       for (const field of Object.keys(draft[key])) {
         if (!same(base[key][field], draft[key][field]))
           result.add(

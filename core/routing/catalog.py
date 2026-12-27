@@ -268,6 +268,23 @@ def channels(catalog, choice):
     )
 
 
+def route_keys(catalog, choice, order=()):
+    """Resolve configured IDs without accepting a display name or alias."""
+    if not choice:
+        return []
+    if choice in catalog:
+        return [choice] if catalog[choice]["enabled"] else []
+    ranks = {key: i for i, key in enumerate(order)}
+    return sorted(
+        (
+            k
+            for k, p in catalog.items()
+            if p["enabled"] and p["logical_id"].casefold() == choice.casefold()
+        ),
+        key=lambda k: (-catalog[k]["priority"], ranks.get(k, len(order))),
+    )
+
+
 def resolve_choice(catalog, choice):
     return next(iter(channels(catalog, choice)), choice)
 
@@ -375,12 +392,13 @@ def rank_models(
     resolution,
     *,
     prefer_session=False,
+    strategy="match",
     pixels="",
     edit=False,
 ):
     def score(key):
         p = catalog[key]
-        matches = len(matched_terms(p, prompt))
+        matches = 0 if strategy == "priority" else len(matched_terms(p, prompt))
         return matches, p["priority"], prefer_session and key == current
 
     return sorted(

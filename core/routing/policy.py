@@ -26,6 +26,7 @@ def select_auto(
         ratio,
         resolution,
         prefer_session=manager.prefer_session,
+        strategy=manager.route_strategy,
         edit=edit,
         pixels=pixels,
     )
@@ -95,3 +96,22 @@ def failover(manager, key, record):
             seen.add(candidate)
             candidates.append((candidate, "auto", cfg))
     return candidates
+
+
+def allows_fallback(result, settings, attempts):
+    if settings.max_attempts and attempts >= settings.max_attempts:
+        return False
+    status = result.http_status if result else None
+    if result and (result.stop_failover or status in (400, 422)):
+        return False
+    if status == 429:
+        kind = "limit"
+    elif status in (408, 504) or (
+        result and result.error_code in ("connect", "timeout")
+    ):
+        kind = "network"
+    elif status and status >= 500:
+        kind = "server"
+    else:
+        kind = "other"
+    return kind in settings.failures

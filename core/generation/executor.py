@@ -680,7 +680,13 @@ class GenerationExecutor:
 
         strict_edit = bool(record and record.strict_edit)
         pixels = record.requested_pixels if record else ""
+        from ..routing.policy import allows_fallback
+
+        settings = self.config_manager.model_routing_settings
+        previous_result = primary_result
         for cand_key, reason, cand_gen, profile in candidates:
+            if not allows_fallback(previous_result, settings, len(attempt_errors)):
+                break
             if (strict_edit or pixels) and not profile:
                 continue
             native_size = ""
@@ -747,6 +753,7 @@ class GenerationExecutor:
                 ),
             )
             cand_result = await self._run_generator_request(cand_gen, cand_request)
+            previous_result = cand_result
             if cand_result and cand_result.stop_failover:
                 return cand_result, cand_key
             if cand_result and cand_result.images:

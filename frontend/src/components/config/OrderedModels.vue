@@ -3,7 +3,7 @@
     <ModelSelector
       :model-value="''"
       :label="label"
-      placeholder="选择渠道"
+      placeholder="选择模型"
       :options="available"
       @update:model-value="add"
     />

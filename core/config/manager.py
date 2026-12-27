@@ -10,7 +10,7 @@ from astrbot.api import logger
 from astrbot.core.config.astrbot_config import AstrBotConfig
 
 from ..oauth import CodexOAuthStore
-from ..routing.catalog import profiles
+from ..routing.catalog import profiles, route_keys
 from ..routing.logical import model_defaults
 from ..shared.constants import (
     ALL_LLM_TOOLS,
@@ -182,16 +182,32 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self.catalog = catalog
         all_provider_configs = self._all_provider_configs
         self.show_route = model_routing_cfg.get("show_route") is True
+        self.route_strategy = model_routing_cfg.get("strategy", "match")
         self.auto_route = model_routing_cfg.get("auto_route") is True
         self.prefer_session = model_routing_cfg.get("prefer_session", True) is True
         model_routing_settings = self._parse_model_routing_settings(model_routing_cfg)
 
+        defaults = route_keys(
+            self.catalog,
+            self._get_str(gen_cfg, "model", ""),
+            model_routing_settings.model_order,
+        )
+        if not defaults:
+            defaults = [
+                k
+                for k in self._build_model_choices(
+                    all_provider_configs, model_order=model_routing_settings.model_order
+                )
+                if self.catalog[k]["enabled"]
+            ]
         self._plugin_config = PluginConfig(
             adapter_config=self._select_adapter_config(
                 all_provider_configs,
-                self._get_str(gen_cfg, "model", ""),
+                defaults[0] if defaults else "",
                 model_order=model_routing_settings.model_order,
-            ),
+            )
+            if defaults
+            else None,
             usage_settings=self._parse_usage_settings(user_limits_cfg),
             generation_settings=self._parse_generation_settings(
                 gen_cfg,
@@ -424,7 +440,16 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         ):
             raise ValueError("模型专属回退应为模型到候选模型列表的映射")
 
+        failures = cfg.get("failures", ["limit", "network", "server", "other"])
+        if not isinstance(failures, list) or any(
+            v not in ("limit", "network", "server", "other") for v in failures
+        ):
+            raise ValueError("未知回退错误类型")
+        if cfg.get("strategy", "match") not in ("match", "priority"):
+            raise ValueError("未知自动路由策略")
         return ModelRoutingSettings(
+            failures=failures,
+            max_attempts=self._get_int(cfg, "max_attempts", 0, min_value=0),
             enable_cross_channel_retry=self._get_bool(
                 cfg,
                 "enable_cross_channel_retry",
@@ -779,7 +804,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             for key in sorted(
                 self.available_models, key=lambda k: -self.catalog[k]["priority"]
             ):
-                if key in seen or self.catalog[key]["logical_id"].casefold() != group:
+                if (
+                    key in seen
+                    or not self.catalog[key]["enabled"]
+                    or self.catalog[key]["logical_id"].casefold() != group
+                ):
                     continue
                 cfg = self.resolve_adapter_config(
                     key, fallback_to_default=False, require_listed_model=True
@@ -793,17 +822,25 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                 routing.model_fallbacks.get(primary) or routing.fallback_models
             )
             for fb_key in fallback_keys:
-                normalized = str(fb_key or "").strip()
-                if not normalized or normalized in seen:
-                    continue
-                cfg = self.resolve_adapter_config(
-                    normalized,
-                    fallback_to_default=False,
-                    require_listed_model=True,
-                )
-                if cfg is not None:
-                    seen.add(normalized)
-                    candidates.append((normalized, "fallback", cfg))
+                keys = route_keys(self.catalog, fb_key, routing.model_order)
+                for normalized in (
+                    keys if routing.enable_cross_channel_retry else keys[:1]
+                ):
+                    if normalized in seen:
+                        continue
+                    if (
+                        primary in self.catalog
+                        and not routing.enable_cross_channel_retry
+                        and self.catalog[normalized]["logical_id"].casefold()
+                        == self.catalog[primary]["logical_id"].casefold()
+                    ):
+                        continue
+                    cfg = self.resolve_adapter_config(
+                        normalized, fallback_to_default=False, require_listed_model=True
+                    )
+                    if cfg is not None:
+                        seen.add(normalized)
+                        candidates.append((normalized, "fallback", cfg))
 
         return candidates
 

@@ -164,6 +164,9 @@ def default_page_settings() -> dict[str, Any]:
         "shortcuts": [],
         "model_routing": {
             "auto_route": False,
+            "strategy": "match",
+            "max_attempts": 0,
+            "failures": ["limit", "network", "server", "other"],
             "prefer_session": True,
             "show_route": False,
             "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,

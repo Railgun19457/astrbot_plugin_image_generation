@@ -157,7 +157,14 @@ def rename_logical_bindings(manager, current, patch, renames):
         mapping[src] = new
     if len(set(v.casefold() for v in mapping.values())) != len(mapping):
         raise ValueError("不能通过改名合并逻辑模型")
+    routing = merged["model_routing"]
+    for chain in [
+        routing.get("fallback_models", []),
+        *routing.get("model_fallbacks", {}).values(),
+    ]:
+        chain[:] = [mapping.get(k.casefold(), k) for k in chain]
     for row in [
+        merged["generation"],
         *merged["prompt_templates"].get("preset_templates", []),
         *merged["prompt_templates"].get("personas", []),
         *(s.get("parameters", {}) for s in merged.get("shortcuts", [])),
