@@ -33,7 +33,7 @@ from ..routing.catalog import (
 )
 from ..routing.policy import scope_for
 from ..shared.logging import safe_log_text
-from ..shared.types import ImageCapability, ImageData
+from ..shared.types import AdapterType, ImageCapability, ImageData
 from ..tasks.models import (
     GenerationTask,
     GenerationTaskCreationError,
@@ -333,7 +333,8 @@ class GenerationService:
                 raise GenerationTaskCreationError("rejected", "模型已停用")
             cfg = resolved_generator.adapter_config
             if (
-                intent.requested_model
+                cfg.type == AdapterType.NOVELAI
+                or intent.requested_model
                 or intent.pixels
                 or intent.strict_edit
                 or any(

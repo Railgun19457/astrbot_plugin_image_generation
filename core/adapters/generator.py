@@ -39,6 +39,7 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
         GiteeAIAdapter,
         GrokAdapter,
         ModelScopeAdapter,
+        NovelAIAdapter,
         OpenAIAdapter,
         OpenAIChatAdapter,
         SiliconFlowAdapter,
@@ -59,6 +60,7 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
         AdapterType.MODELSCOPE: ModelScopeAdapter,
         AdapterType.CUSTOM_HTTP: CustomHTTPAdapter,
         AdapterType.COMFYUI: ComfyUIAdapter,
+        AdapterType.NOVELAI: NovelAIAdapter,
     }
 
     adapter_cls = adapter_map.get(config.type)

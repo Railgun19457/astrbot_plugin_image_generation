@@ -160,7 +160,13 @@ def profiles(providers, *, layer="effective"):
             data["sizes"] = [
                 s.lower().replace("×", "x").replace("*", "x") for s in sizes
             ]
-            native = provider.type in {AdapterType.CUSTOM_HTTP, AdapterType.OPENAI}
+            native = provider.type in {
+                AdapterType.CUSTOM_HTTP,
+                AdapterType.OPENAI,
+                AdapterType.NOVELAI,
+            }
+            if provider.type == AdapterType.NOVELAI:
+                data["_novelai"] = True
             data["native"] = native and row.get("supports_pixels", True)
             default = (
                 str(row.get("default_size") or "")
@@ -204,6 +210,18 @@ def profiles(providers, *, layer="effective"):
                     raise ModelConfigError(f"{key} 默认尺寸必须在原生尺寸列表内")
                 if mode == "fixed" and not data["sizes"] and not default:
                     raise ModelConfigError(f"{key} 固定模式需填写原生尺寸")
+            if provider.type == AdapterType.NOVELAI:
+                from ..shared.resolution import (
+                    parse_pixel_resolution,
+                    validate_novelai_pixel_size,
+                )
+
+                for size in [*data["sizes"], *([default] if default else [])]:
+                    dims = parse_pixel_resolution(size)
+                    if not dims:
+                        raise ModelConfigError(f"{key} NovelAI 尺寸格式无效")
+                    if error := validate_novelai_pixel_size(*dims):
+                        raise ModelConfigError(f"{key}: {error}")
             for field in ("display_name",):
                 if not isinstance(row.get(field, ""), str):
                     raise ModelConfigError(f"{key} {field} 应为文本")
@@ -222,6 +240,17 @@ def profiles(providers, *, layer="effective"):
             )
             if refs not in ("none", "optional", "required"):
                 raise ModelConfigError(f"{key} 参考图模式无效")
+            if provider.type == AdapterType.NOVELAI:
+                # Expose the actual provider limit to router and preflight.
+                limit = (
+                    1
+                    if provider.extra.get("reference_mode")
+                    in {"img2img", "nai_img2img"}
+                    else 16
+                )
+                if not data["max_refs"] or data["max_refs"] > limit:
+                    data["max_refs"] = limit
+                    sources["max_refs"] = "供应商默认"
             if refs == "none":
                 data["min_refs"] = data["max_refs"] = 0
                 if (
@@ -260,6 +289,8 @@ def profiles(providers, *, layer="effective"):
                     ),
                 ),
             )
+            if provider.type == AdapterType.NOVELAI:
+                data["gif"] = False
             manual = rows.get(model, {})
             data["capability_sources"] = {
                 field: sources.get(field, "供应商默认")
@@ -377,6 +408,50 @@ def route_keys(catalog, choice):
 def select_size(profile, ratio, resolution, pixels=""):
     """Return the actual WxH override, or empty to keep adapter defaults."""
     sizes = profile["sizes"]
+    if profile.get("_novelai") and profile["native"]:
+        from ..shared.resolution import (
+            parse_pixel_resolution,
+            resolve_novelai_canvas,
+            validate_novelai_pixel_size,
+        )
+
+        mode = profile["size_policy"]
+        default = profile["default_size"] or (
+            sizes[0] if sizes and mode == "fixed" else ""
+        )
+        if pixels:
+            dims = parse_pixel_resolution(pixels)
+            if not dims or validate_novelai_pixel_size(*dims):
+                raise ModelConfigError(
+                    "NovelAI 像素尺寸无效（64 的倍数且不超过画布限制）"
+                )
+            target = f"{dims[0]}x{dims[1]}"
+        elif mode == "fixed" or (
+            default
+            and not any(v and v != UNSPECIFIED_OPTION for v in (ratio, resolution))
+        ):
+            target = default
+        else:
+            canvas, error = resolve_novelai_canvas(
+                aspect_ratio=ratio, resolution=resolution
+            )
+            if error or canvas is None:
+                raise ModelConfigError(error or "NovelAI 画幅无效")
+            target = f"{canvas.width}x{canvas.height}"
+        if mode == "fixed" and target != default:
+            raise ModelConfigError("模型固定尺寸：" + default)
+        if not sizes or target in sizes:
+            return target
+        if pixels or mode == "strict":
+            raise ModelConfigError("模型仅支持尺寸：" + ", ".join(sizes))
+        w, h = map(int, target.split("x"))
+        return min(
+            sizes,
+            key=lambda s: (
+                abs(math.log(int(s.split("x")[0]) * h / (int(s.split("x")[1]) * w))),
+                abs(math.log(int(s.split("x")[0]) * int(s.split("x")[1]) / (w * h))),
+            ),
+        )
     if not profile["native"]:
         if pixels:
             raise ModelConfigError("此适配器不支持直接指定像素尺寸")
@@ -461,11 +536,13 @@ def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels="
 
 def fallback_plan(catalog, primary, settings):
     """Ordered channel keys shared by preview and the execution plan."""
+    if catalog.get(primary, {}).get("_novelai"):
+        return
     seen = {primary}
     group = catalog[primary]["logical_id"].casefold() if primary in catalog else None
     if settings.enable_cross_channel_retry and group:
         for k in route_keys(catalog, group):
-            if k not in seen:
+            if k not in seen and not catalog[k].get("_novelai"):
                 seen.add(k)
                 yield k, "cross_channel"
     if settings.enable_fallback_models:
@@ -479,7 +556,11 @@ def fallback_plan(catalog, primary, settings):
             keys = route_keys(catalog, choice)
             # Eligibility depends on the request and adapter readiness at execution.
             for k in keys:
-                if k in seen or catalog[k]["logical_id"].casefold() == group:
+                if (
+                    k in seen
+                    or catalog[k].get("_novelai")
+                    or catalog[k]["logical_id"].casefold() == group
+                ):
                     continue
                 seen.add(k)
                 yield k, "fallback"
