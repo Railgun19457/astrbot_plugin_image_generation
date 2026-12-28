@@ -1,9 +1,11 @@
 __pycache__/
-core/__pycache__/
-adapter/__pycache__/
-dev/
-.vscode/
+*.pyc
+.pytest_cache/
 .ruff_cache/
+
+.vscode/
+/.github/modernize/.runtime/
+dev/
 data/
 TODO.md
 tests/
