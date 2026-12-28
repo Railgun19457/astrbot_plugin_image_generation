@@ -266,10 +266,10 @@ const inputs = Object.fromEntries(
   ]),
 );
 const presets = computed(() =>
-  props.config.prompt_templates.preset_templates.map((p) => p.preset_name),
+  props.config.prompt_templates.preset_templates.map((p) => p.name),
 );
 const personas = computed(() =>
-  props.config.prompt_templates.personas.map((p) => p.persona_name),
+  props.config.prompt_templates.personas.map((p) => p.name),
 );
 function reset(row) {
   row.parameters = {};

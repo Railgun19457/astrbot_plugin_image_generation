@@ -133,21 +133,9 @@ class GenerationService:
             )
         if request.pixels:
             ratio = resolution = ""
-        choice = request.requested_model or cfg.template_model(presets, personas)
-        source = (
-            "explicit"
-            if request.requested_model
-            else "template"
-            if choice
-            else "default"
+        choice, source = self.router.select_binding(
+            scope, request.requested_model, cfg.template_model(presets, personas)
         )
-        if not choice:
-            bound = self.router.session_model_store.get(scope)
-            if bound:
-                choice = bound
-                source = "session"
-            else:
-                choice = cfg.default_choice
         auto = route_id(cfg, choice or "")
         generator = None
         if not auto:

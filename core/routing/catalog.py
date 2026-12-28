@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 
 from ..shared.constants import RESOLUTION_1K_MAP, RESOLUTION_2K_MAP, UNSPECIFIED_OPTION
 from ..shared.types import AdapterType
@@ -71,7 +72,7 @@ def extension_defaults(row):
     return result
 
 
-def model_row(provider, model, *, sources=None):
+def model_row(provider, model, *, sources=None, layer="effective"):
     manual = provider.extra.get("model_profiles", {}).get(model, {})
     if not isinstance(manual, dict):
         raise ModelConfigError("模型配置应为对象")
@@ -89,6 +90,10 @@ def model_row(provider, model, *, sources=None):
     shared = provider.extra.get("_logical_defaults", {}).get(
         logical.strip().casefold(), {}
     )
+    if layer == "provider":
+        shared = {}
+    if layer != "effective":
+        manual = {}
     row = {**remote, **shared, **manual}
     if sources is not None:
         sources.update({k: "远端发现" for k in remote})
@@ -132,7 +137,7 @@ def model_row(provider, model, *, sources=None):
     return row
 
 
-def profiles(providers):
+def profiles(providers, *, layer="effective"):
     result = {}
     for provider in providers:
         rows = provider.extra.get("model_profiles", {})
@@ -141,7 +146,7 @@ def profiles(providers):
         for model in provider.available_models:
             key = f"{provider.name}/{model}" if provider.name else model
             sources = {}
-            row = model_row(provider, model, sources=sources)
+            row = model_row(provider, model, sources=sources, layer=layer)
             if not isinstance(row, dict):
                 raise ModelConfigError(f"{key} 模型配置应为对象")
             data = {"parameters": list(extension_defaults(row))}
@@ -259,6 +264,8 @@ def profiles(providers):
             data["capability_sources"] = {
                 field: sources.get(field, "供应商默认")
                 for field in (
+                    "priority",
+                    "enabled",
                     "min_refs",
                     "max_refs",
                     "references",
@@ -284,6 +291,47 @@ def profiles(providers):
     return result
 
 
+def dashboard_catalog(providers):
+    """Expose only capability fields, with each editor's inherited values."""
+    fields = (
+        "enabled",
+        "priority",
+        "text_to_image",
+        "references",
+        "min_refs",
+        "max_refs",
+        "edit",
+        "gif",
+        "aspect_ratios",
+        "resolutions",
+        "sizes",
+        "default_size",
+        "supports_ratio",
+        "supports_resolution",
+        "size_policy",
+        "capability_sources",
+    )
+
+    def public(row):
+        return {**{k: row[k] for k in fields}, "supports_pixels": row["native"]}
+
+    result = {}
+    for provider in providers:
+        for model in provider.available_models:
+            single = replace(provider, available_models=[model])
+            key = f"{provider.name}/{model}" if provider.name else model
+            layers = {}
+            for layer in ("provider", "inherited", "effective"):
+                try:
+                    layers[layer] = public(profiles([single], layer=layer)[key])
+                except ModelConfigError as exc:
+                    # A local override can make an otherwise invalid default valid.
+                    if layer == "effective":
+                        layers["error"] = str(exc)
+            result[key] = layers
+    return result
+
+
 def channels(catalog, choice):
     if not choice:
         return []
@@ -302,27 +350,28 @@ def channels(catalog, choice):
     }
     if len(groups) > 1:
         raise ModelConfigError(f"模型「{choice}」存在歧义，请指定供应商/模型")
-    return sorted(
-        (k for k, p in catalog.items() if p["logical_id"].casefold() in groups),
-        key=lambda k: -catalog[k]["priority"],
-    )
+    return _ordered_channels(catalog, groups)
 
 
-def route_keys(catalog, choice, order=()):
-    """Resolve configured IDs without accepting a display name or alias."""
-    if not choice:
-        return []
-    if choice in catalog:
-        return [choice] if catalog[choice]["enabled"] else []
-    ranks = {key: i for i, key in enumerate(order)}
+def _ordered_channels(catalog, groups):
     return sorted(
         (
             k
             for k, p in catalog.items()
-            if p["enabled"] and p["logical_id"].casefold() == choice.casefold()
+            if p["enabled"] and p["logical_id"].casefold() in groups
         ),
-        key=lambda k: (-catalog[k]["priority"], ranks.get(k, len(order))),
+        key=lambda k: -catalog[k]["priority"],
     )
+
+
+def route_keys(catalog, choice):
+    """Resolve configured IDs without accepting a display name or alias."""
+    if not choice:
+        return []
+    exact = next((k for k in catalog if k.casefold() == choice.casefold()), None)
+    if exact is not None:
+        return [exact] if catalog[exact]["enabled"] else []
+    return _ordered_channels(catalog, {choice.casefold()})
 
 
 def select_size(profile, ratio, resolution, pixels=""):
@@ -415,7 +464,7 @@ def fallback_plan(catalog, primary, settings):
     seen = {primary}
     group = catalog[primary]["logical_id"].casefold() if primary in catalog else None
     if settings.enable_cross_channel_retry and group:
-        for k in route_keys(catalog, group, settings.model_order):
+        for k in route_keys(catalog, group):
             if k not in seen:
                 seen.add(k)
                 yield k, "cross_channel"
@@ -427,9 +476,19 @@ def fallback_plan(catalog, primary, settings):
             or settings.fallback_models
         )
         for choice in chain:
-            keys = route_keys(catalog, choice, settings.model_order)
-            for k in keys if settings.enable_cross_channel_retry else keys[:1]:
+            keys = route_keys(catalog, choice)
+            # Eligibility depends on the request and adapter readiness at execution.
+            for k in keys:
                 if k in seen or catalog[k]["logical_id"].casefold() == group:
                     continue
                 seen.add(k)
                 yield k, "fallback"
+
+
+def switch_reason(reason, group, attempted, settings):
+    """Only an actual attempt consumes a logical model's first channel."""
+    if reason == "cross_channel" or (attempted and attempted[-1] == group):
+        return "cross_channel" if settings.enable_cross_channel_retry else None
+    if not settings.enable_cross_channel_retry and group in attempted:
+        return None
+    return "fallback"

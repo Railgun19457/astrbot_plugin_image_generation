@@ -32,7 +32,7 @@ from ..shared.types import (
     GenerationResult,
     ImageCapability,
 )
-from .retry import classify, retry_delay, failure_kind, RETRY_KINDS
+from .retry import RETRY_KINDS, classify, failure_kind, retry_delay
 from .runtime import AttemptRuntime
 
 DEBUG_JSON_STRING_LIMIT = 1000

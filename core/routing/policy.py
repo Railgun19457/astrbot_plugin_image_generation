@@ -29,7 +29,6 @@ def select_auto(manager, key, context):
         manager.routes[key],
         manager.catalog,
         context,
-        manager.model_routing_settings.model_order,
     )
     if result["error"]:
         raise GenerationTaskCreationError("rejected", result["error"])
@@ -58,12 +57,15 @@ def failover(manager, key, record):
     return configured
 
 
+def switch_failures(settings, reason):
+    if reason == "fallback" and settings.model_failures is not None:
+        return settings.model_failures
+    return settings.failures
+
+
 def allows_fallback(result, settings, attempts, reason="cross_channel"):
     if settings.max_attempts and attempts >= settings.max_attempts:
         return False
     from ..adapters.retry import failure_kind
 
-    kinds = settings.failures
-    if reason != "cross_channel" and settings.model_failures is not None:
-        kinds = settings.model_failures
-    return failure_kind(result) in kinds
+    return failure_kind(result) in switch_failures(settings, reason)

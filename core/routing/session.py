@@ -11,10 +11,7 @@ if TYPE_CHECKING:
 
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
-from ..routing.catalog import (
-    channels,
-    incompatible,
-)
+from ..config.bindings import resolve_binding
 from ..shared.logging import (
     log_prefix,
 )
@@ -22,6 +19,13 @@ from ..shared.types import AdapterConfig
 from ..tasks.models import (
     GenerationTaskCreationError,
 )
+from .auto.validation import PREFIX
+from .catalog import (
+    AUTO,
+    channels,
+    incompatible,
+)
+from .policy import route_id
 
 LOG = log_prefix("Routing")
 
@@ -31,6 +35,17 @@ class SessionRouter:
     config_manager: ConfigManager
     session_model_store: SessionModelStore
     generator_pool: ImageGeneratorPool
+
+    def select_binding(self, scope, explicit=None, template=None):
+        """Select a binding before capability checks and automatic routing."""
+        if explicit:
+            return explicit, "explicit"
+        if template:
+            return template, "template"
+        bound = self.session_model_store.get(scope)
+        if bound:
+            return bound, "session"
+        return self.config_manager.default_choice, "default"
 
     def resolve_session_model(
         self,
@@ -49,36 +64,18 @@ class SessionRouter:
         Returns:
             A `(model_key, adapter_config)` tuple.
         """
-        explicit = str(explicit_model or "").strip()
-        if explicit.startswith("@route/"):
-            return explicit, None
-        if explicit:
-            cfg = self.config_manager.resolve_adapter_config(
-                explicit,
-                fallback_to_default=False,
-                require_listed_model=False,
-            )
-            if cfg is not None:
-                return ImageGeneratorPool.model_key(cfg), cfg
-
-        session_override = self.session_model_store.get(unified_msg_origin)
-        if session_override and session_override.startswith("@route/"):
-            return session_override, None
-        if session_override:
-            cfg = self.config_manager.resolve_adapter_config(
-                session_override,
-                fallback_to_default=False,
-                require_listed_model=True,
-            )
-            if cfg is not None:
-                return ImageGeneratorPool.model_key(cfg), cfg
-
-        if self.config_manager.default_choice.startswith("@route/"):
-            return self.config_manager.default_choice, None
-        default_cfg = self.config_manager.adapter_config
-        if default_cfg is None:
-            return "", None
-        return ImageGeneratorPool.model_key(default_cfg), default_cfg
+        choice, _ = self.select_binding(
+            unified_msg_origin, str(explicit_model or "").strip()
+        )
+        manager = self.config_manager
+        if choice.startswith(PREFIX):
+            return choice, None
+        if choice.casefold() in AUTO:
+            return PREFIX + route_id(manager, choice), None
+        cfg = manager.resolve_adapter_config(choice, fallback_to_default=not choice)
+        if cfg is None:
+            return choice, None
+        return ImageGeneratorPool.model_key(cfg), cfg
 
     def get_generator_for_session(
         self,
@@ -170,10 +167,13 @@ class SessionRouter:
         if not normalized_model:
             self.session_model_store.delete(umo)
             return ""
-        if normalized_model not in self.config_manager.choices:
+        resolved = resolve_binding(
+            self.config_manager.catalog, self.config_manager.routes, normalized_model
+        )
+        if not resolved:
             raise ValueError(f"未知模型: {normalized_model}")
-        self.session_model_store.set(umo, normalized_model)
-        return normalized_model
+        self.session_model_store.set(umo, resolved)
+        return resolved
 
     def reset_session_model(self, unified_msg_origin: str) -> bool:
         """Remove a session's model override so it follows the global default."""

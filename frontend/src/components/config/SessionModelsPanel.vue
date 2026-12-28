@@ -897,8 +897,7 @@ function setSingleAccess(umo, mode) {
 async function resetSingleUsage(umo) {
   busyUmo.value = umo;
   try {
-    const result = await apiPost("page/session-models", {
-      action: "batch_reset_usage",
+    const result = await apiPost("page/sessions/reset-usage", {
       umos: [umo],
     });
     emit("sessions-updated", result);
@@ -931,8 +930,7 @@ async function applyBatchResetUsage() {
   }
   busy.value = true;
   try {
-    const result = await apiPost("page/session-models", {
-      action: "batch_reset_usage",
+    const result = await apiPost("page/sessions/reset-usage", {
       umos: selectedUmos.value,
     });
     emit("sessions-updated", result);

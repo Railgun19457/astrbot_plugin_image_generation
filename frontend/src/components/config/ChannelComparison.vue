@@ -1,8 +1,7 @@
 <template>
   <section class="stat-card panel-card">
     <h3 class="section-title mb-4">各供应商实际能力</h3>
-    <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
-    <v-progress-linear v-else-if="!channels" indeterminate />
+    <v-progress-linear v-if="!channels" indeterminate />
     <v-table v-else density="comfortable">
       <thead>
         <tr>
@@ -25,12 +24,7 @@
   </section>
 </template>
 <script setup>
-import { onMounted, ref } from "vue";
-import { apiPost } from "../../api";
-const props = defineProps({ model: String, providers: Array, models: Object });
-
-const channels = ref(null);
-const error = ref("");
+const props = defineProps({ channels: Array });
 const labels = {
   enabled: "启用",
   text_to_image: "文生图",
@@ -55,21 +49,8 @@ function display(row, k) {
   return v;
 }
 function differs(k) {
-  return new Set(channels.value.map((row) => display(row, k))).size > 1;
+  return new Set(props.channels.map((row) => display(row, k))).size > 1;
 }
-onMounted(async () => {
-  try {
-    channels.value = (
-      await apiPost("page/routing/preview", {
-        providers: props.providers,
-        models: props.models,
-        compare: props.model,
-      })
-    ).channels;
-  } catch (e) {
-    error.value = e.message;
-  }
-});
 </script>
 <style scoped>
 th {

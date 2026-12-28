@@ -13,7 +13,7 @@
       :text="errorMessage"
     />
 
-    <div v-else :class="{ 'config-layout': !library }">
+    <div v-else-if="loaded" :class="{ 'config-layout': !library }">
       <FormField
         kind="select"
         v-if="!library"
@@ -77,8 +77,11 @@
           color="primary"
           @update:model-value="emit('configure', $event)"
         >
-          <v-tab value="preset" prepend-icon="$layers">预设 · {{draft.prompt_templates.preset_templates.length}}</v-tab
-          ><v-tab value="persona" prepend-icon="$users">人设 · {{draft.prompt_templates.personas.length}}</v-tab></v-tabs
+          <v-tab value="preset" prepend-icon="$layers"
+            >预设 · {{ draft.prompt_templates.preset_templates.length }}</v-tab
+          ><v-tab value="persona" prepend-icon="$users"
+            >人设 · {{ draft.prompt_templates.personas.length }}</v-tab
+          ></v-tabs
         >
         <SaveBar
           :scope="scope"
@@ -182,6 +185,7 @@
 
           <ModelsPanel
             ref="modelsPanel"
+            :active="activeSection === 'models'"
             v-show="activeSection === 'models'"
             :config="draft"
             :sessions="draftSessions"
@@ -216,7 +220,7 @@
             :session-models="sessionModelsDraft"
             :known-sessions="knownSessions"
             :choices="modelOptions(draft)"
-            :current-model="draft.generation.model || currentModel"
+            :current-model="draft.routing.default_model || currentModel"
             @update:session-models="sessionModelsDraft = $event"
             @sessions-updated="handleSessionsUpdated"
           />
@@ -263,7 +267,6 @@ import {
   copy,
   draftSections,
   libraryKey,
-  mergeLibrary,
 } from "../composables/configDraft.mjs";
 import { apiGet } from "../api";
 import { t } from "../i18n";
@@ -271,17 +274,13 @@ import ConflictDialog from "../components/config/ConflictDialog.vue";
 import { shortcutDraft } from "../components/config/commands.mjs";
 import { validateConfig } from "../composables/validateConfig.mjs";
 import { summarize } from "../components/config/merge.mjs";
-import { useConfigSave } from "../composables/useConfigSave.js";
+import { useConfigWorkspace } from "../composables/useConfigWorkspace.js";
 import ToolsConfigPanel from "../components/config/ToolsConfigPanel.vue";
 import GenerationConfigPanel from "../components/config/GenerationConfigPanel.vue";
 import LimitsSafetyPanel from "../components/config/LimitsSafetyPanel.vue";
 import RuntimePersistencePanel from "../components/config/RuntimePersistencePanel.vue";
 import ModelsPanel from "../components/config/ModelsPanel.vue";
 import RoutingPanel from "../components/config/RoutingPanel.vue";
-import {
-  DEFAULT_NON_RETRYABLE_KEYWORDS,
-  FAILURE_KINDS,
-} from "../constants/options.mjs";
 import {
   modelGroups,
   modelOptions,
@@ -322,166 +321,32 @@ const saving = ref(false);
 const loaded = ref(false);
 const errorMessage = ref("");
 
-const schema = ref({});
-const savedSnapshot = ref("");
-const serverBaseline = ref({});
-const draft = ref(createEmptyConfig());
-const currentModel = ref("");
-const availableModels = ref([]);
-const knownSessions = ref([]);
-const sessionModelsDraft = ref({});
-const savedSessionModels = ref({});
-const chatProviders = ref([]);
-
-const draftSessions = computed(() =>
-  Object.entries(sessionModelsDraft.value).map(([umo, session_model]) => ({
-    umo,
-    session_model,
-  })),
-);
-const sessionModelsDirty = computed(
-  () =>
-    loaded.value &&
-    JSON.stringify(sessionModelsDraft.value) !==
-      JSON.stringify(savedSessionModels.value),
-);
-
-function createEmptyConfig() {
-  return {
-    models: {},
-    shortcuts: [],
-    enable_llm_tool: ["生图工具", "预设查询工具", "生图任务工具"],
-    api_providers: [],
-    generation: {
-      agent_delivery: true,
-      model: "",
-      default_image_count: 1,
-      max_image_count: 10,
-      max_images_per_message: 5,
-      default_aspect_ratio: "不指定",
-      default_resolution: "不指定",
-      result_info_items: ["用量"],
-      start_task_message_template: "",
-    },
-    generation_runtime: {
-      timeout: 180,
-      retry_interval_ms: 0,
-      retry_errors: ["limit", "network", "server", "other"],
-      max_retry_attempts: 3,
-      debug_request_logging: false,
-      show_user_error_details: false,
-      non_retryable_status_codes: [400, 401, 403, 404, 405, 422],
-      non_retryable_error_keywords: [...DEFAULT_NON_RETRYABLE_KEYWORDS],
-      max_concurrent_tasks: 3,
-      max_running_generation_tasks: 1,
-      max_queued_generation_tasks: 20,
-    },
-    user_limits: {
-      umo_blacklist: [],
-      admin_bypass_limits: true,
-      umo_whitelist: [],
-      blacklist_block_message: "",
-      rate_limit_seconds: 0,
-      max_image_size_mb: 10,
-      enable_group_daily_limit: false,
-      group_daily_limit_count: 10,
-      enable_user_daily_limit: false,
-      share_user_daily_limit_across_sessions: false,
-      user_daily_limit_count: 10,
-    },
-    safety_audit: {
-      umo_whitelist: [],
-      prompt_audit: {
-        blocked_words: [],
-        enable_ai_audit: false,
-        ai_provider_id: "",
-        max_retry_attempts: 3,
-        ai_prompt: "",
-      },
-      image_audit: {
-        enable_ai_audit: false,
-        ai_provider_id: "",
-        max_retry_attempts: 3,
-        ai_prompt: "",
-      },
-    },
-    prompt_templates: {
-      preset_templates: [],
-      personas: [],
-    },
-    generation_task_history: {
-      enable_generation_task_history: true,
-      generation_task_history_limit: 1000,
-      generation_task_history_retention_days: 0,
-      persist_generated_images: true,
-      persisted_image_limit: 0,
-      resume_tasks_on_reload: false,
-      resume_task_max_age_minutes: 60,
-    },
-    model_routing: {
-      routes: {},
-      max_attempts: 0,
-      model_failures: FAILURE_KINDS.map((f) => f.value),
-      failures: FAILURE_KINDS.map((f) => f.value),
-      enable_cross_channel_retry: false,
-      enable_fallback_models: false,
-      fallback_models: [],
-      model_order: [],
-      model_fallbacks: {},
-    },
-  };
-}
-
-function mergeConfig(raw) {
-  const base = createEmptyConfig();
-  const src = raw && typeof raw === "object" ? raw : {};
-  return {
-    ...base,
-    ...src,
-    shortcuts: (src.shortcuts || []).map(shortcutDraft),
-    generation: { ...base.generation, ...(src.generation || {}) },
-    generation_runtime: {
-      ...base.generation_runtime,
-      ...(src.generation_runtime || {}),
-    },
-    user_limits: { ...base.user_limits, ...(src.user_limits || {}) },
-    safety_audit: {
-      ...base.safety_audit,
-      ...(src.safety_audit || {}),
-      prompt_audit: {
-        ...base.safety_audit.prompt_audit,
-        ...(src.safety_audit?.prompt_audit || {}),
-      },
-      image_audit: {
-        ...base.safety_audit.image_audit,
-        ...(src.safety_audit?.image_audit || {}),
-      },
-    },
-    prompt_templates: {
-      ...base.prompt_templates,
-      ...(src.prompt_templates || {}),
-    },
-    generation_task_history: {
-      ...base.generation_task_history,
-      ...(src.generation_task_history || {}),
-    },
-    model_routing: {
-      ...base.model_routing,
-      ...(src.model_routing || {}),
-    },
-  };
-}
-
+const {
+  schema,
+  savedSnapshot,
+  draft,
+  currentModel,
+  availableModels,
+  knownSessions,
+  sessionModelsDraft,
+  savedSessionModels,
+  chatProviders,
+  draftSessions,
+  sessionModelsDirty,
+  changes,
+  here,
+  renameLogical,
+  rememberRename,
+  applyPayload,
+  discardConfig,
+  saveLibrary,
+  saveWorkspace,
+  conflicts,
+  logicalRenames,
+  renames,
+} = useConfigWorkspace(loaded, library);
 const templates = ref(null);
 const providerPanel = ref(null);
-const changes = computed(() => {
-  if (!loaded.value) return [];
-  const snapshot = JSON.parse(savedSnapshot.value);
-  return Object.keys(draft.value).filter(
-    (key) => JSON.stringify(snapshot[key]) !== JSON.stringify(draft.value[key]),
-  );
-});
-const here = (key) => (key === "prompt_templates") === Boolean(library.value);
 const previewChanges = computed(() => {
   if (!loaded.value) return [];
   const saved = JSON.parse(savedSnapshot.value);
@@ -563,8 +428,7 @@ const returnPage = ref("");
 function useTemplate(entry) {
   const key = libraryKey(entry.kind);
   const saved = JSON.parse(savedSnapshot.value).prompt_templates[key];
-  const match = (rows) =>
-    rows.find((row) => row[entry.kind + "_name"] === entry.name);
+  const match = (rows) => rows.find((row) => row.name === entry.name);
   if (
     !match(saved) ||
     JSON.stringify(match(saved)) !==
@@ -659,77 +523,6 @@ const navigation = computed(() =>
   })),
 );
 const errorSection = ref("");
-const logicalRenames = ref(new Map());
-function renameLogical(from, to) {
-  const original =
-    [...logicalRenames.value].find(([, name]) => name === from)?.[0] ?? from;
-  const saved = JSON.parse(savedSnapshot.value);
-  if (
-    modelGroups(saved).some(
-      (g) => g.id.toLowerCase() === original.toLowerCase(),
-    )
-  ) {
-    if (original === to) logicalRenames.value.delete(original);
-    else logicalRenames.value.set(original, to);
-  }
-  const move = (v) => (v?.toLowerCase() === from.toLowerCase() ? to : v);
-  draft.value.generation.model = move(draft.value.generation.model);
-  const routing = draft.value.model_routing;
-  for (const r of Object.values(routing.routes)) {
-    if (r.fallback) r.fallback = move(r.fallback);
-    for (const { settings: s } of r.nodes) {
-      if (s?.model) s.model = move(s.model);
-      if (s?.models) s.models = s.models.map(move);
-    }
-  }
-  routing.fallback_models = routing.fallback_models.map(move);
-  const nextFallbacks = {};
-  for (const [key, chain] of Object.entries(routing.model_fallbacks)) {
-    nextFallbacks[move(key)] = chain.map(move);
-  }
-  routing.model_fallbacks = nextFallbacks;
-  for (const command of draft.value.shortcuts) {
-    if (command.parameters?.model?.toLowerCase() === from.toLowerCase()) {
-      command.parameters.model = to;
-    }
-  }
-  for (const [umo, model] of Object.entries(sessionModelsDraft.value)) {
-    if (model?.toLowerCase() === from.toLowerCase()) {
-      sessionModelsDraft.value[umo] = to;
-    }
-  }
-}
-const renames = ref(new Map());
-function rememberRename(from, to) {
-  const original =
-    [...renames.value].find(([, name]) => name === from)?.[0] ?? from;
-  if (
-    !JSON.parse(savedSnapshot.value).api_providers.some(
-      (p) => p.name === original,
-    )
-  )
-    return;
-  if (original === to) renames.value.delete(original);
-  else renames.value.set(original, to);
-}
-
-function applyPayload(data) {
-  renames.value.clear();
-  logicalRenames.value.clear();
-  schema.value = data.schema || {};
-  serverBaseline.value = copy(data.config);
-  const merged = mergeConfig(data.config);
-  draft.value = merged;
-  savedSnapshot.value = JSON.stringify(merged);
-  currentModel.value = data.current_model || "";
-  availableModels.value = data.available_models || [];
-  knownSessions.value = data.known_sessions || [];
-  sessionModelsDraft.value = copy(data.session_models || {});
-  savedSessionModels.value = copy(data.session_models || {});
-  chatProviders.value = data.chat_providers || [];
-  loaded.value = true;
-}
-
 async function loadConfig() {
   loading.value = true;
   errorMessage.value = "";
@@ -761,7 +554,7 @@ function selectSection(section) {
   if (providerPanel.value?.dirty && !providerPanel.value.saveEditor()) return;
   if (section === "models") modelsPanel.value?.list();
   activeSection.value = section;
-  document.querySelector(".config-main")?.scrollIntoView({block:"start"});
+  document.querySelector(".config-main")?.scrollIntoView({ block: "start" });
 }
 
 function discardChanges() {
@@ -776,13 +569,8 @@ function discardChanges() {
     ).prompt_templates[key];
     return;
   }
-  renames.value.clear();
-  logicalRenames.value.clear();
   providerPanel.value?.closeEditor();
-  const snapshot = JSON.parse(savedSnapshot.value);
-  for (const key of changes.value.filter(here))
-    draft.value[key] = snapshot[key];
-  sessionModelsDraft.value = copy(savedSessionModels.value);
+  discardConfig();
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }
 
@@ -793,9 +581,6 @@ function guardUnload(event) {
 }
 onMounted(() => window.addEventListener("beforeunload", guardUnload));
 onBeforeUnmount(() => window.removeEventListener("beforeunload", guardUnload));
-
-const conflicts = ref(null);
-const saveSections = useConfigSave(conflicts, mergeConfig);
 
 function stageTemplates(value) {
   if (saving.value) return false;
@@ -834,25 +619,7 @@ async function saveConfig() {
         selectSection("models");
         return;
       }
-      const base = snapshot.prompt_templates;
-      const data = await saveSections({
-        base: { prompt_templates: base },
-        config: {
-          prompt_templates: {
-            ...base,
-            [key]: draft.value.prompt_templates[key],
-          },
-        },
-      });
-      const { next, saved } = mergeLibrary(
-        base,
-        draft.value.prompt_templates,
-        mergeConfig(data.config).prompt_templates,
-        key,
-      );
-      snapshot.prompt_templates = saved;
-      draft.value.prompt_templates = next;
-      savedSnapshot.value = JSON.stringify(snapshot);
+      const data = await saveLibrary(key, snapshot);
       notify(
         data.reloaded
           ? "已加载服务器版本"
@@ -872,10 +639,10 @@ async function saveConfig() {
     ]) {
       const key = libraryKey(kind);
       const saved = new Set(
-        snapshot.prompt_templates[key].map((row) => row[kind + "_name"]),
+        snapshot.prompt_templates[key].map((row) => row.name),
       );
       const names = new Set(
-        draft.value.prompt_templates[key].map((row) => row[kind + "_name"]),
+        draft.value.prompt_templates[key].map((row) => row.name),
       );
       if (
         draft.value.shortcuts.some((row) =>
@@ -887,81 +654,7 @@ async function saveConfig() {
         return;
       }
     }
-    const keys = changes.value.filter(here);
-    const submitted = copy(draft.value);
-    const pick = (obj) =>
-      Object.fromEntries(keys.map((key) => [key, obj[key]]));
-    const data = await saveSections({
-      config: pick(draft.value),
-      base: pick(serverBaseline.value),
-      session_models: sessionModelsDirty.value
-        ? sessionModelsDraft.value
-        : undefined,
-      model_renames: Object.fromEntries(logicalRenames.value),
-      provider_renames: Object.fromEntries(
-        [...renames.value].filter(([, name]) =>
-          draft.value.api_providers.some((p) => p.name === name),
-        ),
-      ),
-    });
-    if (!data.reloaded) {
-      const hadRename =
-        logicalRenames.value.size > 0 || renames.value.size > 0;
-      for (const templates of [
-        draft.value.prompt_templates,
-        snapshot.prompt_templates,
-      ]) {
-        for (const row of [
-          ...templates.preset_templates,
-          ...templates.personas,
-        ]) {
-          if (!row.model) continue;
-          const renamed = [...logicalRenames.value].find(
-            ([old]) => old.toLowerCase() === row.model.toLowerCase(),
-          );
-          if (renamed) row.model = renamed[1];
-          else
-            for (const [old, name] of renames.value) {
-              if (row.model.toLowerCase().startsWith(old.toLowerCase() + "/")) {
-                row.model = name + row.model.slice(old.length);
-                break;
-              }
-            }
-        }
-      }
-      if (hadRename && serverBaseline.value.prompt_templates) {
-        serverBaseline.value.prompt_templates = copy(
-          data.config.prompt_templates,
-        );
-      }
-      submitted.prompt_templates = copy(draft.value.prompt_templates);
-    }
-    logicalRenames.value.clear();
-    renames.value.clear();
-    const next = mergeConfig(data.config);
-    const saved = JSON.parse(JSON.stringify(next));
-    // Preserve both the draft and its original conflict baseline across workspaces.
-    for (const key of changes.value) {
-      if (JSON.stringify(submitted[key]) !== JSON.stringify(draft.value[key])) {
-        next[key] = draft.value[key];
-        continue;
-      }
-      if (keys.includes(key)) continue;
-      next[key] = draft.value[key];
-      saved[key] = snapshot[key];
-    }
-    const raw = copy(data.config);
-    for (const key of changes.value) {
-      if (!keys.includes(key)) raw[key] = serverBaseline.value[key];
-    }
-    serverBaseline.value = raw;
-    draft.value = next;
-    savedSnapshot.value = JSON.stringify(saved);
-    availableModels.value = data.available_models || [];
-    currentModel.value = data.current_model || "";
-    knownSessions.value = data.known_sessions || [];
-    sessionModelsDraft.value = copy(data.session_models || {});
-    savedSessionModels.value = copy(data.session_models || {});
+    const data = await saveWorkspace(snapshot);
     notify(
       data.reloaded
         ? "已加载服务器版本"
@@ -1091,7 +784,7 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 20px;
-  scroll-margin-top:85px;
+  scroll-margin-top: 85px;
 }
 
 .mobile-section {

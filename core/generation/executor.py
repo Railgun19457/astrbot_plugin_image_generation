@@ -671,7 +671,7 @@ class GenerationExecutor:
         )
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
-        from ..routing.catalog import incompatible, select_size
+        from ..routing.catalog import incompatible, select_size, switch_reason
 
         strict_edit = bool(record and record.strict_edit)
         pixels = record.requested_pixels if record else ""
@@ -679,8 +679,11 @@ class GenerationExecutor:
 
         settings = self.config_manager.model_routing_settings
         previous_result = primary_result
+        attempted_groups = []
         for cand_key, reason, cand_gen, profile in candidates:
-            if not allows_fallback(
+            group = profile.get("logical_id", cand_key).casefold()
+            reason = switch_reason(reason, group, attempted_groups, settings)
+            if not reason or not allows_fallback(
                 previous_result, settings, len(attempt_errors), reason
             ):
                 continue
@@ -749,6 +752,7 @@ class GenerationExecutor:
                     else None
                 ),
             )
+            attempted_groups.append(group)
             cand_result = await self._run_generator_request(cand_gen, cand_request)
             previous_result = cand_result
             if cand_result and cand_result.stop_failover:

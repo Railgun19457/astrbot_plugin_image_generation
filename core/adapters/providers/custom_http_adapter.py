@@ -31,7 +31,7 @@ from ...shared.types import (
     ImageCapability,
     ImageData,
 )
-from ..retry import can_repeat_http
+from ..retry import RETRY_KINDS, can_repeat_http, failure_kind, retry_delay
 from ..runtime import AttemptRuntime
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
@@ -201,11 +201,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
             if self.runtime.retry_status_callback and (submit or attempt):
                 self.runtime.retry_status_callback(attempt + 1, self.max_retry_attempts)
             method, url, kwargs = self._build(stage)
-            delay = (
-                self.config.extra.get("retry_backoff_ms", 1000)
-                / 1000
-                * 2 ** min(attempt, 5)
-            )
+            _, delay = retry_delay(self.config.extra, attempt + 1, 1)
+            status = None
             try:
                 async with self.dispatch.slot(submit=submit):
                     if submit:
@@ -281,9 +278,22 @@ class CustomHTTPAdapter(BaseImageAdapter):
                                 self._note("rejected")
                             raise ProtocolError(f"{name} HTTP {status}")
             except (aiohttp.ClientError, TimeoutError):
+                status = None
                 if not can_repeat_http(name, None):
                     raise ProtocolError(f"{name} 响应丢失，结果待核实") from None
-            if attempt + 1 == self.max_retry_attempts or name == "cancel":
+            # The protocol permits only explicit throttling on submit. User
+            # settings may further restrict retries, never broaden them.
+            kind = (
+                failure_kind(GenerationResult(http_status=status))
+                if status
+                else "network"
+            )
+            if (
+                attempt + 1 == self.max_retry_attempts
+                or name == "cancel"
+                or status in self.non_retryable_status_codes
+                or kind not in self.config.extra.get("_retry_errors", RETRY_KINDS)
+            ):
                 raise ProtocolError(f"{name} 请求失败或被限流")
             await asyncio.sleep(delay)
 

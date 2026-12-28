@@ -11,7 +11,6 @@ from ..templates.prompts import (
     normalize_preset_size,
 )
 from .models import PersonaTemplate, PresetTemplate
-from .validator import TEMPLATE_KEY_FIELD
 
 LOG = log_prefix("Config")
 
@@ -26,11 +25,11 @@ class ConfigTemplateStoreMixin:
                 if not isinstance(item, dict):
                     continue
 
-                name = str(item.get("preset_name") or "").strip()
-                prompt = str(item.get("preset_prompt") or "").strip()
-                aspect_ratio = str(item.get("preset_aspect_ratio") or "").strip()
-                resolution = str(item.get("preset_resolution") or "").strip()
-                image = self._parse_file_value(item.get("preset_image"))
+                name = str(item.get("name") or "").strip()
+                prompt = str(item.get("prompt") or "").strip()
+                aspect_ratio = str(item.get("aspect_ratio") or "").strip()
+                resolution = str(item.get("resolution") or "").strip()
+                image = self._parse_file_value(item.get("image"))
                 if name and (
                     prompt or image or aspect_ratio or resolution or item.get("model")
                 ):
@@ -70,16 +69,15 @@ class ConfigTemplateStoreMixin:
         )
         prompt_templates_cfg["preset_templates"] = [
             {
-                TEMPLATE_KEY_FIELD: "preset",
-                "preset_name": preset.name,
+                "name": preset.name,
                 "model": preset.model,
-                "preset_prompt": preset.prompt,
+                "prompt": preset.prompt,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
-                "preset_aspect_ratio": preset.aspect_ratio,
-                "preset_resolution": preset.resolution,
+                "aspect_ratio": preset.aspect_ratio,
+                "resolution": preset.resolution,
                 # The file field is stored as a list, matching the dashboard.
-                "preset_image": [preset.image] if preset.image else [],
+                "image": [preset.image] if preset.image else [],
             }
             for preset in presets.values()
         ]
@@ -104,9 +102,9 @@ class ConfigTemplateStoreMixin:
             if not isinstance(item, dict):
                 continue
 
-            name = str(item.get("persona_name") or "").strip()
-            prompt = str(item.get("persona_prompt") or "").strip()
-            raw = item.get("persona_image")
+            name = str(item.get("name") or "").strip()
+            prompt = str(item.get("prompt") or "").strip()
+            raw = item.get("image")
             values = raw if isinstance(raw, list) else [raw]
             images = list(
                 dict.fromkeys(

@@ -128,7 +128,7 @@
           <div class="inline-switch">
             <span class="inline-switch__label">开启重载恢复</span>
             <v-switch
-              v-model="config.generation_task_history.resume_tasks_on_reload"
+              v-model="config.history.resume_tasks_on_reload"
               color="primary"
               inset
               hide-details
@@ -140,14 +140,14 @@
           <ConfigField
             label="恢复任务最大有效期（分钟）"
             description="创建时间超过该时长的积压任务在重启时自动取消，防止停机很久后误发旧图；填 0 表示不限制。"
-            :disabled="!config.generation_task_history.resume_tasks_on_reload"
+            :disabled="!config.history.resume_tasks_on_reload"
           >
             <FormField
               kind="text-field"
               v-model.number="
-                config.generation_task_history.resume_task_max_age_minutes
+                config.history.resume_task_max_age_minutes
               "
-              :disabled="!config.generation_task_history.resume_tasks_on_reload"
+              :disabled="!config.history.resume_tasks_on_reload"
               type="number"
               :min="0"
               :max="1440"
@@ -174,7 +174,7 @@
             </div>
             <v-switch
               v-model="
-                config.generation_task_history.enable_generation_task_history
+                config.history.enabled
               "
               color="primary"
               inset
@@ -192,7 +192,7 @@
               </div>
             </div>
             <v-switch
-              v-model="config.generation_task_history.persist_generated_images"
+              v-model="config.history.persist_generated_images"
               color="primary"
               inset
               hide-details
@@ -208,7 +208,7 @@
             <FormField
               kind="text-field"
               v-model.number="
-                config.generation_task_history.generation_task_history_limit
+                config.history.limit
               "
               type="number"
               :min="100"
@@ -226,8 +226,8 @@
             <FormField
               kind="text-field"
               v-model.number="
-                config.generation_task_history
-                  .generation_task_history_retention_days
+                config.history
+                  .retention_days
               "
               type="number"
               :min="0"
@@ -245,7 +245,7 @@
             <FormField
               kind="text-field"
               v-model.number="
-                config.generation_task_history.persisted_image_limit
+                config.history.persisted_image_limit
               "
               type="number"
               :min="0"

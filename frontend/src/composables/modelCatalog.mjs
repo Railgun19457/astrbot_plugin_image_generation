@@ -13,9 +13,6 @@ export function modelGroups(config) {
     return groups.get(key);
   }
   for (const id of Object.keys(config.models || {})) ensure(id);
-  const order = new Map(
-    (config.model_routing?.model_order || []).map((key, i) => [key, i]),
-  );
   for (const provider of config.api_providers || []) {
     for (const upstream of provider.available_models || []) {
       const key = provider.name + "/" + upstream;
@@ -24,24 +21,19 @@ export function modelGroups(config) {
         provider.model_cache?.find((m) => m.id === upstream)?.capabilities ||
         {};
       const logicalId = row.logical_id?.trim() || upstream;
-      const shared = modelMap.get(fold(logicalId)) || {};
       const group = ensure(logicalId);
-      const effectiveEnabled =
-        row.enabled ??
-        (remote.enabled === false ? false : shared.enabled ?? remote.enabled ?? true);
       group.channels.push({
         key,
         provider,
         upstream,
         row,
         priority: row.priority ?? remote.priority ?? 0,
-        order: order.get(key) ?? Infinity,
-        enabled: effectiveEnabled,
+        enabled: row.enabled ?? remote.enabled ?? true,
       });
     }
   }
   for (const group of groups.values()) {
-    group.channels.sort((a, b) => b.priority - a.priority || a.order - b.order);
+    group.channels.sort((a, b) => b.priority - a.priority);
     group.defaults = config.models?.[group.id] || modelMap.get(fold(group.id)) || {};
   }
   return [...groups.values()];
@@ -93,7 +85,7 @@ export function modelOptions(config, exactOnly = false) {
         collator.compare(norm(a._model), norm(b._model)),
     )
     .map(({ _provider, _model, ...rest }) => rest);
-  const routes = Object.entries(config.model_routing?.routes || {}).map(
+  const routes = Object.entries(config.routing?.routes || {}).map(
     ([id, r]) => ({
       value: ROUTE_PREFIX + id,
       title: r.display_name || id,
@@ -118,7 +110,7 @@ export function references(config, sessions = []) {
   const add = (value, label, page) => {
     if (value) rows.push({ value, label, page });
   };
-  add(config.generation.model, "默认模型", "routing");
+  add(config.routing.default_model, "默认模型", "routing");
   for (const s of sessions)
     add(
       s.session_model,
@@ -129,10 +121,10 @@ export function references(config, sessions = []) {
     for (const item of config.prompt_templates[key] || [])
       add(
         item.model,
-        item.preset_name
-          ? "预设 · " + item.preset_name
-          : "人设 · " + item.persona_name,
-        item.preset_name ? "preset" : "persona",
+        key === "preset_templates"
+          ? "预设 · " + item.name
+          : "人设 · " + item.name,
+        key === "preset_templates" ? "preset" : "persona",
       );
   for (const s of config.shortcuts)
     add(
@@ -140,15 +132,15 @@ export function references(config, sessions = []) {
       "指令 · " + s.aliases.filter(Boolean).join("、"),
       "shortcuts",
     );
-  for (const key of config.model_routing.fallback_models)
+  for (const key of config.failover.cross_model.defaults)
     add(key, "全局回退", "retry");
   for (const [source, targets] of Object.entries(
-    config.model_routing.model_fallbacks,
+    config.failover.cross_model.overrides,
   )) {
     add(source, "专属回退来源", "retry");
     for (const key of targets) add(key, "专属回退 · " + source, "retry");
   }
-  for (const [id, r] of Object.entries(config.model_routing.routes || {})) {
+  for (const [id, r] of Object.entries(config.routing.routes || {})) {
     const label = "路由 · " + (r.display_name || id);
     add(r.fallback, label + " 兜底", "routing");
     for (const n of r.nodes) {

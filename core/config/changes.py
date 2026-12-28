@@ -1,6 +1,9 @@
 """Optimistic, per-section saves. Merge concurrent edits to distinct templates."""
 
-from copy import deepcopy
+from copy import copy, deepcopy
+
+from .bindings import resolve_binding
+from .session_models import SessionModelStore
 
 
 class ConfigConflict(ValueError):
@@ -21,10 +24,9 @@ def merge_templates(base, draft, current):
             continue
         if key not in ("preset_templates", "personas"):
             raise ConfigConflict("模板选项已被修改，请刷新后重试")
-        field = "preset_name" if key == "preset_templates" else "persona_name"
 
-        def index(rows, field=field):
-            by_name = {row.get(field) or row.get("name"): row for row in rows or []}
+        def index(rows):
+            by_name = {row.get("name"): row for row in rows or []}
             if len(by_name) != len(rows or []) or None in by_name:
                 raise ValueError("存在重复模板名，请刷新后重试")
             return by_name
@@ -97,31 +99,46 @@ def migrate_bindings(current, patch, renames, sessions):
             if model in providers[new].get("available_models", []):
                 keys[f"{old}/{model}".casefold()] = f"{new}/{model}"
 
-    def move(value):
-        return keys.get(value.casefold(), value) if isinstance(value, str) else value
-
     merged = deepcopy({**current, **patch})
-    for row in [
-        merged["generation"],
-        *merged["prompt_templates"].get("preset_templates", []),
-        *merged["prompt_templates"].get("personas", []),
-    ]:
-        if isinstance(row, dict) and "model" in row:
-            row["model"] = move(row["model"])
-    for command in merged.get("shortcuts", []):
-        params = command.get("parameters") or {}
-        if isinstance(params, dict) and "model" in params:
-            params["model"] = move(params["model"])
-    routing = merged["model_routing"]
-    for field in ("model_order", "fallback_models"):
-        if field in routing:
-            routing[field] = list(map(move, routing[field]))
-    rules = routing.get("model_fallbacks", {})
+    remap_references(merged, keys)
+    return (
+        merged,
+        keys,
+        {umo: keys.get(model.casefold(), model) for umo, model in sessions.items()},
+    )
+
+
+def remap_references(config, mapping):
+    """Update all persisted model references for either kind of rename."""
+
+    def move(value):
+        return mapping.get(value.casefold(), value) if isinstance(value, str) else value
+
+    routing = config["routing"]
+    routing["default_model"] = move(routing.get("default_model", ""))
+    for graph in routing.get("routes", {}).values():
+        if graph.get("fallback"):
+            graph["fallback"] = move(graph["fallback"])
+        for node in graph.get("nodes", []):
+            settings = node.get("settings", {})
+            if settings.get("model"):
+                settings["model"] = move(settings["model"])
+            if "models" in settings:
+                settings["models"] = list(map(move, settings["models"]))
+    fallback = config["failover"]["cross_model"]
+    fallback["defaults"] = list(map(move, fallback["defaults"]))
+    rules = fallback["overrides"]
     mapped = {move(k): list(map(move, v)) for k, v in rules.items()}
     if len(mapped) != len(rules):
         raise ValueError("改名后专属回退规则冲突")
-    routing["model_fallbacks"] = mapped
-    return merged, {umo: move(model) for umo, model in sessions.items()}
+    fallback["overrides"] = mapped
+    for row in [
+        *config["prompt_templates"].get("preset_templates", []),
+        *config["prompt_templates"].get("personas", []),
+        *(s.get("parameters") or {} for s in config.get("shortcuts", [])),
+    ]:
+        if "model" in row:
+            row["model"] = move(row["model"])
 
 
 def rename_logical_bindings(manager, current, patch, renames):
@@ -157,38 +174,7 @@ def rename_logical_bindings(manager, current, patch, renames):
         mapping[src] = new
     if len(set(v.casefold() for v in mapping.values())) != len(mapping):
         raise ValueError("不能通过改名合并逻辑模型")
-    routing = merged["model_routing"]
-    for graph in routing.get("routes", {}).values():
-        if graph.get("fallback"):
-            graph["fallback"] = mapping.get(
-                graph["fallback"].casefold(), graph["fallback"]
-            )
-        for node in graph.get("nodes", []):
-            s = node.get("settings", {})
-            if s.get("model"):
-                s["model"] = mapping.get(s["model"].casefold(), s["model"])
-            if "models" in s:
-                s["models"] = [mapping.get(k.casefold(), k) for k in s["models"]]
-    routing["fallback_models"] = [
-        mapping.get(k.casefold(), k) for k in routing.get("fallback_models", [])
-    ]
-    rules = routing.get("model_fallbacks", {})
-    mapped_rules = {
-        mapping.get(k.casefold(), k): [mapping.get(t.casefold(), t) for t in v]
-        for k, v in rules.items()
-    }
-    if len(mapped_rules) != len(rules):
-        raise ValueError("改名后专属回退规则冲突")
-    routing["model_fallbacks"] = mapped_rules
-    for row in [
-        merged["generation"],
-        *merged["prompt_templates"].get("preset_templates", []),
-        *merged["prompt_templates"].get("personas", []),
-        *(s.get("parameters") or {} for s in merged.get("shortcuts", [])),
-    ]:
-        key = str(row.get("model") or "").casefold()
-        if key in mapping and key not in {"自动", "auto"}:
-            row["model"] = mapping[key]
+    remap_references(merged, mapping)
     return merged, mapping
 
 
@@ -211,59 +197,87 @@ def save_changes(
     incoming,
     renames=None,
     model_renames=None,
-    session_models=None,
+    *,
+    apply=None,
 ):
+    incoming = dict(incoming)
+    session_models = incoming.pop("session_models", None)
     current = manager.export_full_config()
     patch = merge_changes(base, incoming, current) if incoming else {}
     before = store.all()
-    sessions = (
-        before
-        if session_models is None
-        else _normalize_session_models(session_models)
-    )
+    sessions = dict(before)
+    if session_models is not None:
+        if not isinstance(base, dict) or "session_models" not in base:
+            raise ValueError("缺少会话绑定基线，请刷新控制台")
+        original = _normalize_session_models(base["session_models"])
+        draft = _normalize_session_models(session_models)
+        for umo in original.keys() | draft.keys():
+            old, new = original.get(umo), draft.get(umo)
+            if old == new:
+                continue
+            if before.get(umo) not in (old, new):
+                raise ConfigConflict("会话绑定已被其他操作修改")
+            if new is None:
+                sessions.pop(umo, None)
+            else:
+                sessions[umo] = new
+    moved = {}
     if renames:
-        patch, sessions = migrate_bindings(current, patch, renames, sessions)
+        patch, moved, sessions = migrate_bindings(current, patch, renames, sessions)
     if model_renames:
         patch, mapping = rename_logical_bindings(manager, current, patch, model_renames)
+        moved.update(mapping)
         sessions = {
-            umo: mapping.get(model.casefold(), model)
-            for umo, model in sessions.items()
+            umo: mapping.get(model.casefold(), model) for umo, model in sessions.items()
         }
-    if session_models is not None and sessions != before:
-        merged = {**current, **patch}
-        catalog = manager.draft_catalog(
-            merged["api_providers"], merged.get("models", {})
-        )
-        from ..routing.auto.validation import PREFIX, validate_routes
-        from ..routing.preview import validate_bindings
-
-        routes = validate_routes(merged["model_routing"], catalog)
-        canonical: dict[str, str] = {}
-        for k, p in catalog.items():
-            if not p.get("enabled"):
-                continue
-            canonical[k.casefold()] = k
-            canonical.setdefault(p["logical_id"].casefold(), p["logical_id"])
-        for r in routes:
-            route_key = f"{PREFIX}{r}"
-            canonical[route_key.casefold()] = route_key
-        normalized_sessions: dict[str, str] = {}
-        for umo, model in sessions.items():
-            if model == before.get(umo):
-                normalized_sessions[umo] = model
-                continue
-            resolved = canonical.get(model.casefold())
+    candidate = manager.prepare_config(patch, sessions, before) if patch else manager
+    for umo, model in sessions.items():
+        if before.get(umo) != model:
+            resolved = resolve_binding(candidate.catalog, candidate.routes, model)
             if not resolved:
                 raise ValueError(f"会话 {umo} 绑定的模型不可用：{model}")
-            normalized_sessions[umo] = resolved
-        sessions = normalized_sessions
-        validate_bindings(merged, routes, sessions)
-    try:
-        if before != sessions:
+            sessions[umo] = resolved
+
+    if not patch:
+        if sessions != before:
             store.replace_all(sessions)
-        if patch or renames or model_renames:
-            manager.save_full_config(patch, sessions=sessions)
+        return moved
+
+    previous = copy(manager)
+    previous._page_settings = current
+    published = False
+    changed_sessions = sessions != before
+    journal = (
+        changed_sessions
+        and isinstance(store, SessionModelStore)
+        and manager._page_store is not None
+    )
+    if journal:
+        store.begin_update(manager._page_store.file_path)
+    try:
+        if changed_sessions:
+            store.replace_all(sessions)
+        manager.publish_config(candidate)
+        published = True
+        if apply:
+            apply()
+        if journal:
+            store.finish_update()
     except Exception:
-        if before != sessions:
-            store.replace_all(before)
+        try:
+            if published:
+                manager.publish_config(previous)
+            elif manager._oauth_store:
+                manager._oauth_store.prepare_providers(current["api_providers"])
+            if changed_sessions and store.all() != before:
+                store.replace_all(before)
+            if journal:
+                store.finish_update()
+            if published and apply:
+                apply()
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "配置回滚未完成，请重新加载插件并检查配置与会话绑定"
+            ) from rollback_error
         raise
+    return moved

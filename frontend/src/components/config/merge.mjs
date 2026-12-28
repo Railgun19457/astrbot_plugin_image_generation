@@ -5,8 +5,8 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const identity = {
   api_providers: (r) => r.name,
-  preset_templates: (r) => r.preset_name || r.name,
-  personas: (r) => r.persona_name || r.name,
+  preset_templates: (r) => r.name,
+  personas: (r) => r.name,
 };
 
 function describe(path, v) {
@@ -19,10 +19,7 @@ function describe(path, v) {
   )
     return "内容已隐藏";
   if (Array.isArray(v) && v.some(object))
-    return (
-      v.map((x) => x.preset_name || x.persona_name || x.name).join("、") ||
-      "空列表"
-    );
+    return v.map((x) => x.name).join("、") || "空列表";
   if (object(v)) return "已配置";
   return JSON.stringify(v);
 }
@@ -35,12 +32,18 @@ const labels = {
   max_images_per_message: "单条消息图片上限",
   default_resolution: "默认分辨率",
   default_aspect_ratio: "默认宽高比",
-  model_routing: "路由与回退",
-  max_attempts: "最多尝试组合数",
-  failures: "换供应商条件",
-  model_failures: "换模型条件",
-  retry_errors: "原地重试条件",
-  retry_interval_ms: "重试间隔",
+  routing: "路由与回退",
+  retry: "原地重试",
+  failover: "故障回退",
+  max_attempts: "最多尝试次数",
+  failures: "触发条件",
+  interval_ms: "重试间隔",
+  cross_channel: "跨供应商重试",
+  cross_model: "跨模型回退",
+  defaults: "默认回退顺序",
+  overrides: "专属回退",
+  retention_days: "保留天数",
+  limit: "数量上限",
   routes: "自动路由",
   supports_pixels: "支持像素尺寸",
   supports_ratio: "支持宽高比",
@@ -49,7 +52,7 @@ const labels = {
   retry_backoff_ms: "重试间隔覆盖",
   min_interval_ms: "最短提交间隔",
   max_requests: "并发请求数",
-  max_retry_attempts: "重试次数",
+  max_retry_attempts: "最多尝试次数",
   proxy: "代理地址",
   discovery_json: "模型列表端点",
   size_policy: "尺寸策略",
@@ -82,9 +85,6 @@ const labels = {
   resolutions: "分辨率",
   sizes: "像素尺寸",
   description: "用途说明",
-  fallback_models: "回退顺序",
-  enable_fallback_models: "跨模型回退",
-  enable_cross_channel_retry: "跨供应商重试",
   target: "目标指令",
   count: "数量",
   prompt: "提示词",
@@ -93,7 +93,7 @@ const labels = {
   enable_llm_tool: "LLM 工具",
   user_limits: "使用限制",
   safety_audit: "安全审核",
-  generation_task_history: "历史与恢复",
+  history: "历史与恢复",
   prompt_templates: "模板",
   personas: "人设",
   preset_templates: "预设",
@@ -107,7 +107,7 @@ export function summarize(base, draft) {
   function visit(a, b, path) {
     if (equal(a, b)) return;
     const key = path.at(-1);
-    if (path[0] === "model_routing" && path[1] === "routes" && path.length === 3) {
+    if (path[0] === "routing" && path[1] === "routes" && path.length === 3) {
       const summary = (g) =>
         g
           ? [
@@ -242,14 +242,14 @@ export function summarize(base, draft) {
       return;
     }
     const title =
-      path.join(".") === "generation.model"
+      path.join(".") === "routing.default_model"
         ? "路由与回退 / 默认模型"
         : labelFor(path).replace(/^api_providers/, "供应商");
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
       if (
-        ["failures", "model_failures", "retry_errors"].includes(key) &&
+        key === "failures" &&
         Array.isArray(v)
       ) {
         return v.map((k) => FAILURE_LABELS[k] || k).join("、") || "无";

@@ -11,8 +11,8 @@ from astrbot.api import logger
 from astrbot.core.config.astrbot_config import AstrBotConfig
 
 from ..oauth import CodexOAuthStore
-from ..routing.catalog import profiles, route_keys
 from ..routing.auto.validation import PREFIX, validate_routes
+from ..routing.catalog import AUTO, profiles, route_keys
 from ..routing.logical import model_defaults
 from ..shared.constants import (
     ALL_LLM_TOOLS,
@@ -32,6 +32,7 @@ from ..shared.constants import (
     DEFAULT_MAX_IMAGE_SIZE_MB,
     DEFAULT_MAX_IMAGES_PER_MESSAGE,
     DEFAULT_MAX_QUEUED_GENERATION_TASKS,
+    DEFAULT_MAX_RETRY_ATTEMPTS,
     DEFAULT_MAX_RUNNING_GENERATION_TASKS,
     DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
     DEFAULT_NON_RETRYABLE_STATUS_CODES,
@@ -73,7 +74,7 @@ from .store import (
     load_provider_templates,
 )
 from .templates import ConfigTemplateStoreMixin
-from .validator import ConfigValidator
+from .validator import ConfigValidator, normalize_settings, validate_settings
 
 __all__ = (
     "LLM_TOOL_IMAGE_GENERATION",
@@ -128,7 +129,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         self._page_settings: dict[str, Any] = (
             self._page_store.load() if self._page_store is not None else config
         )
-        task_history_defaults = default_page_settings()["generation_task_history"]
+        task_history_defaults = default_page_settings()["history"]
         self._page_validator = ConfigValidator(
             {
                 "api_providers": {
@@ -136,7 +137,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                     "templates": load_provider_templates(),
                     "default": [],
                 },
-                "generation_task_history": {
+                "history": {
                     "type": "object",
                     "default": task_history_defaults,
                     "items": {
@@ -158,22 +159,27 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     def load(self) -> PluginConfig:
         """Load and parse plugin configuration."""
         self._validate_config_values()
+        return self._parse_settings()
 
+    def _parse_settings(self, *, check_host=False):
         gen_cfg = self._get_config_section("generation")
         generation_runtime_cfg = self._get_config_section("generation_runtime")
         user_limits_cfg = self._get_config_section("user_limits")
         safety_cfg = self._get_config_section("safety_audit")
         prompt_templates_cfg = self._get_config_section("prompt_templates")
-        generation_task_history_cfg = self._get_config_section(
-            "generation_task_history"
-        )
-        model_routing_cfg = self._get_config_section("model_routing")
+        generation_task_history_cfg = self._get_config_section("history")
+        model_routing_cfg = self._get_config_section("routing")
         api_providers_raw = self._page_settings.get("api_providers", [])
 
-        fallback_runtime_cfg = generation_runtime_cfg or gen_cfg
+        retry = self._get_config_section("retry")
+        runtime = {
+            **generation_runtime_cfg,
+            **retry,
+            "max_retry_attempts": retry.get("max_attempts", DEFAULT_MAX_RETRY_ATTEMPTS),
+        }
         inputs = (
             api_providers_raw,
-            fallback_runtime_cfg,
+            runtime,
             self._page_settings.get("models", {}),
         )
         if getattr(self, "_provider_inputs", None) != inputs:
@@ -184,34 +190,36 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self.catalog = catalog
         all_provider_configs = self._all_provider_configs
         self.routes = validate_routes(model_routing_cfg, self.catalog)
-        self.default_choice = self._get_str(gen_cfg, "model", "")
-        model_routing_settings = self.parse_model_routing_settings(model_routing_cfg)
+        self.default_choice = self._get_str(model_routing_cfg, "default_model", "")
+        model_routing_settings = self.parse_model_routing_settings(
+            self._get_config_section("failover")
+        )
 
         defaults = route_keys(
             self.catalog,
-            self._get_str(gen_cfg, "model", ""),
-            model_routing_settings.model_order,
+            self.default_choice,
         )
-        if not defaults:
+        if not defaults and (
+            not self.default_choice
+            or self.default_choice.startswith(PREFIX)
+            or self.default_choice.casefold() in AUTO
+        ):
             defaults = [
                 k
-                for k in self._build_model_choices(
-                    all_provider_configs, model_order=model_routing_settings.model_order
-                )
+                for k in self._build_model_choices(all_provider_configs)
                 if self.catalog[k]["enabled"]
             ]
         self._plugin_config = PluginConfig(
-            adapter_config=self._select_adapter_config(
+            adapter_config=self._match_adapter_config(
                 all_provider_configs,
-                defaults[0] if defaults else "",
-                model_order=model_routing_settings.model_order,
+                defaults[0],
             )
             if defaults
             else None,
             usage_settings=self._parse_usage_settings(user_limits_cfg),
             generation_settings=self._parse_generation_settings(
                 gen_cfg,
-                generation_runtime_cfg,
+                runtime,
                 generation_task_history_cfg,
             ),
             model_routing_settings=model_routing_settings,
@@ -227,7 +235,11 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self.generation.default_image_count, self.generation.max_image_count
         )
         self.command_index, self.shortcuts = self._compile_commands(
-            self._page_settings, self.catalog, self.presets, self.personas
+            self._page_settings,
+            self.catalog,
+            self.presets,
+            self.personas,
+            check_host=check_host,
         )
         return self._plugin_config
 
@@ -240,7 +252,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             catalog,
             presets,
             personas,
-            settings.get("model_routing", {}).get("routes", {}),
+            settings.get("routing", {}).get("routes", {}),
         )
         return index, compile_shortcuts(
             settings.get("shortcuts", []), index, check_host=check_host
@@ -362,18 +374,18 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             ),
             enable_generation_task_history=self._get_bool(
                 fallback_history_cfg,
-                "enable_generation_task_history",
+                "enabled",
                 DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
             ),
             generation_task_history_limit=self._get_int(
                 fallback_history_cfg,
-                "generation_task_history_limit",
+                "limit",
                 DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
                 min_value=1,
             ),
             generation_task_history_retention_days=self._get_int(
                 fallback_history_cfg,
-                "generation_task_history_retention_days",
+                "retention_days",
                 DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
                 min_value=0,
             ),
@@ -432,8 +444,12 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         )
 
     def parse_model_routing_settings(self, cfg: dict[str, Any]) -> ModelRoutingSettings:
-        """Parse model ordering, cross-channel retry, and fallback settings."""
-        model_fallbacks = cfg.get("model_fallbacks", {})
+        """Parse cross-channel and cross-model failover settings."""
+        channel = cfg.get("cross_channel", {})
+        model = cfg.get("cross_model", {})
+        if not isinstance(channel, dict) or not isinstance(model, dict):
+            raise ValueError("回退策略格式无效")
+        model_fallbacks = model.get("overrides", {})
         if not isinstance(model_fallbacks, dict) or not all(
             isinstance(k, str)
             and k.strip()
@@ -448,8 +464,8 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         from ..adapters.retry import SWITCH_KINDS
 
         default_failures = list(SWITCH_KINDS)
-        failures = cfg.get("failures", default_failures)
-        model_failures = cfg.get("model_failures", failures)
+        failures = channel.get("failures", default_failures)
+        model_failures = model.get("failures", default_failures)
         for values in (failures, model_failures):
             if not isinstance(values, list) or any(
                 v not in SWITCH_KINDS for v in values
@@ -460,17 +476,16 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             model_failures=model_failures,
             max_attempts=self._get_int(cfg, "max_attempts", 0, min_value=0),
             enable_cross_channel_retry=self._get_bool(
-                cfg,
-                "enable_cross_channel_retry",
+                channel,
+                "enabled",
                 DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
             ),
             enable_fallback_models=self._get_bool(
-                cfg,
-                "enable_fallback_models",
+                model,
+                "enabled",
                 DEFAULT_ENABLE_FALLBACK_MODELS,
             ),
-            fallback_models=self._parse_string_list(cfg.get("fallback_models", [])),
-            model_order=self._parse_string_list(cfg.get("model_order", [])),
+            fallback_models=self._parse_string_list(model.get("defaults", [])),
             model_fallbacks=model_fallbacks,
         )
 
@@ -530,6 +545,8 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     def _validate_config_values(self) -> None:
         """Validate Page settings and persist corrected values."""
+        if self._page_store is None and self._page_settings:
+            validate_settings(self._page_settings)
         page_changed = self._validate_page_settings(self._page_settings)
         if self._oauth_store is not None:
             page_changed |= self._oauth_store.prepare_providers(
@@ -539,18 +556,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self._save_page_settings()
 
     def _validate_page_settings(self, settings: dict[str, Any]) -> bool:
-        generation_runtime_cfg = settings.get("generation_runtime", {})
-        from ..adapters.retry import RETRY_KINDS
-
-        delay = generation_runtime_cfg.get("retry_interval_ms", 0)
-        kinds = generation_runtime_cfg.get("retry_errors", [])
-        if (
-            type(delay) != int
-            or not 0 <= delay <= 60000
-            or not isinstance(kinds, list)
-            or any(k not in RETRY_KINDS for k in kinds)
-        ):
-            raise ValueError("重试间隔或条件无效")
         changed = self._page_validator.validate(settings)
         enabled_tools = self._parse_enabled_llm_tools(
             settings.get("enable_llm_tool", list(DEFAULT_ENABLED_LLM_TOOLS))
@@ -668,11 +673,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             return list(default)
         return self._parse_string_list(raw)
 
-    def save_model_setting(self, model: str) -> None:
-        """Save the active global default model setting."""
-        self._page_settings.setdefault("generation", {})["model"] = model
-        self._save_page_settings()
-
     def export_full_config(self) -> dict[str, Any]:
         """Return the Page settings as a JSON-safe snapshot."""
         defaults = default_page_settings()
@@ -688,72 +688,76 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             provider.extra["_logical_defaults"] = defaults
         return providers
 
+    def dashboard_catalog(self, providers, models):
+        from ..routing.catalog import dashboard_catalog
+
+        return dashboard_catalog(self._configured_providers(providers, {}, models))
+
     def draft_catalog(self, providers, models=None):
         if models is None:
             models = self._page_settings.get("models", {})
         return profiles(self._configured_providers(providers, {}, models))
 
-    def save_full_config(self, incoming: dict[str, Any], *, sessions=None) -> None:
-        """Save configuration edits from the Dashboard Page."""
-        next_page = self.export_full_config()
-        for key in PAGE_CONFIG_KEYS:
-            if key in incoming:
-                next_page[key] = copy.deepcopy(incoming[key])
-
+    def prepare_config(self, incoming, sessions, previous_sessions):
+        """Parse an isolated candidate without publishing it or touching the stores."""
+        from .bindings import invalid_bindings
         from .http_settings import validate_http
 
-        for item in next_page.get("api_providers", []):
-            if isinstance(item, dict):
-                validate_http(item)
-        self._validate_page_settings(next_page)
-        catalog = self.draft_catalog(
-            next_page["api_providers"], next_page.get("models", {})
-        )
-        routing = self.parse_model_routing_settings(next_page["model_routing"])
-        routes = validate_routes(next_page["model_routing"], catalog)
-        from ..routing.preview import check_removed
+        current = self.export_full_config()
+        page = normalize_settings({**current, **incoming})
+        self._validate_page_settings(page)
+        for item in page["api_providers"]:
+            validate_http(item)
+        candidate = copy.copy(self)
+        candidate._page_settings = page
+        candidate._parse_settings(check_host=True)
+        invalid = invalid_bindings(page, sessions, candidate.catalog, candidate.routes)
+        if invalid:
+            invalid -= invalid_bindings(
+                current, previous_sessions, self.catalog, self.routes
+            )
+        if invalid:
+            raise ValueError(
+                "模型引用不可用，请先解除绑定："
+                + "、".join(f"{key}（{label}）" for label, key in sorted(invalid))
+            )
+        return candidate
 
-        def active(rows):
-            return {
-                name.casefold()
-                for key, profile in rows.items()
-                if profile["enabled"]
-                for name in (key, profile["logical_id"])
-            }
-
-        check_removed(
-            (active(self.catalog) - active(catalog))
-            | {(PREFIX + k).casefold() for k in self.routes.keys() - routes.keys()},
-            next_page,
-            routing,
-            sessions or {},
-        )
-        from ..routing.preview import validate_bindings
-
-        validate_bindings(next_page, routes, sessions or {})
-        templates = next_page.get("prompt_templates", {})
-        self._compile_commands(
-            next_page,
-            catalog,
-            self._load_presets(templates.get("preset_templates", [])),
-            self._load_personas(templates.get("personas", [])),
-            check_host=True,
-        )
-        if self._oauth_store is not None:
-            self._oauth_store.prepare_providers(next_page.get("api_providers"))
-
+    def publish_config(self, candidate):
+        """Persist first, then publish the parsed state to existing manager users."""
+        page = candidate._page_settings
+        if self._oauth_store and self._oauth_store.prepare_providers(
+            page["api_providers"]
+        ):
+            candidate._parse_settings(check_host=True)
         if self._page_store is not None:
-            previous = self._page_store.data
-            self._page_store.data = next_page
-            try:
-                self._page_store.save()
-            except Exception:
-                self._page_store.data = previous
-                raise
-            self._page_settings = next_page
+            self._page_store.save(page)
         else:
-            self._config.update(next_page)
-            self._save_page_settings()
+            previous = dict(self._config)
+            self._config.update(page)
+            try:
+                self._config.save_config()
+            except Exception:
+                self._config.clear()
+                self._config.update(previous)
+                raise
+            candidate._page_settings = self._config
+        for name in (
+            "_page_settings",
+            "_provider_inputs",
+            "_all_provider_configs",
+            "catalog",
+            "routes",
+            "default_choice",
+            "_plugin_config",
+            "command_index",
+            "shortcuts",
+        ):
+            setattr(self, name, getattr(candidate, name))
+
+    def save_full_config(self, incoming: dict[str, Any], *, sessions=None) -> None:
+        candidate = self.prepare_config(incoming, sessions or {}, sessions or {})
+        self.publish_config(candidate)
 
     def template_model(self, presets, personas):
         """First bound preset wins; otherwise try the first bound persona."""
@@ -785,11 +789,10 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         normalized = str(model_setting or "").strip()
         if normalized:
             target = normalized
-            if "/" not in normalized and self.catalog:
+            if require_listed_model or "/" not in normalized:
                 candidates = route_keys(
                     self.catalog,
                     normalized,
-                    self._plugin_config.model_routing_settings.model_order,
                 )
                 target = candidates[0] if candidates else ""
             if target:
@@ -797,7 +800,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
                     self._all_provider_configs,
                     target,
                     require_listed_model=require_listed_model,
-                    model_order=self._plugin_config.model_routing_settings.model_order,
                 )
                 if matched is not None:
                     return matched
@@ -811,7 +813,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
         Order:
         1. Same-model cross-channel candidates (when enabled), ordered by
-           `available_models` priority.
+           channel priority, then provider and model declaration order.
         2. Per-model fallback overrides if configured for `primary_model_key`,
            otherwise the global `fallback_models` chain (when enabled).
 
@@ -837,7 +839,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     @property
     def model_routing_settings(self) -> ModelRoutingSettings:
-        """Return model ordering, cross-channel retry, and fallback settings."""
+        """Return cross-channel and cross-model failover settings."""
         return self._plugin_config.model_routing_settings
 
     @property
@@ -902,12 +904,9 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """Return all configured selectable models sorted by provider then model name."""
         ordered = self._build_model_choices(
             self._all_provider_configs,
-            model_order=self._plugin_config.model_routing_settings.model_order,
         )
         enabled = [key for key in ordered if self.catalog[key]["enabled"]]
-        provider_pos = {
-            cfg.name: i for i, cfg in enumerate(self._all_provider_configs)
-        }
+        provider_pos = {cfg.name: i for i, cfg in enumerate(self._all_provider_configs)}
 
         def sort_key(key: str):
             p = self.catalog[key]

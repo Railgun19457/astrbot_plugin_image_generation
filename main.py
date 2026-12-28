@@ -72,6 +72,10 @@ class ImageGenerationPlugin(Star):
 
         # Store persistent data in the plugin directory and images in AstrBot temp.
         self.data_dir = StarTools.get_data_dir()
+        self.session_model_store = SessionModelStore(
+            self.data_dir / "session_models.json"
+        )
+        self.session_model_store.recover_update(self.data_dir / "settings.json")
         migrate(self.data_dir, config)
         self.astrbot_temp_dir = Path(get_astrbot_temp_path())
         self.image_temp_dir = self.astrbot_temp_dir / "astrbot_plugin_image_generation"
@@ -94,9 +98,6 @@ class ImageGenerationPlugin(Star):
             self.preset_command,
         ):
             command.image_filter.manager = self.config_manager
-        self.session_model_store = SessionModelStore(
-            self.data_dir / "session_models.json"
-        )
         self.generator_pool = ImageGeneratorPool(oauth_store=self.codex_oauth_store)
 
         # Initialize usage accounting.
@@ -413,27 +414,17 @@ class ImageGenerationPlugin(Star):
         """Create a background task and register it with the task manager."""
         return self.task_manager.create_task(coro, name=name)
 
-    async def apply_config_update(self) -> None:
+    def apply_config_update(self) -> None:
         """Reconfigure only affected subsystems, preserving active jobs and permits."""
         cfg = self.config_manager
-        cfg.reload()
         current = cfg.export_full_config()
         changed = {k for k, v in current.items() if v != self._applied_settings.get(k)}
+        # Record the attempted state before applying so a rollback reconfigures
+        # every affected subsystem, including one that failed partway through.
+        self._applied_settings = current
         if "user_limits" in changed:
             self.usage_manager.update_settings(cfg.usage_settings)
             self.image_processor.update_settings(cfg.usage_settings.max_image_size_mb)
-        if "generation_task_history" in changed:
-            self.image_processor.configure_generated_output(
-                enabled=cfg.generation.persist_generated_images,
-                persist_dir=self.persisted_image_dir,
-                limit=cfg.generation.persisted_image_limit,
-            )
-            self.task_manager.configure_generation_history(
-                generation_history_limit=cfg.generation.generation_task_history_limit,
-                generation_history_retention_days=cfg.generation.generation_task_history_retention_days,
-                enable_generation_task_history=cfg.generation.enable_generation_task_history,
-                resume_tasks_on_reload=cfg.generation.resume_tasks_on_reload,
-            )
         if "generation_runtime" in changed:
             self.generation_executor.refresh_request_semaphore()
             self.task_manager.configure_generation_queue(
@@ -446,7 +437,10 @@ class ImageGenerationPlugin(Star):
             "api_providers",
             "generation_runtime",
             "generation",
-            "model_routing",
+            "routing",
+            "retry",
+            "failover",
+            "models",
         }
         if providers:
             self.generator_pool.invalidate_changed(cfg)
@@ -457,9 +451,26 @@ class ImageGenerationPlugin(Star):
             )
         if providers or changed & {"enable_llm_tool", "prompt_templates"}:
             self._sync_llm_tools()
-        self._applied_settings = current
-        if self.completion.retired_generators_idle():
-            await self.generator_pool.close_retired()
+        # Apply retention changes last because pruning cannot be undone.
+        if "history" in changed:
+            self.image_processor.configure_generated_output(
+                enabled=cfg.generation.persist_generated_images,
+                persist_dir=self.persisted_image_dir,
+                limit=cfg.generation.persisted_image_limit,
+            )
+            self.task_manager.configure_generation_history(
+                generation_history_limit=cfg.generation.generation_task_history_limit,
+                generation_history_retention_days=cfg.generation.generation_task_history_retention_days,
+                enable_generation_task_history=cfg.generation.enable_generation_task_history,
+                resume_tasks_on_reload=cfg.generation.resume_tasks_on_reload,
+            )
+
+    async def close_retired_generators(self):
+        try:
+            if self.completion.retired_generators_idle():
+                await self.generator_pool.close_retired()
+        except Exception:
+            logger.exception(f"{LOG} 清理已停用的生成器失败")
 
     async def switch_generation_model(self, model: str) -> None:
         """Persist and activate the global default generation model.
@@ -467,8 +478,17 @@ class ImageGenerationPlugin(Star):
         Args:
             model: Full model identifier in `provider/model` form.
         """
-        self.config_manager.save_model_setting(model)
-        await self.apply_config_update()
+        from .core.config.changes import save_changes
+
+        routing = self.config_manager.export_full_config()["routing"]
+        save_changes(
+            self.config_manager,
+            self.session_model_store,
+            {"routing": routing},
+            {"routing": {**routing, "default_model": model}},
+            apply=self.apply_config_update,
+        )
+        await self.close_retired_generators()
 
     # Command handlers.
 

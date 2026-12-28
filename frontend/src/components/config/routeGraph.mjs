@@ -173,7 +173,7 @@ export function reachable(g, start) {
 }
 
 export function checkRoutes(config) {
-  const routing = config.model_routing;
+  const routing = config.routing;
   const groups = modelGroups(config);
   const valid = new Set(
     groups

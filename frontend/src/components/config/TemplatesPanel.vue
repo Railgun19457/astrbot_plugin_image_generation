@@ -561,22 +561,22 @@ const normalizedItems = computed(() =>
       return {
         index,
         model: item.model,
-        name: item.preset_name || "",
-        prompt: item.preset_prompt || "",
-        aspectRatio: item.preset_aspect_ratio || "",
-        resolution: item.preset_resolution || "",
-        image: firstImage(item.preset_image),
+        name: item.name || "",
+        prompt: item.prompt || "",
+        aspectRatio: item.aspect_ratio || "",
+        resolution: item.resolution || "",
+        image: firstImage(item.image),
       };
     }
     return {
       index,
       model: item.model,
-      name: item.persona_name || "",
-      prompt: item.persona_prompt || "",
+      name: item.name || "",
+      prompt: item.prompt || "",
       aspectRatio: "",
       resolution: "",
-      image: firstImage(item.persona_image),
-      imageCount: imageList(item.persona_image).length,
+      image: firstImage(item.image),
+      imageCount: imageList(item.image).length,
     };
   }),
 );
@@ -720,13 +720,13 @@ async function applyBatchPresetSize() {
     }
     return {
       ...item,
-      preset_aspect_ratio:
+      aspect_ratio:
         batchAspectRatio.value === "__keep__"
-          ? item.preset_aspect_ratio || ""
+          ? item.aspect_ratio || ""
           : batchAspectRatio.value,
-      preset_resolution:
+      resolution:
         batchResolution.value === "__keep__"
-          ? item.preset_resolution || ""
+          ? item.resolution || ""
           : batchResolution.value,
     };
   });
@@ -791,19 +791,19 @@ function openEditor(kind, index) {
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
     editor.model = item.model || "";
-    editor.name = item.preset_name || "";
-    editor.prompt = item.preset_prompt || "";
-    editor.aspectRatio = item.preset_aspect_ratio || "";
-    editor.resolution = item.preset_resolution || "";
-    editor.images = [firstImage(item.preset_image)];
+    editor.name = item.name || "";
+    editor.prompt = item.prompt || "";
+    editor.aspectRatio = item.aspect_ratio || "";
+    editor.resolution = item.resolution || "";
+    editor.images = [firstImage(item.image)];
   } else if (kind === "persona" && index >= 0) {
     const item = personaList.value[index];
     editor.model = item.model || "";
-    editor.name = item.persona_name || "";
-    editor.prompt = item.persona_prompt || "";
+    editor.name = item.name || "";
+    editor.prompt = item.prompt || "";
     editor.aspectRatio = "";
     editor.resolution = "";
-    editor.images = imageList(item.persona_image);
+    editor.images = imageList(item.image);
   } else {
     editor.model = "";
     editor.name = "";
@@ -848,21 +848,19 @@ async function handleFileUpload(event) {
 }
 
 async function saveEditor() {
-  const field = editor.kind === "preset" ? "preset_name" : "persona_name";
-  if (currentList.value.some((row,i) => i !== editor.index && (row[field] || row.name) === editor.name.trim())) {
+  if (currentList.value.some((row,i) => i !== editor.index && row.name === editor.name.trim())) {
     notify("同类模板名称重复，请更换名称", "error");
     return;
   }
   const images = imageList(editor.images);
   if (editor.kind === "preset") {
     const entry = {
-      __template_key: "preset",
       model: editor.model || "",
-      preset_name: editor.name.trim(),
-      preset_prompt: editor.prompt.trim(),
-      preset_aspect_ratio: editor.aspectRatio || "",
-      preset_resolution: editor.resolution || "",
-      preset_image: images.slice(0, 1),
+      name: editor.name.trim(),
+      prompt: editor.prompt.trim(),
+      aspect_ratio: editor.aspectRatio || "",
+      resolution: editor.resolution || "",
+      image: images.slice(0, 1),
     };
     const next = [...presetList.value];
     if (editor.index >= 0) {
@@ -873,11 +871,10 @@ async function saveEditor() {
     if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
   } else {
     const entry = {
-      __template_key: "persona",
       model: editor.model || "",
-      persona_name: editor.name.trim(),
-      persona_prompt: editor.prompt.trim(),
-      persona_image: images,
+      name: editor.name.trim(),
+      prompt: editor.prompt.trim(),
+      image: images,
     };
     const next = [...personaList.value];
     if (editor.index >= 0) {
@@ -894,12 +891,10 @@ async function saveEditor() {
 async function duplicateItem(kind, index) {
   const next = [...currentList.value];
   const copy = JSON.parse(JSON.stringify(next[index]));
-  const field = kind === "preset" ? "preset_name" : "persona_name";
-  const names = new Set(next.map(row => row[field] || row.name));
-  const base = (copy[field] || copy.name || "模板") + "_copy";
-  delete copy.name;
-  copy[field] = base;
-  for (let n = 2; names.has(copy[field]); n++) copy[field] = base + "_" + n;
+  const names = new Set(next.map(row => row.name));
+  const base = (copy.name || "模板") + "_copy";
+  copy.name = base;
+  for (let n = 2; names.has(copy.name); n++) copy.name = base + "_" + n;
   next.splice(index + 1, 0, copy);
   const key = kind === "preset" ? "preset_templates" : "personas";
   if (await props.persist({ ...props.modelValue, [key]: next })) selectedIndices.value = [];

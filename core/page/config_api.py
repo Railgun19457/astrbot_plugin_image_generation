@@ -13,7 +13,7 @@ from astrbot.api import logger
 from astrbot.api.web import PluginUploadFile, error_response, json_response, request
 
 from ..adapters.providers.comfyui_adapter import parse_comfyui_workflow_json
-from ..config.store import load_provider_templates
+from ..config.store import SETTINGS_VERSION, load_provider_templates
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..oauth.codex_oauth import validate_provider_id
 from ..shared.logging import log_prefix, safe_log_text
@@ -275,6 +275,8 @@ class PageConfigMixin:
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
+        if payload.get("schema_version") != SETTINGS_VERSION:
+            return error_response("控制台版本过旧，请刷新页面", status_code=400)
         incoming = payload.get("config", payload)
         if not isinstance(incoming, dict):
             return error_response("配置对象格式无效", status_code=400)
@@ -282,20 +284,26 @@ class PageConfigMixin:
         try:
             from ..config.changes import ConfigConflict, save_changes
 
-            save_changes(
+            moved = save_changes(
                 self.plugin.config_manager,
                 self.plugin.session_model_store,
                 payload.get("base"),
                 incoming,
                 payload.get("provider_renames"),
                 payload.get("model_renames"),
-                payload.get("session_models"),
+                apply=self.plugin.apply_config_update,
             )
-            await self.plugin.apply_config_update()
+            await self.plugin.close_retired_generators()
         except ConfigConflict as exc:
             if payload.get("resolve_conflicts") is True:
                 return json_response(
-                    {"conflict": True, "config": self._raw_plugin_config()}
+                    {
+                        "conflict": True,
+                        "config": {
+                            **self._raw_plugin_config(),
+                            "session_models": self.plugin.session_model_store.all(),
+                        },
+                    }
                 )
             return error_response(str(exc), status_code=400)
         except ValueError as exc:
@@ -306,7 +314,21 @@ class PageConfigMixin:
 
         result = await self._build_config_payload()
         result["ok"] = True
+        result["model_moves"] = moved
         return json_response(result)
+
+    async def page_model_catalog(self):
+        body = await request.json(default={})
+        try:
+            return json_response(
+                {
+                    "channels": self.plugin.config_manager.dashboard_catalog(
+                        body["providers"], body["models"]
+                    )
+                }
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            return error_response(str(exc), status_code=400)
 
     async def page_preview_route(self):
         from ..routing.preview import preview
@@ -316,31 +338,6 @@ class PageConfigMixin:
             catalog = self.plugin.config_manager.draft_catalog(
                 body["providers"], body.get("models")
             )
-            if body.get("compare"):
-                # Return only the effective, non-credential fields for this model.
-                fields = (
-                    "enabled",
-                    "text_to_image",
-                    "references",
-                    "edit",
-                    "gif",
-                    "sizes",
-                    "min_refs",
-                    "aspect_ratios",
-                    "resolutions",
-                    "max_refs",
-                    "priority",
-                    "capability_sources",
-                )
-                return json_response(
-                    {
-                        "channels": [
-                            {"model": key, **{k: p[k] for k in fields}}
-                            for key, p in catalog.items()
-                            if p["logical_id"].casefold() == body["compare"].casefold()
-                        ]
-                    }
-                )
             return json_response(
                 {
                     "rows": preview(
@@ -348,7 +345,7 @@ class PageConfigMixin:
                         body["query"],
                         body["routing"],
                         self.plugin.config_manager.parse_model_routing_settings(
-                            body["routing"]
+                            body["failover"]
                         ),
                     )
                 }
@@ -379,15 +376,11 @@ class PageConfigMixin:
             return error_response(f"拉取远程模型失败: {exc}", status_code=500)
         return json_response({"ok": True, **result})
 
-    async def page_update_session_models(self):
+    async def page_reset_session_usage(self):
         """Reset per-session runtime daily usage and cooldown from the Dashboard Page."""
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
-
-        action = str(payload.get("action") or "").strip().lower()
-        if action != "batch_reset_usage":
-            return error_response(f"不支持的操作: {action}", status_code=400)
 
         raw_umos = payload.get("umos")
         umos = [

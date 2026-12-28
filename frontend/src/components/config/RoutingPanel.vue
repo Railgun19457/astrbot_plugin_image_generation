@@ -7,7 +7,7 @@
           <h2 class="section-title">默认模型</h2>
         </div>
         <ModelSelector
-          v-model="config.generation.model"
+          v-model="config.routing.default_model"
           :config="config"
           label="全局默认模型、指定供应商或自动路由"
           placeholder="首个可用模型"
@@ -44,7 +44,7 @@
               />
             </div>
             <v-switch
-              v-model="routing.enable_cross_channel_retry"
+              v-model="failover.cross_channel.enabled"
               color="primary"
               inset
               hide-details
@@ -60,7 +60,7 @@
               />
             </div>
             <v-switch
-              v-model="routing.enable_fallback_models"
+              v-model="failover.cross_model.enabled"
               color="primary"
               inset
               hide-details
@@ -79,14 +79,14 @@
               type="number"
               min="1"
               max="10"
-              v-model.number="config.generation_runtime.max_retry_attempts"
+              v-model.number="config.retry.max_attempts"
               hide-details
             />
           </ConfigField>
 
           <ConfigField
             label="原地重试间隔（毫秒）"
-            description="填 0 使用自动指数退避。"
+            description="填 0 使用自动指数退避。自定义 HTTP 仅在协议允许时重试，限流时会遵守服务端要求的等待时间。"
           >
             <FormField
               kind="text-field"
@@ -94,15 +94,15 @@
               type="number"
               min="0"
               max="60000"
-              v-model.number="config.generation_runtime.retry_interval_ms"
+              v-model.number="config.retry.interval_ms"
               hide-details
             />
           </ConfigField>
 
           <ConfigField
             v-if="
-              routing.enable_fallback_models ||
-              routing.enable_cross_channel_retry
+              failover.cross_model.enabled ||
+              failover.cross_channel.enabled
             "
             label="最多尝试组合数"
             description="跨供应商/跨模型切换时最多尝试的不同渠道总数，0 表示不限制。"
@@ -110,7 +110,7 @@
             <FormField
               kind="text-field"
               placeholder="0 表示不限制"
-              v-model.number="routing.max_attempts"
+              v-model.number="failover.max_attempts"
               type="number"
               min="0"
               hide-details
@@ -121,7 +121,7 @@
 
       <!-- Card 2: Cross-Model Fallback Rules (Right Below the Switch!) -->
       <section
-        v-if="routing.enable_fallback_models"
+        v-if="failover.cross_model.enabled"
         class="stat-card panel-card"
       >
         <div class="card-head compact">
@@ -142,7 +142,7 @@
             </span>
           </div>
           <OrderedModels
-            v-model="routing.fallback_models"
+            v-model="failover.cross_model.defaults"
             :options="channels"
             label="添加全局备用模型"
           />
@@ -219,7 +219,7 @@
                 <DeleteButton
                   label="删除"
                   :confirm="`删除 ${modelLabel(config, sourceKey)} 的专属回退规则？`"
-                  @remove="delete routing.model_fallbacks[sourceKey]"
+                  @remove="delete failover.cross_model.overrides[sourceKey]"
                 />
               </div>
             </div>
@@ -254,7 +254,7 @@
                     density="compact"
                     class="d-inline-flex"
                     :aria-label="e.title + '原地重试'"
-                    v-model="config.generation_runtime.retry_errors"
+                    v-model="config.retry.failures"
                     :value="e.value"
                   />
                   <span v-else class="text-medium-emphasis">—</span>
@@ -266,8 +266,8 @@
                     density="compact"
                     class="d-inline-flex"
                     :aria-label="e.title + '换供应商'"
-                    :disabled="!routing.enable_cross_channel_retry"
-                    v-model="routing.failures"
+                    :disabled="!failover.cross_channel.enabled"
+                    v-model="failover.cross_channel.failures"
                     :value="e.value"
                   />
                 </td>
@@ -278,8 +278,8 @@
                     density="compact"
                     class="d-inline-flex"
                     :aria-label="e.title + '换模型'"
-                    :disabled="!routing.enable_fallback_models"
-                    v-model="routing.model_failures"
+                    :disabled="!failover.cross_model.enabled"
+                    v-model="failover.cross_model.failures"
                     :value="e.value"
                   />
                 </td>
@@ -331,7 +331,7 @@
                   <FormField
                     kind="combobox"
                     v-model="
-                      config.generation_runtime.non_retryable_error_keywords
+                      config.retry.non_retryable_error_keywords
                     "
                     placeholder="输入关键词后按回车添加"
                     multiple
@@ -409,11 +409,11 @@ watch(
 
 const nonRetryableCodesModel = computed({
   get: () =>
-    (props.config.generation_runtime.non_retryable_status_codes || []).map(
+    (props.config.retry.non_retryable_status_codes || []).map(
       String,
     ),
   set: (val) => {
-    props.config.generation_runtime.non_retryable_status_codes = (
+    props.config.retry.non_retryable_status_codes = (
       Array.isArray(val) ? val : []
     )
       .map((item) => Number.parseInt(String(item), 10))
@@ -423,18 +423,18 @@ const nonRetryableCodesModel = computed({
 
 const stopRuleCount = computed(
   () =>
-    (props.config.generation_runtime.non_retryable_status_codes || []).length +
-    (props.config.generation_runtime.non_retryable_error_keywords || []).length,
+    (props.config.retry.non_retryable_status_codes || []).length +
+    (props.config.retry.non_retryable_error_keywords || []).length,
 );
 
 const errors = FAILURE_KINDS;
 
-const routing = computed(() => props.config.model_routing);
+const failover = computed(() => props.config.failover);
 const channels = computed(() =>
   modelOptions(props.config).filter((o) => !o.route),
 );
 const customFallbackEntries = computed(() =>
-  Object.entries(routing.value.model_fallbacks || {}),
+  Object.entries(failover.value.cross_model.overrides || {}),
 );
 
 const ruleDialog = reactive({
@@ -446,7 +446,7 @@ const ruleDialog = reactive({
 
 const availableSourceOptions = computed(() => {
   const taken = new Set(
-    Object.keys(routing.value.model_fallbacks || {})
+    Object.keys(failover.value.cross_model.overrides || {})
       .filter((k) => k !== ruleDialog.editingKey)
       .map((k) => k.toLowerCase()),
   );
@@ -477,19 +477,19 @@ function openRuleDialog(existingKey = "") {
   ruleDialog.editingKey = existingKey;
   ruleDialog.source = existingKey;
   ruleDialog.targets = existingKey
-    ? [...(routing.value.model_fallbacks?.[existingKey] || [])]
+    ? [...(failover.value.cross_model.overrides?.[existingKey] || [])]
     : [];
   ruleDialog.open = true;
 }
 
 function saveRuleDialog() {
   if (!ruleDialog.source || !ruleDialog.targets.length) return;
-  const map = { ...(routing.value.model_fallbacks || {}) };
+  const map = { ...(failover.value.cross_model.overrides || {}) };
   if (ruleDialog.editingKey && ruleDialog.editingKey !== ruleDialog.source) {
     delete map[ruleDialog.editingKey];
   }
   map[ruleDialog.source] = [...ruleDialog.targets];
-  routing.value.model_fallbacks = map;
+  failover.value.cross_model.overrides = map;
   ruleDialog.open = false;
 }
 </script>

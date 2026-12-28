@@ -102,6 +102,12 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Save and hot-apply plugin configuration from Dashboard Page",
             ),
             (
+                "/page/models/catalog",
+                self.page_model_catalog,
+                ["POST"],
+                "Resolve draft channel capabilities without contacting providers",
+            ),
+            (
                 "/page/routing/preview",
                 self.page_preview_route,
                 ["POST"],
@@ -114,10 +120,10 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Fetch remote model list for an image provider from Dashboard Page",
             ),
             (
-                "/page/session-models",
-                self.page_update_session_models,
+                "/page/sessions/reset-usage",
+                self.page_reset_session_usage,
                 ["POST"],
-                "Manage per-session model bindings from Dashboard Page",
+                "Reset usage and cooldown for selected sessions",
             ),
             (
                 "/page/config/files/upload/<kind>",

@@ -1,25 +1,21 @@
-# 自定义 HTTP 接口配置(Beta)
+# 自定义 HTTP 接口配置
 
-`custom_http` 适配器用于接入插件未内置的图像生成 HTTP 接口。它通过配置模板构造请求，并从响应中按路径提取图片数据。
+上游能用一组固定的 HTTP 请求完成生图时，选择 `custom_http`。先拿到一份成功请求和对应响应，确认接口返回的是图片、图片地址还是任务 ID。需要动态签名、专用流式解析或复杂协议时，优先考虑[专用适配器](../README.md#适配器)。
 
-当前版本主要支持：
-
-- JSON 请求体接口
-- JSON 响应中的 base64 图片、data URL 或 HTTP 图片 URL
-- 直接返回 `image/*` 二进制图片的接口
-- 文生图和通过 JSON 字段传入参考图的图生图
-
-- multipart/form-data 参考图、异步提交与轮询；复杂签名及非 JSON 工作流仍建议独立适配器。
+| 上游响应 | 配置方法 |
+| --- | --- |
+| 同步返回 JSON | 填写图片结果路径，提取 Base64、data URL 或图片链接 |
+| 同步返回 `image/*` | 使用直接返回的图片二进制内容 |
+| 返回任务 ID | 选择异步模式，设置提交、轮询、结果获取和可选的取消阶段 |
+| 编辑时需要上传文件 | 在带图请求中设置 multipart 文件字段，或按接口要求写入 JSON 数组 |
 
 ## 快速配置
 
-1. 在“图像模型供应商”中新增 **自定义 HTTP 接口**。
-2. 填写 `供应商名称`、`API Base URL`、`Endpoint`、`可用模型列表`。
-3. 按接口文档维护 `请求头 JSON`、`查询参数 JSON`、`请求体 JSON`。
-4. 设置 `图片结果路径` 和 `图片结果类型`。
-5. 在“生图模型”中选择 `供应商名称/模型名称`。
-
-JSON 类型配置项已启用代码编辑器模式，适合编辑复杂 payload。
+1. 进入「通用生图控制台 → 配置 → 图像供应商」，选择「自定义 HTTP 接口」。填入可信的服务地址、请求路径、凭据和上游模型 ID。
+2. 先接通无图的最小请求。把认证写到请求头，密钥通过 `{api_key}` 引用。把模型 ID 和提示词分别映射到 `{model}` 和 `{prompt}`。
+3. 对照真实响应设置成功状态码、图片结果路径和错误路径。异步接口先看[分阶段示例](#自定义异步任务)。
+4. 点击「保存配置」。用 `/生图模型` 找到指定供应商的序号，在测试会话选中后只生成一张图片。验证成功后再启用多图、编辑、尺寸和回退。
+5. 用 `/生图模型 重置` 解除测试绑定。若多个渠道共用同一模型，在「模型管理」检查各渠道实际能力。
 
 ## URL 构造规则
 
@@ -64,6 +60,8 @@ JSON 类型配置项已启用代码编辑器模式，适合编辑复杂 payload�
 | 占位符 | 含义 |
 | :--- | :--- |
 | `{prompt}` | 最终提示词。 |
+| `{width}`、`{height}`、`{size}` | 计算得到的宽、高和像素尺寸。未指定尺寸时按 1K 正方形计算。 |
+| `{gif_requested}` | 本次是否请求 GIF。 |
 | `{model}` | 当前模型名称。 |
 | `{api_key}` | 当前使用的 API Key。 |
 | `{aspect_ratio}` | 宽高比；未指定时为空字符串。 |
@@ -252,52 +250,135 @@ data.*.url
 
 ## 自定义异步任务
 
-先在「图像供应商 → 通用模板 → 异步任务」把示例导入草稿。以下为同一格式的精简示例，URL 是虚构地址。JSON 编辑框填写字符串解码后的对象；下列文件格式中的 `*_json` 值则为 JSON 字符串。导入不会测试连接。检查所有请求路径后在密钥框填入凭据，完成编辑并保存。
+以下例子假设同一个服务提供提交、查询、下载和取消接口。把地址换成实际服务地址。进入供应商编辑页，选择异步请求模式，基础地址填 `https://api.example.com`，请求方法选 `POST`，路径填 `/v1/jobs`，提交成功码包含 `200` 和 `202`。
+
+| 阶段 | 本例中的上游约定 | 填写位置 |
+| --- | --- | --- |
+| 提交 | 返回 `{"data":{"id":"job-42"}}` | `submit_json` 的 `task_id_path` |
+| 轮询 | `data.status` 为 0 排队、1 运行、2 成功、3 失败、4 取消 | `poll_json` 的状态路径和状态值数组 |
+| 取图 | 成功后再查输出地址，读取 `data.images` 各元素的 `url` | `result_json` |
+| 取消 | 发送 DELETE，以 `data.cancelled` 判断是否成功 | `cancel_json`，没有此接口时不要启用 |
+
+下方每一节是一个独立编辑框的内容。数字状态和字符串状态需要与实际响应一致。请勿将整段示例粘贴到 `settings.json`。
+
+### 请求头（`headers_json`）
 
 ```json
 {
-  "template_version": 1,
-  "provider": {
-    "__template_key": "custom_http",
-    "name": "provider_a",
-    "base_url": "https://api.example.com",
-    "available_models": [
-      "example-model-v1"
-    ],
-    "capability_options": [
-      "文生图",
-      "宽高比",
-      "分辨率"
-    ],
-    "request_mode": "async",
-    "endpoint": "/v1/jobs",
-    "request_method": "POST",
-    "success_status_codes": [
-      200,
-      202
-    ],
-    "headers_json": "{\"Authorization\":\"Bearer {api_key}\"}",
-    "payload_json": "{\"model\":\"{model}\",\"prompt\":\"{prompt}\",\"width\":\"{width}\",\"height\":\"{height}\"}",
-    "submit_json": "{\"task_id_path\":\"data.id\"}",
-    "poll_json": "{\"endpoint\":\"/v1/jobs/{task_id}\",\"status_path\":\"data.status\",\"pending_states\":[0],\"running_states\":[1],\"success_states\":[2],\"failure_states\":[3],\"cancelled_states\":[4],\"position_path\":\"data.position\",\"progress_path\":\"data.progress\",\"eta_path\":\"data.eta\",\"interval_seconds\":5}",
-    "result_json": "{\"endpoint\":\"/v1/jobs/{task_id}/output\",\"image_path\":\"data.images.*.url\"}",
-    "cancel_json": "{\"enabled\":true,\"method\":\"DELETE\",\"endpoint\":\"/v1/jobs/{task_id}\",\"success_path\":\"data.cancelled\"}",
-    "task_timeout": 600,
-    "retry_policy": "custom",
-    "retry_count": 2,
-    "retry_backoff_ms": 1000
-  }
+  "Authorization": "Bearer {api_key}"
 }
 ```
 
-### 阶段字段
+### 请求体（`payload_json`）
 
-- `request_mode` 省略为 `sync`。提交沿用基础 URL、请求方法、头、查询、请求体、错误路径和成功码。`submit_json` 可单独覆盖，与同步共用。带图时再用 `edit_json` 浅覆盖；例如 `{"endpoint":"/v1/edit","multipart_field":"image","body":{"prompt":"{prompt}"}}` 会按同一个字段名逐张上传文件，不从模板读取本地路径。
-- 各阶段可写 `method`、`endpoint`、`headers`、`query`、`body`、`codes`、`error_path`。未指定头时继承供应商请求头；指定后整组替换。查询与结果默认 GET，取消默认 DELETE，除提交外默认接受 200；GET/DELETE 要带正文时显式设置 `send_body:true`。可用 `success_path` 配合 `success_values`（默认 `[true]`，区分数字和布尔值）判断业务成功。错误不原样回显响应体。
-- 提交阶段 `{task_id}` 是本地 ID。异步取得 `task_id_path` 后，轮询、取图、取消中的同名占位符改为远端 ID。轮询的五类状态默认与字段前缀同名，例如 `["success"]`；数字与字符串分别匹配，重复映射会报错。进度、队列位置、剩余秒数仅在实际返回非负数字时展示。
-- 图片在最终轮询响应里时省略结果接口。独立 `result_json` 可指定 `image_path`、`image_type` 覆盖顶层图片解析规则。相对 URL 建议用 `image_type:"url"`。若需要鉴权，在 `download_headers_json` 写 `{"Authorization":"Bearer {api_key}"}`，仅同源下载携带。
-- `cancel_json.enabled` 默认关闭。只有成功条件满足或管理员明确配置 `confirm_on_http:true` 才把 HTTP 成功视为已取消；仅接收取消请求的服务请勿开启该项。若只收到受理应答，状态是 `cancel_requested`。本地停止、远端失败和远端状态未知不等于远端取消成功，费用以供应商为准。
-- 新占位符：`{width}`、`{height}`、`{size}`、`{gif_requested}`，以及管理员声明的[模型扩展参数](model-routing.md)。未指定尺寸时按 1K 正方形计算。发送哪种尺寸格式取决于请求体。模板不执行表达式；未知占位符报错。
-- 提交只对明确的 429 按策略等待和重试；遇到不确定结果、业务错误或获得 ID 后不重新提交。查询和结果获取遇到临时网络错误、429、5xx 时仅重试该阶段。请将结果查询设为只读或幂等。异步总超时默认 600 秒，轮询默认 5 秒。触发超时可能额外等待最多 8 秒尝试远端取消。
-- 插件历史记录按子请求保存阶段、时间、远端 ID 和配置摘要，不写入密钥原文。启用原有重载续跑后，仅恢复配置一致、有远端 ID、未投递且未产生本地输出的单图在途任务。提交结果未知、部分批次、配置变更或已进入结果处理时停止并提示核实，不自动补发。
-- 仅信任管理员定义的 HTTP(S) API 地址，可以是明确指定的内网服务。异步阶段必须同源。禁止自动重定向；跨源结果图仅允许解析到公网地址，独立直连，不继承代理和凭据。单响应及累计图片限制 24 MiB，单图 16 MiB、4000 万像素；最多下载 16 个链接。校验图片内容、解码和适用的 MIME。限制适用于此适配器，非宿主全局网络策略。
+```json
+{
+  "model": "{model}",
+  "prompt": "{prompt}",
+  "width": "{width}",
+  "height": "{height}"
+}
+```
+
+### 提交结果（`submit_json`）
+
+```json
+{
+  "task_id_path": "data.id"
+}
+```
+
+### 轮询（`poll_json`）
+
+```json
+{
+  "endpoint": "/v1/jobs/{task_id}",
+  "status_path": "data.status",
+  "pending_states": [
+    0
+  ],
+  "running_states": [
+    1
+  ],
+  "success_states": [
+    2
+  ],
+  "failure_states": [
+    3
+  ],
+  "cancelled_states": [
+    4
+  ],
+  "position_path": "data.position",
+  "progress_path": "data.progress",
+  "eta_path": "data.eta",
+  "interval_seconds": 5
+}
+```
+
+### 获取图片（`result_json`）
+
+```json
+{
+  "endpoint": "/v1/jobs/{task_id}/output",
+  "image_path": "data.images.*.url"
+}
+```
+
+### 取消任务（`cancel_json`）
+
+```json
+{
+  "enabled": true,
+  "method": "DELETE",
+  "endpoint": "/v1/jobs/{task_id}",
+  "success_path": "data.cancelled"
+}
+```
+
+### 按上游响应调整示例
+
+| 接口行为 | 配置方法 |
+| --- | --- |
+| 提交时直接返回图片 | 使用 `sync` 模式，填写图片结果路径，省去轮询 |
+| 轮询成功时已经返回图片 | 省略独立结果接口，用顶层图片路径提取 |
+| 需要另一次请求取图 | 用 `result_json` 的 `endpoint`、`image_path` 和 `image_type` 指定。返回相对链接时选 `url` |
+| 结果图片下载也需要认证 | 在 `download_headers_json` 中填 `{"Authorization":"Bearer {api_key}"}`。只对同源地址发送 |
+| 接口返回 200 但业务可能失败 | 配置 `success_path` 和 `success_values`，后者默认为 `[true]`。数字、字符串和布尔值分别匹配 |
+| 取消接口仅表示收到请求 | 保持 `confirm_on_http` 关闭。只有明确完成取消时才应视为成功 |
+
+提交时 `{task_id}` 表示插件任务 ID。解析出远端 ID 后，轮询、取图和取消请求中的 `{task_id}` 使用远端值。上例提交返回 `job-42` 时，下一次查询的路径就是 `/v1/jobs/job-42`。
+
+### 带图请求改用文件上传
+
+假设无图时用 JSON 提交，带图时要改发到 `/v1/edit`，每张图使用同名文件字段 `image`。在 `edit_json` 中填写以下内容。
+
+```json
+{
+  "endpoint": "/v1/edit",
+  "multipart_field": "image",
+  "body": {"prompt": "{prompt}"}
+}
+```
+
+带图设置覆盖提交阶段的对应字段。需要额外发送模型名时，把 `"model": "{model}"` 加进上面的 `body`。不要把本地图片路径写进模板。
+
+### 请求字段与超时
+
+- 各阶段可指定 `method`、`endpoint`、`headers`、`query`、`body`、`codes`、`error_path`。未写 `headers` 时继承供应商请求头，填写后整组替换。
+- 查询与取图默认 GET，取消默认 DELETE，这些阶段默认接受 HTTP 200。GET 或 DELETE 需要正文时设置 `send_body: true`。
+- 轮询默认间隔 5 秒，异步总超时默认 600 秒。超时后可能额外等待最多 8 秒，尝试远端取消。本地停止等待无法保证远端停止计费。
+- 提交阶段仅在明确返回 429 且符合重试策略时重试。已经取得远端 ID 时，查询或取图出现临时网络错误、429、5xx 只重试当前阶段。查询和取图应设计为可重复调用。
+- 开启重载续跑后，仅对配置一致、已有远端 ID、未产生本地输出且未投递的单图任务继续查询。提交结果不明或已经部分出图时，请先核实上游记录。
+
+### 地址和图片限制
+
+仅填写可信的 HTTP(S) 服务。异步阶段必须与提交地址同源，不自动跟随重定向。跨源图片链接只允许访问公网地址，下载时不继承代理或认证信息。
+
+自定义 HTTP 适配器最多下载 16 个链接。单张图片最多 16 MiB、4000 万像素，单次响应和累计图片分别限制为 24 MiB。
+
+## 模型扩展参数
+
+在模型页声明额外参数及默认值，再在请求模板中显式引用，例如 `{seed}`、`{steps}`。支持 `int`、`number`、`string`、`bool`，可声明数值范围或枚举。参数名可用 `seed`、`negative_prompt`、`steps`、`cfg_scale`、`sampler`、`quality`、`output_format` 和以 `extra_` 开头的扩展名。使用管理员配置的默认值，不会把聊天中的任意字段直接转发给上游。
+
+若要拉取自定义模型目录，参见[模型列表端点示例](model-routing.md#刷新模型)。

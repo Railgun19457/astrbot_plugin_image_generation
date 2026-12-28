@@ -152,7 +152,6 @@ class ModelRoutingSettings:
     enable_cross_channel_retry: bool = DEFAULT_ENABLE_CROSS_CHANNEL_RETRY
     enable_fallback_models: bool = DEFAULT_ENABLE_FALLBACK_MODELS
     fallback_models: list[str] = field(default_factory=list)
-    model_order: list[str] = field(default_factory=list)
     max_attempts: int = 0
     model_failures: list[str] | None = None
     failures: list[str] = field(

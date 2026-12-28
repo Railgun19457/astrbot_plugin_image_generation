@@ -2,29 +2,11 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
+from ..config.validator import normalize_settings, validate_settings
+from ..shared.atomic import write_atomic
 from .v1 import config, credentials, tasks
-from .v2 import config as config_v2
-
-
-def write_atomic(path: Path, content: bytes):
-    with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-        tmp = Path(handle.name)
-        try:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        except BaseException:
-            handle.close()
-            tmp.unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def backup(path, content):
@@ -43,12 +25,19 @@ def migrate(directory: Path, panel=None):
     for name, schema in (
         ("settings.json", config),
         ("generation_tasks.json", tasks),
-        ("generation_tasks.json.pending", tasks),
         ("generation_tasks.quota.json", tasks),
-        ("generation_tasks.quota.json.pending", tasks),
     ):
         path = directory / name
         if not path.exists():
+            if schema is config and panel:
+                legacy = {
+                    k: panel[k]
+                    for k in ("enable_llm_tool", "generation_task_history")
+                    if panel.get(k) is not None
+                }
+                if legacy:
+                    data = normalize_settings(config.upgrade(legacy, {}))
+                    changes.append((path, None, data))
             continue
         original = path.read_bytes()
         data = json.loads(original.decode("utf-8-sig"))
@@ -57,24 +46,22 @@ def migrate(directory: Path, panel=None):
         version = data.get("schema_version", 0)
         if "schema_version" in data and version == 0:
             raise ValueError(f"{name} 版本无效")
-        if type(version) is not int or version not in (
-            (0, 1, 2) if schema is config else (0, 1)
-        ):
+        if type(version) is not int or version not in (0, 1):
             raise ValueError(f"{name} 版本不受支持")
         if version == 0:
             data = (
                 config.upgrade(data, panel or {})
                 if schema is config
-                else schema.upgrade(data)
+                else tasks.upgrade(data)
             )
-        if schema is config and version < 2:
-            config.validate(data)
-            data = config_v2.upgrade(data)
-        if version == 0 or (schema is config and version == 1):
             changes.append((path, original, data))
-        schema.validate(data)
+        if schema is config:
+            validate_settings(data)
+        else:
+            tasks.validate(data)
     for path, original, _ in changes:
-        backup(path, original)
+        if original is not None:
+            backup(path, original)
     settings = next(
         (data for path, _, data in changes if path.name == "settings.json"), {}
     )
@@ -83,6 +70,6 @@ def migrate(directory: Path, panel=None):
         updated = json.dumps(
             data, ensure_ascii=False, indent=2, allow_nan=False
         ).encode()
-        if path.read_bytes() != original:
+        if (path.read_bytes() if path.exists() else None) != original:
             raise RuntimeError(f"{path.name} 在迁移时被修改")
         write_atomic(path, updated)

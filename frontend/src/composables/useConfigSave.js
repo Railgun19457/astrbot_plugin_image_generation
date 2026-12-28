@@ -4,7 +4,7 @@ import { review } from "../components/config/merge.mjs";
 export function useConfigSave(conflicts, mergeConfig) {
   return async function saveSections(payload) {
     let body = JSON.parse(
-      JSON.stringify({ ...payload, resolve_conflicts: true }),
+      JSON.stringify({ ...payload, schema_version: 1, resolve_conflicts: true }),
     );
     while (true) {
       const result = await apiPost("page/config/save", body);

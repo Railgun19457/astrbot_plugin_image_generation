@@ -1,5 +1,6 @@
 <template>
   <div class="cfg-stack">
+    <v-alert v-if="catalogError" type="warning" variant="tonal">{{ catalogError }}</v-alert>
     <template v-if="!current">
       <section class="stat-card panel-card">
         <div class="card-head">
@@ -203,11 +204,8 @@
           </SortableList>
         </section>
         <ChannelComparison
-          :key="current.channels.map((c) => c.priority).join()"
-          v-if="current.channels.length && !selected"
-          :model="current.id"
-          :providers="config.api_providers"
-          :models="config.models"
+          v-if="current.channels.length && !selected && !catalogError"
+          :channels="comparison"
         />
         <v-dialog v-model="binding" max-width="520"
           ><v-card class="ig-dialog-card"
@@ -329,6 +327,7 @@
   </div>
 </template>
 <script setup>
+import { apiPost } from "../../api";
 import RefMenu from "./RefMenu.vue";
 import { computed, ref, watch } from "vue";
 import {
@@ -348,6 +347,7 @@ const props = defineProps({
   config: Object,
   sessions: Array,
   initialProvider: String,
+  active: Boolean,
 });
 const emit = defineEmits(["jump", "providers", "rename"]);
 
@@ -406,32 +406,63 @@ function detach(c) {
   );
   if (c.provider.model_profiles) delete c.provider.model_profiles[c.upstream];
 }
-function defaultsFor(
-  group,
-  c = group.channels.find((c) => c.enabled) || group.channels[0],
-) {
-  const p = c?.provider || {},
-    caps = p.capability_options || [];
-  const refs = caps.includes("图生图") || caps.includes("image_to_image");
-  return {
-    text_to_image: caps.includes("文生图") || caps.includes("text_to_image"),
-    references: refs ? "optional" : "none",
-    edit:
-      (group.defaults.references ?? (refs ? "optional" : "none")) !== "none",
-    gif:
-      p.__template_key === "openai" &&
-      (p.auto_gif === true || p.output_format === "gif"),
-    supports_ratio:caps.includes("宽高比")||caps.includes("aspect_ratio"),
-    supports_resolution:caps.includes("分辨率")||caps.includes("resolution"),
-    supports_pixels:["openai","custom_http"].includes(p.__template_key),
-    size_policy: "nearest",
-    ...p.model_cache?.find((m) => m.id === c?.upstream)?.capabilities,
-  };
+const catalog = ref({});
+const catalogError = ref("");
+watch(
+  () => props.active && [props.config.api_providers, props.config.models],
+  (draft, _, onCleanup) => {
+    if (!draft) return;
+    const [rows, models] = draft;
+    if (!rows.length) {
+      catalog.value = {};
+      catalogError.value = "";
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        // Capability resolution needs no credentials, endpoints or request bodies.
+        const providers = rows.map((row) => ({
+          __template_key: row.__template_key,
+          name: row.name,
+          available_models: row.available_models,
+          capability_options: row.capability_options,
+          model_profiles: row.model_profiles,
+          model_cache: row.model_cache?.map(({ id, capabilities }) => ({ id, capabilities })),
+          auto_gif: row.auto_gif,
+          output_format: row.output_format,
+        }));
+        const data = await apiPost("page/models/catalog", { providers, models });
+        if (stale) return;
+        catalog.value = data.channels;
+        catalogError.value = Object.values(data.channels).find((v) => v.error)?.error || "";
+      } catch (error) {
+        if (!stale) {
+          catalog.value = {};
+          catalogError.value = error.message;
+        }
+      }
+    }, 180);
+    onCleanup(() => {
+      stale = true;
+      clearTimeout(timer);
+    });
+  },
+  { immediate: true, deep: true },
+);
+const comparison = computed(() => {
+  const channels = current.value?.channels || [];
+  if (!channels.every((c) => catalog.value[c.key]?.effective)) return null;
+  return channels.map((c) => ({ model: c.key, ...catalog.value[c.key].effective }));
+});
+function defaultsFor(group) {
+  const first = group.channels.find((c) => c.enabled) || group.channels[0];
+  return catalog.value[first?.key]?.provider || {};
 }
 function badges(g) {
   const rows = g.channels
     .filter((c) => c.enabled)
-    .map((c) => ({ ...defaultsFor(g, c), ...g.defaults, ...c.row }));
+    .map((c) => catalog.value[c.key]?.effective).filter(Boolean);
   return [
     ["text_to_image", "文生图"],
 
@@ -523,7 +554,9 @@ const requestError = computed(() => {
     return "请先解除对原供应商模型的直接引用";
   return "";
 });
-const selectedDefaults = ref({});
+const selectedDefaults = computed(() =>
+  catalog.value[selected.value?.key]?.inherited || current.value?.defaults || {},
+);
 function toggleLink(enabled){
  const {provider,upstream}=selected.value
  provider.model_profiles={...provider.model_profiles,[upstream]:{...provider.model_profiles?.[upstream],enabled}}
@@ -549,10 +582,6 @@ function finishChannel() {
 }
 function editChannel(c) {
   requestId.value = c.upstream;
-  selectedDefaults.value = {
-    ...defaultsFor(current.value, c),
-    ...current.value.defaults,
-  };
   channelBefore.value = c.provider.model_profiles
     ? clone(c.provider.model_profiles)
     : null;

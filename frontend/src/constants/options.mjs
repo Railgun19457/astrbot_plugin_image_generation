@@ -21,23 +21,6 @@ export const FAILURE_LABELS = Object.fromEntries(
   FAILURE_KINDS.map((item) => [item.value, item.title]),
 );
 
-export const DEFAULT_NON_RETRYABLE_KEYWORDS = [
-  "invalid_api_key",
-  "invalid api key",
-  "incorrect api key",
-  "authentication failed",
-  "unauthorized",
-  "permission denied",
-  "content_policy_violation",
-  "safety system",
-  "safety_check",
-  "prohibited_content",
-  "blocked by safety",
-  "invalid_request_error",
-  "bad request",
-  "model not found",
-];
-
 export function deepClone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }

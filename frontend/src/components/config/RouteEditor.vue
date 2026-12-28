@@ -176,7 +176,7 @@ import RouteCanvas from "./RouteCanvas.vue";
 
 const emit = defineEmits(["jump", "editing"]);
 const props = defineProps({ config: Object, sessions: Array });
-const routing = computed(() => props.config.model_routing);
+const routing = computed(() => props.config.routing);
 const adding = ref(false),
   id = ref(""),
   name = ref(""),

@@ -1,24 +1,8 @@
 # ModelScope 异步图像接口配置
 
-`modelscope` 适配器用于 ModelScope API-Inference 的异步图像生成接口。它会提交图像任务，轮询远端状态，并在任务成功后下载 `output_images` 中的结果。上层仍使用插件统一的任务、队列、审核、额度和结果发送流程。
+选择 `modelscope` 接入 API-Inference。插件用 Access Token 提交 `POST /v1/images/generations`，收到远端任务 ID 后轮询 `GET /v1/tasks/{task_id}`，状态为 `SUCCEED` 时下载 `output_images`。聊天中的任务 ID 用于查询插件任务，不能直接代替远端 ID。
 
-当前版本支持：
-
-- `POST /v1/images/generations` 异步提交
-- `GET /v1/tasks/{task_id}` 状态轮询
-- `SUCCEED` 成功状态和 `output_images` 下载
-- ModelScope Access Token Bearer 认证
-- 文生图
-- 由已启用模型能力决定的图生图；本地参考图会转为 data URL 数组发送到 `image_url`
-- `negative_prompt`
-- 通过尺寸映射发送显式 `size`（`WxH`）
-- 代理、HTTP 超时、轮询间隔和总等待时间配置
-
-当前不支持：
-
-- SSE、Webhook 或远端取消
-- 在远端任务已创建后自动重新提交任务
-- 未定义格式的 `seed`、`steps`、`guidance` 或 `loras` 高级参数
+默认先接通文生图。模型支持时，可以配置参考图、反向提示词和像素尺寸映射。这个适配器不接收 Webhook 或 SSE，也不会在取消本地等待时请求远端取消。
 
 ## 前置条件
 
@@ -31,16 +15,16 @@
 
 ## 快速配置
 
-1. 在“图像模型供应商”中新增 **ModelScope 异步接口**。
+1. 在「通用生图控制台 → 配置 → 图像供应商」新增 **ModelScope 异步接口**。
 2. 填写供应商名称，例如 `ModelScope`。
 3. 接口地址保持默认 `https://api-inference.modelscope.cn`，或填写兼容服务的根地址。
 4. 在“API 密钥”填写 ModelScope Access Token。
 5. 在“可用模型列表”填写可用模型，例如 `Qwen/Qwen-Image`。
-6. 在“生图模型”中选择 `ModelScope/Qwen/Qwen-Image`。
+6. 点击「保存配置」。发送 `/生图模型`，在「指定供应商」中找到对应序号并切换，再发送 `/生图 雨中的车站`。
 
 默认模板仅勾选“文生图”。只有选中的模型在 ModelScope AIGC 文档中明确支持图片编辑时，才勾选“图生图”。
 
-示例配置概念如下，Token 仅作占位：
+上游模型 ID 中的斜杠要保留。例如供应商叫 `ModelScope`，模型 ID 为 `Qwen/Qwen-Image`，则完整渠道标识是 `ModelScope/Qwen/Qwen-Image`。示例中的 Token 需要换成自己的凭据。
 
 ```text
 供应商名称: ModelScope
@@ -94,18 +78,7 @@ X-ModelScope-Async-Mode: true
 
 ## 尺寸映射
 
-ModelScope 图像接口使用显式 `WxH` 的 `size`，插件统一请求则是宽高比与分辨率。`默认尺寸` 默认是 `1024x1024`，因此新建 provider 会固定发送该尺寸。清空此配置后，适配器才会使用框架宽高比与分辨率映射。
-
-适配器按下面顺序决定是否发送 `size`：
-
-1. 请求分辨率本身已经是 `WxH`。
-2. `尺寸映射 JSON` 中的 `分辨率:宽高比`、分辨率或宽高比键。
-3. `尺寸映射 JSON` 的 `default` 键。
-4. `默认尺寸`。
-5. `默认尺寸` 为空时，使用框架公共映射：`1K` 使用 `RESOLUTION_1K_MAP`，`2K`/`4K` 使用 `RESOLUTION_2K_MAP`；未选择宽高比时按 `1:1`。
-6. 宽高比和分辨率均为“不指定”时不发送 `size`。
-
-示例：
+ModelScope 的 `size` 使用像素尺寸。假如用户输入 `/生图 [16:9 1K] 海边日落`，希望上游收到 `1280x720`，可以在「尺寸映射 JSON」中填写以下内容。
 
 ```json
 {
@@ -116,7 +89,9 @@ ModelScope 图像接口使用显式 `WxH` 的 `size`，插件统一请求则是�
 }
 ```
 
-每个模型允许的尺寸范围不同。请按照模型页面的限制配置映射；例如文档中 Qwen-Image 的尺寸范围与部分 SD、FLUX 模型不同。
+插件先匹配“分辨率:宽高比”，再尝试单独的分辨率、宽高比、映射中的 `default`，最后使用供应商的「默认尺寸」。请按上游支持的范围调整像素值。
+
+**为什么换了比例还是正方形？** 上例中没有匹配到的组合都会落到 `default`。如需自动换算，请删除映射中的 `default` 并清空「默认尺寸」（初始值 `1024x1024`）。此时有比例或档位就按插件内置尺寸表换算，两项都未指定才省略 `size`。
 
 ## 轮询、重试和取消
 
@@ -126,7 +101,7 @@ ModelScope 图像接口使用显式 `WxH` 的 `size`，插件统一请求则是�
 - 一次远端任务会固定使用提交时选中的 API Key，即使其他并发请求发生 Key 轮换也不会改变。
 - 收到 `task_id` 后，远端 `FAILED`、未知状态、协议异常、超时和最终下载失败都不会重新提交生成任务，避免重复计费。
 - 轮询和下载的短暂传输失败会在剩余总等待时间内重试同一远端任务或同一图片 URL。
-- 提交连接超时或 5xx 可能表示服务端已经创建任务但客户端未拿到 `task_id`；本版本默认不自动重提。
+- 提交连接超时或 5xx 可能表示服务端已经创建任务但客户端未拿到 `task_id`；插件默认不自动重提。
 - 取消插件任务会取消本地等待、HTTP 调用或轮询 sleep，不会调用 ModelScope 远端取消 API。远端任务可能继续运行并消耗额度。
 
 ## 排障

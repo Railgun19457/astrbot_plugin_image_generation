@@ -166,7 +166,8 @@ async function preview() {
     const data = await apiPost("page/routing/preview", {
       providers: props.config.api_providers,
       models: props.config.models,
-      routing: props.config.model_routing,
+      routing: props.config.routing,
+      failover: props.config.failover,
       query: {
         ...query,
         count: Math.max(1, Number.parseInt(String(query.count ?? 1), 10) || 1),

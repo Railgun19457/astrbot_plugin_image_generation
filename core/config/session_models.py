@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-import os
-from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
 
+from ..shared.atomic import write_atomic
 from ..shared.logging import log_prefix
 
 LOG = log_prefix("SessionModels")
@@ -61,25 +61,45 @@ class SessionModelStore:
         self._models = loaded
         return dict(self._models)
 
-    def save(self) -> None:
+    def save(self, models: dict[str, str] | None = None) -> None:
         """Atomically persist the current session model mapping to disk."""
+        models = self._models if models is None else models
         payload: dict[str, Any] = {
             "version": 1,
             "updated_at": datetime.now().isoformat(),
-            "sessions": dict(sorted(self._models.items())),
+            "sessions": dict(sorted(models.items())),
         }
-        temp_file = self._storage_file.with_name(f"{self._storage_file.name}.tmp")
-        try:
-            self._storage_file.parent.mkdir(parents=True, exist_ok=True)
-            with temp_file.open("w", encoding="utf-8") as handle:
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-            os.replace(temp_file, self._storage_file)
-        except Exception as exc:
-            logger.error(f"{LOG} 保存会话模型配置失败: {exc}", exc_info=True)
-            if temp_file.exists():
-                with suppress(OSError):
-                    temp_file.unlink()
-            raise
+        self._storage_file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(
+            self._storage_file,
+            json.dumps(payload, ensure_ascii=False, indent=2).encode(),
+        )
+        self._models = models.copy()
+
+    @property
+    def _journal(self):
+        return self._storage_file.with_suffix(".json.pending")
+
+    def begin_update(self, settings_path):
+        """The atomic replacement of settings.json commits a two-file edit."""
+        if self._journal.exists():
+            raise RuntimeError("上一次配置提交尚未恢复，请重新加载插件")
+        data = {
+            "before": self.all(),
+            "settings": hashlib.sha256(settings_path.read_bytes()).hexdigest(),
+        }
+        write_atomic(self._journal, json.dumps(data, ensure_ascii=False).encode())
+
+    def finish_update(self):
+        self._journal.unlink(missing_ok=True)
+
+    def recover_update(self, settings_path):
+        if not self._journal.exists():
+            return
+        data = json.loads(self._journal.read_bytes())
+        if hashlib.sha256(settings_path.read_bytes()).hexdigest() == data["settings"]:
+            self.replace_all(data["before"])
+        self.finish_update()
 
     def get(self, unified_msg_origin: str | None) -> str:
         """Return the configured model override for one session, or empty string."""
@@ -104,8 +124,7 @@ class SessionModelStore:
             return
         if self._models.get(umo) == normalized_model:
             return
-        self._models[umo] = normalized_model
-        self.save()
+        self.save({**self._models, umo: normalized_model})
 
     def delete(self, unified_msg_origin: str) -> bool:
         """Remove a session model override if present.
@@ -119,8 +138,9 @@ class SessionModelStore:
         umo = str(unified_msg_origin or "").strip()
         if not umo or umo not in self._models:
             return False
-        del self._models[umo]
-        self.save()
+        candidate = self.all()
+        del candidate[umo]
+        self.save(candidate)
         return True
 
     def replace_all(self, mapping: dict[str, str]) -> dict[str, str]:
@@ -138,8 +158,7 @@ class SessionModelStore:
             model = str(raw_model or "").strip()
             if umo and model:
                 normalized[umo] = model
-        self._models = normalized
-        self.save()
+        self.save(normalized)
         return dict(self._models)
 
     def clear_invalid(self, valid_models: set[str]) -> int:
@@ -156,9 +175,10 @@ class SessionModelStore:
         ]
         if not stale:
             return 0
+        candidate = self.all()
         for umo in stale:
-            del self._models[umo]
-        self.save()
+            del candidate[umo]
+        self.save(candidate)
         return len(stale)
 
     def all(self) -> dict[str, str]:

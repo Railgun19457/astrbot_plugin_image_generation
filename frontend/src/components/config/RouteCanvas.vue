@@ -292,9 +292,9 @@ const suggestions = computed(() => ({
   ratio: ASPECT_RATIOS,
   resolution: RESOLUTIONS,
   presets: props.config.prompt_templates.preset_templates.map(
-    (p) => p.preset_name,
+    (p) => p.name,
   ),
-  personas: props.config.prompt_templates.personas.map((p) => p.persona_name),
+  personas: props.config.prompt_templates.personas.map((p) => p.name),
 }));
 
 const filteredCore = computed(() =>

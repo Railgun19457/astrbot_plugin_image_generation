@@ -68,8 +68,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -146,8 +146,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -252,8 +252,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -282,7 +282,7 @@
       },
       "auto_gif": {
         "description": "自动识别 GIF",
-        "hint": "开启后，可用空格分隔的 gif 参数请求动图，例如 /生图 小猫摇尾巴 gif。大小写均可，需要模型和账号支持 GIF。",
+        "hint": "开启后可在开头的参数块中请求动图，例如 /生图 [GIF] 小猫摇尾巴。需要模型和账号支持 GIF。",
         "type": "bool",
         "default": false
       },
@@ -401,8 +401,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -511,8 +511,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -646,8 +646,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -747,8 +747,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -827,8 +827,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -903,8 +903,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "仅在远端任务尚未确认创建时适用；收到 task_id 后只会对同一任务轮询或下载，不会重新提交。填 0 使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "仅在远端任务尚未确认创建时适用；收到 task_id 后只会对同一任务轮询或下载，不会重新提交。填 0 使用“重试与回退”中的原地尝试次数。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -1024,8 +1024,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数；重试时会自动轮换 API Key。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 表示使用“重试与回退”中的原地尝试次数；重试时会自动轮换 API Key。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -1117,8 +1117,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -1193,8 +1193,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。工作流校验失败不会重试。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。工作流校验失败不会重试。",
         "type": "int",
         "slider": {
           "min": 0,
@@ -1354,8 +1354,8 @@
         "default": 0
       },
       "max_retry_attempts": {
-        "description": "重试次数覆盖",
-        "hint": "填 0 表示使用“运行控制”中的重试次数。",
+        "description": "最多尝试次数覆盖（含首次）",
+        "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。",
         "type": "int",
         "slider": {
           "min": 0,

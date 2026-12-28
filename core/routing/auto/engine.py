@@ -1,8 +1,9 @@
 """Pure route evaluation shared by generation and draft previews."""
 
 import random
-from ..catalog import incompatible, route_keys
+
 from ...shared.constants import UNSPECIFIED_OPTION
+from ..catalog import incompatible, route_keys
 from .validation import BOOL, NUM
 
 
@@ -42,7 +43,7 @@ def match(t, s, b, q):
     ]
 
 
-def evaluate(route, catalog, q, order=()):
+def evaluate(route, catalog, q):
     nodes = {n["id"]: n for n in route["nodes"]}
     dest = {(e["source"], e["port"]): e["target"] for e in route["edges"]}
     key = next(k for k, n in nodes.items() if n["type"] == "start")
@@ -54,7 +55,7 @@ def evaluate(route, catalog, q, order=()):
 
     def first(models):
         for name in models:
-            for k in route_keys(catalog, name, order):
+            for k in route_keys(catalog, name):
                 p = catalog[k]
                 reason = incompatible(
                     p,

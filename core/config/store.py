@@ -4,63 +4,18 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
 
-from ..shared.constants import (
-    DEFAULT_ASPECT_RATIO,
-    DEFAULT_AUDIT_MAX_RETRY_ATTEMPTS,
-    DEFAULT_DAILY_LIMIT_COUNT,
-    DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
-    DEFAULT_ENABLE_FALLBACK_MODELS,
-    DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
-    DEFAULT_ENABLED_LLM_TOOLS,
-    DEFAULT_GENERATION_IMAGE_COUNT,
-    DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
-    DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
-    DEFAULT_IMAGE_AUDIT_PROMPT,
-    DEFAULT_MAX_CONCURRENT_TASKS,
-    DEFAULT_MAX_GENERATION_IMAGE_COUNT,
-    DEFAULT_MAX_IMAGE_SIZE_MB,
-    DEFAULT_MAX_IMAGES_PER_MESSAGE,
-    DEFAULT_MAX_QUEUED_GENERATION_TASKS,
-    DEFAULT_MAX_RETRY_ATTEMPTS,
-    DEFAULT_MAX_RUNNING_GENERATION_TASKS,
-    DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
-    DEFAULT_NON_RETRYABLE_STATUS_CODES,
-    DEFAULT_PERSIST_GENERATED_IMAGES,
-    DEFAULT_PERSISTED_IMAGE_LIMIT,
-    DEFAULT_PROMPT_AUDIT_PROMPT,
-    DEFAULT_RATE_LIMIT_SECONDS,
-    DEFAULT_RESOLUTION,
-    DEFAULT_RESULT_INFO_ITEMS,
-    DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
-    DEFAULT_RESUME_TASKS_ON_RELOAD,
-    DEFAULT_TIMEOUT,
-)
+from ..shared.atomic import write_atomic
 from ..shared.logging import log_prefix
-from .models import GenerationSettings, UsageSettings
+from .schema import PAGE_CONFIG_KEYS, SETTINGS_VERSION, default_page_settings
+from .validator import normalize_settings, validate_settings
 
 LOG = log_prefix("Config")
-
-PAGE_CONFIG_KEYS: tuple[str, ...] = (
-    "models",
-    "api_providers",
-    "generation",
-    "generation_runtime",
-    "user_limits",
-    "safety_audit",
-    "prompt_templates",
-    "model_routing",
-    "shortcuts",
-    "enable_llm_tool",
-    "generation_task_history",
-)
-"""Top-level keys owned by the plugin's standalone settings store."""
 
 PROVIDER_TEMPLATES_PATH = Path(__file__).with_name("provider_templates.json")
 
@@ -87,110 +42,6 @@ def load_provider_templates() -> dict[str, Any]:
     return copy.deepcopy(_load_provider_templates_cached())
 
 
-def default_page_settings() -> dict[str, Any]:
-    """Build a fresh default dictionary for all Page-managed config sections.
-
-    Returns:
-        Default Page-managed settings mapping.
-    """
-    return {
-        "enable_llm_tool": list(DEFAULT_ENABLED_LLM_TOOLS),
-        "models": {},
-        "api_providers": [],
-        "generation": {
-            "agent_delivery": True,
-            "model": "",
-            "default_image_count": DEFAULT_GENERATION_IMAGE_COUNT,
-            "max_image_count": DEFAULT_MAX_GENERATION_IMAGE_COUNT,
-            "max_images_per_message": DEFAULT_MAX_IMAGES_PER_MESSAGE,
-            "default_aspect_ratio": DEFAULT_ASPECT_RATIO,
-            "default_resolution": DEFAULT_RESOLUTION,
-            "result_info_items": list(DEFAULT_RESULT_INFO_ITEMS),
-            "start_task_message_template": GenerationSettings.start_task_message_template,
-        },
-        "generation_runtime": {
-            "timeout": DEFAULT_TIMEOUT,
-            "retry_interval_ms": 0,
-            "retry_errors": ["limit", "network", "server", "other"],
-            "max_retry_attempts": DEFAULT_MAX_RETRY_ATTEMPTS,
-            "debug_request_logging": False,
-            "show_user_error_details": False,
-            "non_retryable_status_codes": list(DEFAULT_NON_RETRYABLE_STATUS_CODES),
-            "non_retryable_error_keywords": list(DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS),
-            "max_concurrent_tasks": DEFAULT_MAX_CONCURRENT_TASKS,
-            "max_running_generation_tasks": DEFAULT_MAX_RUNNING_GENERATION_TASKS,
-            "max_queued_generation_tasks": DEFAULT_MAX_QUEUED_GENERATION_TASKS,
-        },
-        "user_limits": {
-            "umo_blacklist": [],
-            "admin_bypass_limits": True,
-            "umo_whitelist": [],
-            "blacklist_block_message": UsageSettings.blacklist_block_message,
-            "rate_limit_seconds": DEFAULT_RATE_LIMIT_SECONDS,
-            "max_image_size_mb": DEFAULT_MAX_IMAGE_SIZE_MB,
-            "enable_group_daily_limit": False,
-            "group_daily_limit_count": DEFAULT_DAILY_LIMIT_COUNT,
-            "enable_user_daily_limit": False,
-            "share_user_daily_limit_across_sessions": False,
-            "user_daily_limit_count": DEFAULT_DAILY_LIMIT_COUNT,
-        },
-        "safety_audit": {
-            "umo_whitelist": [],
-            "prompt_audit": {
-                "blocked_words": [],
-                "enable_ai_audit": False,
-                "ai_provider_id": "",
-                "max_retry_attempts": DEFAULT_AUDIT_MAX_RETRY_ATTEMPTS,
-                "ai_prompt": DEFAULT_PROMPT_AUDIT_PROMPT,
-            },
-            "image_audit": {
-                "enable_ai_audit": False,
-                "ai_provider_id": "",
-                "max_retry_attempts": DEFAULT_AUDIT_MAX_RETRY_ATTEMPTS,
-                "ai_prompt": DEFAULT_IMAGE_AUDIT_PROMPT,
-            },
-        },
-        "prompt_templates": {
-            "preset_templates": [],
-            "personas": [],
-        },
-        "generation_task_history": {
-            "enable_generation_task_history": DEFAULT_ENABLE_GENERATION_TASK_HISTORY,
-            "generation_task_history_limit": DEFAULT_GENERATION_TASK_HISTORY_LIMIT,
-            "generation_task_history_retention_days": DEFAULT_GENERATION_TASK_HISTORY_RETENTION_DAYS,
-            "persist_generated_images": DEFAULT_PERSIST_GENERATED_IMAGES,
-            "persisted_image_limit": DEFAULT_PERSISTED_IMAGE_LIMIT,
-            "resume_tasks_on_reload": DEFAULT_RESUME_TASKS_ON_RELOAD,
-            "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
-        },
-        "shortcuts": [],
-        "model_routing": {
-            "routes": {},
-            "max_attempts": 0,
-            "model_failures": ["limit", "network", "server", "other", "unavailable"],
-            "failures": ["limit", "network", "server", "other", "unavailable"],
-            "enable_cross_channel_retry": DEFAULT_ENABLE_CROSS_CHANNEL_RETRY,
-            "enable_fallback_models": DEFAULT_ENABLE_FALLBACK_MODELS,
-            "fallback_models": [],
-            "model_order": [],
-            "model_fallbacks": {},
-        },
-    }
-
-
-def _merge_defaults(
-    defaults: dict[str, Any], current: dict[str, Any]
-) -> dict[str, Any]:
-    """Recursively fill missing default keys without dropping user keys."""
-    merged = copy.deepcopy(current)
-    for key, default_value in defaults.items():
-        if key not in merged or merged[key] is None:
-            merged[key] = copy.deepcopy(default_value)
-        elif isinstance(default_value, dict) and isinstance(merged[key], dict):
-            merged[key] = _merge_defaults(default_value, merged[key])
-    return merged
-
-
 class PageSettingsStore:
     """Atomic JSON file store for Dashboard Page-managed plugin settings."""
 
@@ -211,25 +62,31 @@ class PageSettingsStore:
         if not self.exists():
             self.save()
         loaded = json.loads(self.file_path.read_text(encoding="utf-8-sig"))
-        if loaded.pop("schema_version", None) != 2:
+        if loaded.pop("schema_version", None) != SETTINGS_VERSION:
             raise ValueError("配置需要迁移或版本过高")
-        self.data = _merge_defaults(default_page_settings(), loaded)
+
+        self.data = normalize_settings(loaded)
         return self.data
 
-    def save(self) -> None:
+    def save(self, candidate=None) -> None:
         """Persist current Page-managed settings atomically to disk."""
+
+        data = self.data if candidate is None else candidate
+        validate_settings(data)
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = self.file_path.with_suffix(".json.tmp")
-        tmp_path.write_text(
-            json.dumps({**self.data, "schema_version": 2}, ensure_ascii=False, indent=2)
-            + "\n",
-            encoding="utf-8",
+        content = json.dumps(
+            {**data, "schema_version": SETTINGS_VERSION},
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
         )
-        os.replace(tmp_path, self.file_path)
+        write_atomic(self.file_path, (content + "\n").encode())
+        self.data = data
 
 
 __all__ = (
     "PAGE_CONFIG_KEYS",
+    "SETTINGS_VERSION",
     "PageSettingsStore",
     "default_page_settings",
     "load_provider_templates",

@@ -2,7 +2,7 @@
 
 import math
 import re
-from graphlib import TopologicalSorter, CycleError
+from graphlib import CycleError, TopologicalSorter
 
 PREFIX = "@route/"
 BOOL = {"has_refs", "gif", "edit", "available"}
