@@ -138,6 +138,8 @@ def _upgrade_routing(data):
     groups = {}
     available = set()
     for provider in providers:
+        # Before routing enforced capabilities, omitted options allowed text prompts.
+        provider.setdefault("capability_options", ["文生图"])
         name = str(provider.get("name") or "").strip()
         for model in _strings(provider.get("available_models")):
             key = f"{name}/{model}" if name else model
