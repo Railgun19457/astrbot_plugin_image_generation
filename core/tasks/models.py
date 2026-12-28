@@ -91,6 +91,8 @@ class GenerationTaskItem:
     status: GenerationTaskItemStatus = GenerationTaskItemStatus.PENDING
     result_count: int = 0
     error: str = ""
+    error_code: str = ""
+    retryable: bool | None = None
     attempts: list[GenerationAttempt] = field(default_factory=list)
     retry_attempts: int = 0
     max_retry_attempts: int = 0
@@ -110,6 +112,7 @@ class TaskRuntime:
     fallback_channels: tuple[tuple[str, str, ImageGenerator, dict], ...] | None = None
     task: asyncio.Task | None = None
     failure_notice_started: bool = False
+    caller_cancel_confirmed: bool = False
     approved: tuple[str, ...] = ()
     in_flight: set[str] = field(default_factory=set)
 
@@ -136,6 +139,8 @@ class TaskItemSnapshot:
     error: str
     retry_attempts: int
     max_retry_attempts: int
+    error_code: str = ""
+    retryable: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,13 @@ class TaskSnapshot:
     error: str
     delivered_count: int
     items: tuple[TaskItemSnapshot, ...]
+    user_prompt: str = ""
+    error_code: str = ""
+    error_retryable: bool | None = None
+    billing_status: str = ""
+    failure_notification_sent: bool = False
+    failure_notification_status: str = ""
+    delivery_mode: str = ""
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -197,6 +209,7 @@ class GenerationTask:
     remote_jobs: dict[str, dict] = field(default_factory=dict)
 
     prompt: str = ""
+    user_prompt: str = ""
     preset: str | None = None
     preset_label: str = "预设"
     status: GenerationTaskStatus = GenerationTaskStatus.QUEUED
@@ -205,11 +218,16 @@ class GenerationTask:
     finished_at: datetime | None = None
     message: str = "任务已提交"
     error: str = ""
+    error_code: str = ""
+    error_retryable: bool | None = None
+    billing_status: str = ""
     result_count: int = 0  # Primary generated images, excluding auxiliary files.
     result_paths: list[str] = field(default_factory=list)
     delivered: bool = False
     delivered_at: datetime | None = None
     delivered_paths: list[str] = field(default_factory=list)
+    failure_notification_sent: bool = False
+    failure_notification_status: str = ""
     current_index: int = 0
     retry_attempt: int = 0
     max_retry_attempts: int = 0
@@ -236,6 +254,18 @@ class GenerationTask:
     delivery_receipts: list[DeliveryReceipt] = field(default_factory=list)
     sending_paths: list[str] = field(default_factory=list)
     used_models: list[str] = field(default_factory=list)
+
+    @property
+    def delivery_mode(self) -> str:
+        """Return effective delivery mode preserved for this task."""
+        mode = str(self.wakeup_meta.get("delivery_mode") or "").strip()
+        if mode in {"direct", "agent", "silent", "none"}:
+            return mode
+        if self.wakeup_meta.get("agent_delivery") is True:
+            return "agent"
+        if self.auto_send:
+            return "direct"
+        return "none"
 
     @property
     def artifacts(self) -> tuple[GeneratedArtifact, ...]:
@@ -289,9 +319,18 @@ class GenerationTask:
                     i.error,
                     i.retry_attempts,
                     i.max_retry_attempts,
+                    error_code=i.error_code,
+                    retryable=i.retryable,
                 )
                 for i in self.items.values()
             ),
+            user_prompt=self.user_prompt,
+            error_code=self.error_code,
+            error_retryable=self.error_retryable,
+            billing_status=self.billing_status,
+            failure_notification_sent=self.failure_notification_sent,
+            failure_notification_status=self.failure_notification_status,
+            delivery_mode=self.delivery_mode,
         )
 
     def remote_status(self):

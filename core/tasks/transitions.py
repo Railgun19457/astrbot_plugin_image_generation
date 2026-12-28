@@ -81,6 +81,9 @@ class TaskTransitionMixin:
         *,
         message: str,
         error: str = "",
+        error_code: str = "",
+        retryable: bool | None = None,
+        billing_status: str = "",
         result_count: int = 0,
         result_paths: list[str] | None = None,
     ) -> GenerationTask | None:
@@ -99,6 +102,19 @@ class TaskTransitionMixin:
                 field_limit=TASK_ERROR_MAX_CHARS,
             )
             if error
+            else ""
+        )
+        record.error_code = (
+            str(error_code or "").strip()
+            if status == GenerationTaskStatus.FAILED
+            else ""
+        )
+        record.error_retryable = (
+            retryable if status == GenerationTaskStatus.FAILED else None
+        )
+        record.billing_status = (
+            str(billing_status or "").strip()
+            if status == GenerationTaskStatus.FAILED
             else ""
         )
         record.pending_paths.clear()
@@ -189,6 +205,8 @@ class TaskTransitionMixin:
         status: str,
         result_count: int = 0,
         error: str = "",
+        error_code: str = "",
+        retryable: bool | None = None,
     ) -> None:
         """Record per-request generation result details."""
         record = self._generation_tasks.get(task_id)
@@ -210,6 +228,8 @@ class TaskTransitionMixin:
             if error
             else ""
         )
+        item.error_code = str(error_code or "").strip()
+        item.retryable = retryable if isinstance(retryable, bool) else None
 
     def record_generation_task_output(
         self, task_id: str, path: str, *, counted: bool = True
@@ -291,13 +311,24 @@ class TaskTransitionMixin:
         self._save_generation_tasks_after_completion(record)
         self._notify_generation_task_terminal(task_id)
 
-    def mark_generation_task_failed(self, task_id: str, error: str) -> None:
+    def mark_generation_task_failed(
+        self,
+        task_id: str,
+        error: str,
+        *,
+        error_code: str = "",
+        retryable: bool | None = None,
+        billing_status: str = "",
+    ) -> None:
         """Mark a generation task as failed."""
         record = self._enter_generation_terminal_status(
             task_id,
             GenerationTaskStatus.FAILED,
             message="任务失败",
             error=error,
+            error_code=error_code,
+            retryable=retryable,
+            billing_status=billing_status,
         )
         if not record:
             return

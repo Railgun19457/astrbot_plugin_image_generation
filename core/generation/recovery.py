@@ -116,11 +116,6 @@ class GenerationRecovery:
                         record.task_id, "重载后模型不再兼容: " + mismatch
                     )
                     continue
-            if record.wakeup_meta.get("agent_delivery"):
-                # A reloaded plugin has no surviving framework tool waiter.
-                record.auto_send = True
-                record.wakeup_meta.pop("agent_delivery")
-
             if self.task_manager.enqueue_resumed_generation_task(
                 record.task_id,
                 self.generation_executor.bind(record, generator, staged_images),

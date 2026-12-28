@@ -26,7 +26,7 @@ from ..shared.types import (
     ImageData,
 )
 from ..tasks.manager import TaskManager
-from ..tasks.models import GenerationAttempt, GenerationTask
+from ..tasks.models import GenerationAttempt, GenerationTask, GenerationTaskItemStatus
 from ..tasks.usage import UsageManager
 from .image_processor import ImageProcessor
 from .image_utils import validate_aspect_ratio, validate_resolution
@@ -130,7 +130,11 @@ class GenerationExecutor:
         )
         if not (capabilities & ImageCapability.IMAGE_TO_IMAGE) and images:
             self.task_manager.mark_generation_task_failed(
-                task_id, "当前适配器不支持参考图，已取消任务"
+                task_id,
+                "当前适配器不支持参考图，已取消任务",
+                error_code="invalid_reference_image",
+                retryable=False,
+                billing_status="none",
             )
             return
 
@@ -257,7 +261,14 @@ class GenerationExecutor:
 
         if not generated_file_paths:
             error = "; ".join(errors) or "模型未返回图片"
-            self.task_manager.mark_generation_task_failed(task_id, error)
+            error_code, retryable, billing_status = self._summarize_failure_meta(record)
+            self.task_manager.mark_generation_task_failed(
+                task_id,
+                error,
+                error_code=error_code,
+                retryable=retryable,
+                billing_status=billing_status,
+            )
             return
 
         logger.debug(
@@ -278,6 +289,9 @@ class GenerationExecutor:
             self.task_manager.mark_generation_task_failed(
                 task_id,
                 f"图片内容审核未通过: {image_reason}",
+                error_code="image_safety_blocked",
+                retryable=False,
+                billing_status="unknown",
             )
             return
 
@@ -322,15 +336,15 @@ class GenerationExecutor:
         )
 
         record.runtime.approved = tuple(generated_file_paths)
-        sent_batches, send_errors = await self.sender.send_batches(
+        delivery = await self.sender.send_batches(
             record,
             generated_file_paths,
             info_message=info_message,
         )
-        if send_errors:
+        if delivery.errors:
             delivery_message = (
-                f"图片已生成；已发送 {sent_batches} 批，"
-                f"发送失败 {len(send_errors)} 批: {'; '.join(send_errors)}"
+                f"图片已生成；已发送 {delivery.sent_batches} 批，"
+                f"发送失败 {len(delivery.errors)} 批: {'; '.join(delivery.errors)}"
             )
         else:
             delivery_message = "图片已发送"
@@ -437,6 +451,8 @@ class GenerationExecutor:
                             index=current_index,
                             status="failed",
                             error=str(exc),
+                            error_code="execution_error",
+                            retryable=False,
                         )
                         logger.debug(
                             f"{task_log} {safe_log_error_body(error_message, 200)}"
@@ -460,6 +476,8 @@ class GenerationExecutor:
                             index=current_index,
                             status="failed",
                             error=result.error,
+                            error_code=result.error_code or "provider_error",
+                            retryable=result.retryable,
                         )
                         log_failed_item = (
                             logger.warning if image_count > 1 else logger.debug
@@ -475,6 +493,8 @@ class GenerationExecutor:
                             index=current_index,
                             status="failed",
                             error="模型未返回图片",
+                            error_code=result.error_code or "invalid_response",
+                            retryable=result.retryable,
                         )
                         log_failed_item = (
                             logger.warning if image_count > 1 else logger.debug
@@ -519,6 +539,8 @@ class GenerationExecutor:
                                     status="failed",
                                     result_count=saved_count,
                                     error="未能保存图片",
+                                    error_code="storage_error",
+                                    retryable=False,
                                 )
                                 log_failed_item = (
                                     logger.warning if image_count > 1 else logger.debug
@@ -769,6 +791,51 @@ class GenerationExecutor:
             attempt_errors.append(f"{cand_key}: {cand_err}")
 
         return (
-            GenerationResult(images=None, error="；".join(attempt_errors)),
+            GenerationResult(
+                images=None,
+                error="；".join(attempt_errors),
+                error_code=(
+                    previous_result.error_code
+                    if previous_result and previous_result.error_code
+                    else (primary_result.error_code if primary_result else "")
+                ),
+                retryable=(
+                    previous_result.retryable
+                    if previous_result and previous_result.retryable is not None
+                    else (primary_result.retryable if primary_result else None)
+                ),
+            ),
             primary_key,
         )
+
+    @staticmethod
+    def _summarize_failure_meta(
+        record: GenerationTask,
+    ) -> tuple[str, bool | None, str]:
+        """Summarize failure error_code, retryable, and billing_status from items."""
+        failed = [
+            item
+            for item in record.items.values()
+            if item.status == GenerationTaskItemStatus.FAILED
+        ]
+        codes = {item.error_code for item in failed}
+        error_code = (
+            next(iter(codes))
+            if len(codes) == 1 and "" not in codes
+            else "generation_failed"
+        )
+        retryable = None
+        if any(item.retryable is False for item in failed):
+            retryable = False
+        elif failed and all(item.retryable is True for item in failed):
+            retryable = True
+        no_upstream_billing_codes = {
+            "validation",
+            "invalid_reference_image",
+            "authentication",
+            "connect",
+        }
+        billing_status = (
+            "none" if codes and codes <= no_upstream_billing_codes else "unknown"
+        )
+        return error_code, retryable, billing_status

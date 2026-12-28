@@ -15,7 +15,7 @@ from ..config.manager import (
     RESULT_INFO_USAGE,
 )
 from ..shared.constants import UNSPECIFIED_OPTION
-from ..shared.logging import log_prefix, safe_log_text
+from ..shared.logging import log_prefix, redact_urls, safe_log_text
 from ..tasks.models import GenerationTaskItemStatus, GenerationTaskStatus
 
 if TYPE_CHECKING:
@@ -124,7 +124,7 @@ def format_generation_failure_message(error: object) -> str:
         A multi-line user-facing failure message with repeated technical prefixes
         removed where possible.
     """
-    raw_text = safe_log_text(error, 500) or "模型未返回图片"
+    raw_text = safe_log_text(redact_urls(error), 500) or "模型未返回图片"
     raw_items = [
         item.strip() for item in re.split(r"\s*;\s*", raw_text) if item.strip()
     ]
@@ -246,7 +246,8 @@ def format_task_detail(record: GenerationTask) -> str:
     lines.append("- 时间：" + " ｜ ".join(time_parts))
 
     if not snapshot.is_active:
-        delivery_label = "已通知用户" if snapshot.delivered else "尚未通知用户"
+        notified = snapshot.delivered or snapshot.failure_notification_sent
+        delivery_label = "已通知用户" if notified else "尚未通知用户"
         if snapshot.delivered and snapshot.delivered_count:
             delivery_label += f"（{snapshot.delivered_count}张）"
         lines.append(f"- 送达：{delivery_label}")

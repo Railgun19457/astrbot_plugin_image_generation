@@ -129,6 +129,14 @@ def _is_large_payload_field(name: object) -> bool:
     return any(hint in normalized for hint in LARGE_PAYLOAD_FIELD_HINTS)
 
 
+_HTTP_URL_RE = re.compile(r"""https?:(?:\\?/){2}[^\s<>"']+""", re.IGNORECASE)
+
+
+def redact_urls(value: object) -> str:
+    """Remove remote links before exposing errors or prompts to a model."""
+    return _HTTP_URL_RE.sub("[链接已隐藏]", str(value or ""))
+
+
 def _sanitize_error_text(value: object) -> str:
     text = str(value or "")
     text = _DATA_URL_RE.sub(lambda m: f"data-url({len(m.group(0))} chars)", text)

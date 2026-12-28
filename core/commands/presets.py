@@ -16,8 +16,6 @@ LOG = log_prefix("Command")
 
 async def preset_command(self, event: AstrMessageEvent):
     """Manage image generation presets."""
-    # Command replies must not fall through to the default LLM request.
-    event.stop_event()
     user_id = event.unified_msg_origin
     masked_uid = mask_sensitive(user_id)
     message_str = (event.message_str or "").strip()

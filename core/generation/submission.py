@@ -66,6 +66,9 @@ class GenerationRequest:
     caller_type: str = "auto"
     agent_delivery: bool = False
     auto_send: bool = True
+    allow_send: bool = True
+    delivery_mode: str = ""
+    user_prompt: str = ""
     gif_requested: bool = False
     model: str | None = None
     pixels: str = ""
@@ -214,9 +217,11 @@ class GenerationService:
                 ),
             )
             choice = key
+        raw_user_prompt = str(request.user_prompt or request.prompt or "").strip()
         prepared = replace(
             request,
             prompt=prompt,
+            user_prompt=raw_user_prompt,
             presets=presets,
             personas=personas,
             aspect_ratio=ratio,
@@ -257,7 +262,19 @@ class GenerationService:
             )
         message_type = None
         conversation_id = ""
-        wakeup_meta: dict[str, Any] = {"agent_delivery": intent.agent_delivery}
+        effective_delivery_mode = str(intent.delivery_mode or "").strip()
+        if not effective_delivery_mode:
+            if intent.agent_delivery:
+                effective_delivery_mode = "agent"
+            elif intent.auto_send:
+                effective_delivery_mode = "direct"
+            else:
+                effective_delivery_mode = "none"
+        wakeup_meta: dict[str, Any] = {
+            "agent_delivery": intent.agent_delivery,
+            "delivery_mode": effective_delivery_mode,
+            "allow_send": bool(intent.allow_send),
+        }
         if source_event is not None:
             if source_event.unified_msg_origin != unified_msg_origin:
                 raise GenerationTaskCreationError(
@@ -365,6 +382,7 @@ class GenerationService:
                 unified_msg_origin=unified_msg_origin,
                 conversation_id=conversation_id,
                 prompt=intent.prompt,
+                user_prompt=intent.user_prompt,
                 reference_image_count=len(intent.images_data or []),
                 requested_count=image_count,
                 aspect_ratio=intent.aspect_ratio,

@@ -16,8 +16,6 @@ LOG = log_prefix("Command")
 
 async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
     """Show image generation tasks or one task detail."""
-    # Command replies must not fall through to the default LLM request.
-    event.stop_event()
     user_id = event.unified_msg_origin
     task_id = (task_id or "").strip()
 
@@ -56,8 +54,6 @@ async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
 
 async def cancel_image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
     """Cancel one image generation task."""
-    # Command replies must not fall through to the default LLM request.
-    event.stop_event()
     task_id = (task_id or "").strip()
     if not task_id:
         active_records = self.task_manager.list_generation_tasks(

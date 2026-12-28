@@ -47,8 +47,6 @@ def _choice_group(config_manager, key: str) -> str:
 
 async def model_command(self, event: AstrMessageEvent):
     """View or switch the image generation model for current session or globally."""
-    # Command replies must not fall through to the default LLM request.
-    event.stop_event()
     origin = event.unified_msg_origin
     models, effective_model, global_model = self.router.get_generation_models(origin)
     if not self.config_manager.adapter_config and not models:

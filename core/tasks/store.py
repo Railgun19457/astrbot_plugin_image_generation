@@ -180,6 +180,7 @@ class GenerationTaskStore:
             "conversation_id": record.conversation_id,
             "prompt_summary": record.prompt_summary,
             "prompt": record.prompt or "",
+            "user_prompt": record.user_prompt or "",
             "reference_image_count": record.reference_image_count,
             "requested_count": record.requested_count,
             "result_count": record.result_count,
@@ -199,6 +200,9 @@ class GenerationTaskStore:
             "status": record.status.value,
             "message": record.message,
             "error": record.error,
+            "error_code": record.error_code,
+            "error_retryable": record.error_retryable,
+            "billing_status": record.billing_status,
             "created_at": self._datetime_to_str(record.created_at),
             "started_at": self._datetime_to_str(record.started_at),
             "finished_at": self._datetime_to_str(record.finished_at),
@@ -212,6 +216,8 @@ class GenerationTaskStore:
             "delivered": record.delivered,
             "delivered_at": self._datetime_to_str(record.delivered_at),
             "delivered_paths": list(record.delivered_paths),
+            "failure_notification_sent": record.failure_notification_sent,
+            "failure_notification_status": record.failure_notification_status,
             "current_index": record.current_index,
             "retry_attempt": record.retry_attempt,
             "max_retry_attempts": record.max_retry_attempts,
@@ -253,6 +259,8 @@ class GenerationTaskStore:
             "status": item.status.value,
             "result_count": item.result_count,
             "error": item.error,
+            "error_code": item.error_code,
+            "retryable": item.retryable,
             "retry_attempts": item.retry_attempts,
             "max_retry_attempts": item.max_retry_attempts,
         }
@@ -278,6 +286,22 @@ class GenerationTaskStore:
         except ValueError:
             status = GenerationTaskStatus.FAILED
 
+        raw_failure_sent = raw_record.get("failure_notification_sent")
+        legacy_delivered = bool(raw_record.get("delivered", False))
+        if isinstance(raw_failure_sent, bool):
+            failure_notification_sent = raw_failure_sent
+        else:
+            failure_notification_sent = (
+                status == GenerationTaskStatus.FAILED and legacy_delivered
+            )
+        failure_notification_status = str(
+            raw_record.get("failure_notification_status") or ""
+        ).strip()
+        if not failure_notification_status and failure_notification_sent:
+            failure_notification_status = "sent"
+        raw_retryable = raw_record.get("error_retryable")
+        error_retryable = raw_retryable if isinstance(raw_retryable, bool) else None
+
         return GenerationTask(
             task_id=task_id,
             source=str(raw_record.get("source") or "历史记录"),
@@ -285,6 +309,7 @@ class GenerationTaskStore:
             conversation_id=str(raw_record.get("conversation_id") or "").strip(),
             prompt_summary=safe_log_text(raw_record.get("prompt_summary") or "", 80),
             prompt=str(raw_record.get("prompt") or ""),
+            user_prompt=str(raw_record.get("user_prompt") or ""),
             reference_image_count=self._safe_int(
                 raw_record.get("reference_image_count"),
                 0,
@@ -322,6 +347,9 @@ class GenerationTaskStore:
                 TASK_ERROR_MAX_CHARS,
                 field_limit=TASK_ERROR_MAX_CHARS,
             ),
+            error_code=str(raw_record.get("error_code") or "").strip(),
+            error_retryable=error_retryable,
+            billing_status=str(raw_record.get("billing_status") or "").strip(),
             result_count=self._safe_int(raw_record.get("result_count"), 0, 0),
             result_paths=self._safe_str_list(raw_record.get("result_paths"))
             if status == GenerationTaskStatus.SUCCEEDED
@@ -345,11 +373,13 @@ class GenerationTaskStore:
             ],
             sending_paths=self._safe_str_list(raw_record.get("sending_paths")),
             used_models=self._safe_str_list(raw_record.get("used_models")),
-            delivered=bool(raw_record.get("delivered", False)),
+            delivered=legacy_delivered,
             delivered_at=self._str_to_datetime(raw_record.get("delivered_at")),
             delivered_paths=self._safe_str_list(raw_record.get("delivered_paths"))
             if status == GenerationTaskStatus.SUCCEEDED
             else [],
+            failure_notification_sent=failure_notification_sent,
+            failure_notification_status=failure_notification_status,
             current_index=self._safe_int(raw_record.get("current_index"), 0, 0),
             retry_attempt=self._safe_int(raw_record.get("retry_attempt"), 0, 0),
             max_retry_attempts=self._safe_int(
@@ -434,6 +464,12 @@ class GenerationTaskStore:
                     raw_item.get("error") or "",
                     TASK_ITEM_ERROR_MAX_CHARS,
                     field_limit=TASK_ITEM_ERROR_MAX_CHARS,
+                ),
+                error_code=str(raw_item.get("error_code") or "").strip(),
+                retryable=(
+                    raw_item.get("retryable")
+                    if isinstance(raw_item.get("retryable"), bool)
+                    else None
                 ),
                 retry_attempts=self._safe_int(raw_item.get("retry_attempts"), 0, 0),
                 max_retry_attempts=self._safe_int(

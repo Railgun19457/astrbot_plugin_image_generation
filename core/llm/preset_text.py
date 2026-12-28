@@ -6,8 +6,6 @@ preset size options. Tool classes and their schemas stay in ``tools.py``.
 
 from __future__ import annotations
 
-from typing import Any
-
 from ..shared.constants import SUPPORTED_ASPECT_RATIOS, SUPPORTED_RESOLUTIONS
 
 ASPECT_RATIO_OPTIONS = list(SUPPORTED_ASPECT_RATIOS)
@@ -56,27 +54,11 @@ def normalize_task_action(action: str) -> str:
         return "detail"
     if normalized in {"取消", "cancel", "cancel_task"}:
         return "cancel"
+    if normalized in {"预览", "看图", "inspect", "preview"}:
+        return "inspect"
+    if normalized in {"投递", "发送", "deliver", "send"}:
+        return "deliver"
     return normalized
-
-
-def _format_preset_detail(name: str, preset: Any) -> str:
-    """Format one preset's content for query results."""
-    lines = [f"📋 预设详情: {name}"]
-    lines.append(f"提示词: {preset.prompt}")
-    if preset.aspect_ratio:
-        lines.append(f"宽高比: {preset.aspect_ratio}")
-    if preset.resolution:
-        lines.append(f"分辨率: {preset.resolution}")
-    lines.append(f"参考图: {preset.image or '无'}")
-    return "\n".join(lines)
-
-
-def _format_persona_detail(name: str, persona: Any) -> str:
-    """Format one persona's full content for query results."""
-    lines = [f"👤 人设详情: {name}"]
-    lines.append(f"提示词: {persona.prompt}")
-    lines.append(f"参考图: {len(persona.references)} 张")
-    return "\n".join(lines)
 
 
 def validate_preset_options(aspect_ratio: str, resolution: str) -> str | None:

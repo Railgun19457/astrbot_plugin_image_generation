@@ -26,8 +26,6 @@ LOG = log_prefix("Command")
 
 async def generate_image_command(self, event: AstrMessageEvent):
     """Handle the image generation command."""
-    # Command replies must not fall through to the default LLM request.
-    event.stop_event()
     user_id = event.unified_msg_origin
     is_usage_limit_admin = self.commands.is_usage_limit_admin(event)
 

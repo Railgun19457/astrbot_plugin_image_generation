@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 from ..references.avatar import AvatarReference
-from ..tasks.models import GenerationTaskCreationError
+from ..tasks.models import GenerationTaskCreationError, GenerationTaskStatus
 
 LOG = log_prefix("Reference")
 MAX_CONTEXT_IMAGE_SCAN_MESSAGES = 20
@@ -281,6 +281,98 @@ async def collect_command_reference_images(
     )
 
 
+def parse_task_references(raw: Any) -> list[tuple[str, int]]:
+    """Parse and validate ``task_references`` argument into ``(task_id, index)`` pairs."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise GenerationTaskCreationError(
+            "invalid_task_reference",
+            "task_references 必须是包含 task_id 和 index 的对象数组",
+        )
+    parsed: list[tuple[str, int]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise GenerationTaskCreationError(
+                "invalid_task_reference",
+                "task_references 中的每一项必须是包含 task_id 和 index 的对象",
+            )
+        task_id = str(item.get("task_id") or "").strip()
+        index = item.get("index")
+        if (
+            not task_id
+            or not isinstance(index, int)
+            or isinstance(index, bool)
+            or index < 1
+        ):
+            raise GenerationTaskCreationError(
+                "invalid_task_reference",
+                "task_references 需要有效的 task_id 字符串和从 1 开始的整数 index",
+            )
+        parsed.append((task_id, index))
+    return parsed
+
+
+async def collect_task_reference_images(
+    image_processor: ImageProcessor,
+    event: Any,
+    task_references: list[tuple[str, int]],
+    *,
+    task_manager: Any,
+    artifact_roots: tuple[Any, ...],
+    task_id: str | None = None,
+) -> list[ImageData]:
+    """Resolve audited artifacts referenced from previous generation tasks."""
+    if not task_references:
+        return []
+    if task_manager is None:
+        raise GenerationTaskCreationError(
+            "task_reference_unavailable",
+            "任务管理器不可用，无法读取历史任务产物",
+        )
+
+    from ..delivery.access import owns_task
+    from ..llm.artifacts import resolve_artifact_file
+
+    task_log = log_prefix("LLMTool", task_id) if task_id else LOG
+    images: list[ImageData] = []
+    for ref_task_id, ref_index in task_references:
+        record = task_manager.get_generation_task(ref_task_id)
+        if not record or not owns_task(record, event):
+            raise GenerationTaskCreationError(
+                "task_not_found",
+                f"未找到可访问的历史任务: {ref_task_id}",
+            )
+        if record.status != GenerationTaskStatus.SUCCEEDED or not record.artifacts:
+            raise GenerationTaskCreationError(
+                "task_reference_unavailable",
+                f"历史任务 {ref_task_id} 没有可引用的已审核图片",
+            )
+        if ref_index < 1 or ref_index > len(record.artifacts):
+            raise GenerationTaskCreationError(
+                "task_reference_unavailable",
+                f"历史任务 {ref_task_id} 不存在编号为 {ref_index} 的图片",
+            )
+        artifact = record.artifacts[ref_index - 1]
+        resolved, reason = resolve_artifact_file(artifact.path, artifact_roots)
+        if resolved is None:
+            logger.warning(
+                f"{task_log} 引用的历史产物不可用: {safe_log_text(artifact.artifact_id)} ({reason})"
+            )
+            raise GenerationTaskCreationError(
+                "task_reference_unavailable",
+                f"历史图片 {artifact.artifact_id} 不可用或已被清理",
+            )
+        image = await image_processor.download_image(str(resolved))
+        if image is None:
+            raise GenerationTaskCreationError(
+                "task_reference_unavailable",
+                f"历史图片 {artifact.artifact_id} 读取失败或已损坏",
+            )
+        images.append(image)
+    return images
+
+
 async def collect_tool_reference_images(
     image_processor: ImageProcessor,
     event: Any,
@@ -292,15 +384,19 @@ async def collect_tool_reference_images(
     use_context_images: bool = False,
     avatar_references: Any = None,
     template_images: list[tuple[str, str]] | None = None,
+    task_references: list[tuple[str, int]] | None = None,
+    task_manager: Any = None,
+    artifact_roots: tuple[Any, ...] = (),
     task_id: str | None = None,
 ) -> list[ImageData]:
-    """Collect LLM tool message, template, URL/path, and avatar reference images."""
+    """Collect LLM tool message, template, task-artifact, URL/path, and avatar references."""
     if capabilities is not None and not (capabilities & ImageCapability.IMAGE_TO_IMAGE):
         if (
             reference_images
             or use_context_images
             or avatar_references
             or template_images
+            or task_references
         ):
             raise GenerationTaskCreationError(
                 "invalid_reference_image", "当前模型不支持参考图"
@@ -348,6 +444,18 @@ async def collect_tool_reference_images(
         )
 
     images_data.extend(context_source_images)
+
+    if task_references:
+        images_data.extend(
+            await collect_task_reference_images(
+                image_processor,
+                event,
+                task_references,
+                task_manager=task_manager,
+                artifact_roots=artifact_roots,
+                task_id=task_id,
+            )
+        )
 
     images_data.extend(
         await download_reference_images(

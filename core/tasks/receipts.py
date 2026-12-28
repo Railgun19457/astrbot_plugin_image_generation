@@ -52,17 +52,46 @@ class DeliveryReceipts:
 
     def confirm_delivery(self, record, paths, *, sent):
         record.runtime.in_flight.difference_update(paths)
-        for path in paths:
-            record.sending_paths.remove(path)
+        if sent:
+            for path in paths:
+                if path in record.sending_paths:
+                    record.sending_paths.remove(path)
         for receipt in reversed(record.delivery_receipts):
             if receipt.paths == paths and receipt.state == "sending":
-                receipt.state = "sent" if sent else "failed"
+                receipt.state = "sent" if sent else "unknown"
                 receipt.at = datetime.now().isoformat()
                 break
         if sent:
             self.mark_generation_task_delivered(record.task_id, paths=paths)
         else:
+            # Unconfirmed deliveries stay in sending_paths ("unknown") so they
+            # are never automatically claimed again.
             self.persist(record)
+
+    def mark_delivery_unknown(self, record, paths):
+        """Record an unresolved delivery attempt whose platform outcome is unknown."""
+        record.runtime.in_flight.difference_update(paths)
+        for receipt in reversed(record.delivery_receipts):
+            if receipt.paths == paths and receipt.state == "sending":
+                receipt.state = "unknown"
+                receipt.at = datetime.now().isoformat()
+                break
+        self.persist(record)
+
+    def mark_failure_notification(
+        self,
+        task_id: str,
+        *,
+        sent: bool,
+    ) -> GenerationTask | None:
+        """Record failure notification outcome separately from image delivery."""
+        record = self.lookup(task_id)
+        if not record:
+            return None
+        record.failure_notification_sent = bool(sent)
+        record.failure_notification_status = "sent" if sent else "unknown"
+        self.persist(record)
+        return record
 
     def mark_generation_task_delivered(
         self,

@@ -192,6 +192,14 @@ class TaskManager(
             f"提示词={record.prompt_summary}"
         )
 
+    def is_shutting_down(self) -> bool:
+        return self._generation_shutdown
+
+    def record_callback_error(self, record: GenerationTask, reason: str) -> None:
+        """Keep failed wakeups queryable without retrying generation."""
+        record.wakeup_meta["callback_error"] = reason
+        self._save_generation_tasks_after_completion(record)
+
     def is_preserving_active_tasks_for_reload(self) -> bool:
         """Return whether shutdown is preserving active tasks for plugin reload."""
         return bool(self._preserving_active_tasks)
@@ -254,7 +262,7 @@ class TaskManager(
         *,
         unified_msg_origin: str | None = None,
         include_finished: bool = True,
-        limit: int = 10,
+        limit: int | None = 10,
     ) -> list[GenerationTask]:
         """List tracked generation tasks from newest to oldest."""
         tasks = list(reversed(self._generation_tasks.values()))
@@ -262,6 +270,8 @@ class TaskManager(
             tasks = [t for t in tasks if t.unified_msg_origin == unified_msg_origin]
         if not include_finished:
             tasks = [t for t in tasks if t.is_active]
+        if limit is None:
+            return tasks
         return tasks[: max(1, limit)]
 
     def cancel_generation_task(

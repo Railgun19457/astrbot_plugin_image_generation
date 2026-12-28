@@ -336,7 +336,7 @@ class ImageGenerationPlugin(Star):
             if enabled:
                 tool = tool_cls(plugin=self)
                 if isinstance(tool, ImageGenerationTool):
-                    tool.is_background_task = (
+                    tool.agent_delivery = (
                         self.config_manager.agent_delivery
                         and self.config_manager.is_llm_tool_enabled(
                             LLM_TOOL_TASK_MANAGEMENT
@@ -391,9 +391,19 @@ class ImageGenerationPlugin(Star):
     def _adjust_tool_parameters(self, tool: ImageGenerationTool) -> None:
         """Adjust LLM tool parameters based on all configured provider capabilities."""
         capabilities = self._combined_provider_capabilities()
-        if capabilities == ImageCapability.NONE:
-            return
-        adjust_tool_parameters(tool, capabilities)
+        task_tool_enabled = self.config_manager.is_llm_tool_enabled(
+            LLM_TOOL_TASK_MANAGEMENT
+        )
+        if capabilities != ImageCapability.NONE:
+            adjust_tool_parameters(
+                tool,
+                capabilities,
+                task_tool_enabled=task_tool_enabled,
+            )
+        elif not task_tool_enabled:
+            props = tool.parameters.get("properties", {})
+            props.pop("task_references", None)
+            props.pop("delivery_mode", None)
         props = tool.parameters.get("properties", {})
         if not self.config_manager.personas:
             props.pop("persona", None)
@@ -490,13 +500,14 @@ class ImageGenerationPlugin(Star):
         )
         await self.close_retired_generators()
 
-    # Command handlers.
+    # Stop propagation after yielding replies so AstrBot can finish the handler trace.
 
     @image_command("生图任务")
     async def image_task_command(self, event: AstrMessageEvent, task_id: str = ""):
         """Show image generation tasks or one task detail."""
         async for result in tasks.image_task_command(self, event, task_id):
             yield result
+        event.stop_event()
 
     @image_command("生图取消")
     async def cancel_image_task_command(
@@ -505,21 +516,25 @@ class ImageGenerationPlugin(Star):
         """Cancel one image generation task."""
         async for result in tasks.cancel_image_task_command(self, event, task_id):
             yield result
+        event.stop_event()
 
     @image_command("生图")
     async def generate_image_command(self, event: AstrMessageEvent):
         """Handle the image generation command."""
         async for result in generate.generate_image_command(self, event):
             yield result
+        event.stop_event()
 
     @image_command("生图模型")
     async def model_command(self, event: AstrMessageEvent):
         """View or switch the image generation model for current session or globally."""
         async for result in models.model_command(self, event):
             yield result
+        event.stop_event()
 
     @image_command("预设")
     async def preset_command(self, event: AstrMessageEvent):
         """Manage image generation presets."""
         async for result in presets.preset_command(self, event):
             yield result
+        event.stop_event()
