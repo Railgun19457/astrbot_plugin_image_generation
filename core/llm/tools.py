@@ -392,7 +392,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 },
                 "avatar_references": {
                     "type": "array",
-                    "description": "可选。头像参考列表：'self'、'sender' 或用户 ID。",
+                    "description": "可选。头像参考列表。'self' 表示机器人自己的头像，'sender' 表示消息发送者的头像，也可直接填写 QQ 号或当前 QQ 官机的 32 位 OpenID。",
                     "items": {"type": "string"},
                 },
                 "reference_images": {

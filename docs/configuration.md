@@ -221,7 +221,7 @@
 `generate_image` 使用 `model` 临时选模，`gif` 请求动图。可先让 AI 调用 `list_image_models` 查找可用标识。模板、头像、历史任务产物、明确指定的图片和上下文取图是不同来源。
 
 - `task_references` 按顺序引用本人已审核通过的历史任务原图（`[{"task_id":"...","index":1}]`）继续改图。引用不存在、无权限、文件已清理或任务工具关闭时明确失败，不会退化为文生图或改用缓存。
-- `avatar_references` 可指定 `self`、`sender` 或用户 ID，能否读取取决于平台。
+- `avatar_references` 可指定 `self`、`sender` 或数字 QQ 号。官机还可混用当前机器人的 32 位十六进制 OpenID。已知默认头像会被过滤。
 - `reference_images` 可提供网络地址或允许目录内的本地素材。不要把用户输入直接当作任意文件路径。
 - `use_context_images=true` 用于编辑上下文中的图片。优先读取当前消息或引用图片，缺少当次图片时再查同一发送者的缓存和可用历史。群聊按发送者隔离。明确指定的图片读取失败时不使用旧缓存替代。
 - `manage_image_tasks(action="inspect")` 仅在当前会话对话模型支持图像输入时开放，否则返回 `vision_not_supported`。单次最多预览 4 张（超限时要求明确指定 `indices`，不静默裁剪），长边不超过 768 像素，原图保持不变，动图标明为静态首帧预览。
