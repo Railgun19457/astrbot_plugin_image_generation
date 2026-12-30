@@ -5,6 +5,8 @@ import { modelGroups } from "./modelCatalog.mjs";
 import { useConfigSave } from "./useConfigSave.js";
 
 export function useConfigWorkspace(loaded, library) {
+  const automaticCommands = ref([]);
+  const shortcutWarnings = ref([]);
   const schema = ref({});
   const savedSnapshot = ref("");
   const serverBaseline = ref({});
@@ -104,6 +106,8 @@ export function useConfigWorkspace(loaded, library) {
   function applyPayload(data) {
     renames.value.clear();
     logicalRenames.value.clear();
+    automaticCommands.value = data.automatic_commands || [];
+    shortcutWarnings.value = data.shortcut_warnings || [];
     schema.value = data.schema || {};
     serverBaseline.value = copy(data.config);
     const merged = mergeConfig(data.config);
@@ -128,6 +132,23 @@ export function useConfigWorkspace(loaded, library) {
       draft.value[key] = snapshot[key];
     sessionModelsDraft.value = copy(savedSessionModels.value);
   }
+  async function saveAutomaticCommand(row, options) {
+    const field = row.kind === "模型" ? "models" : "prompt_templates";
+    const original = serverBaseline.value[field];
+    const next = copy(original);
+    if (field === "models") {
+      const key = Object.keys(next).find(k => k.toLowerCase() === row.name.toLowerCase()) ?? row.name;
+      next[key] = { ...next[key], auto_shortcut: copy(options) };
+    } else {
+      const list = row.kind === "人设" ? next.personas : next.preset_templates;
+      const entry = list.find(item => item.name.trim() === row.name);
+      if (!entry) throw Error("模板已变更，请刷新后重试");
+      entry.auto_shortcut = copy(options);
+    }
+    const data = await saveSections({ base: { [field]: original }, config: { [field]: next } });
+    applyPayload(data);
+    return data;
+  }
   async function saveLibrary(key, snapshot) {
     const base = snapshot.prompt_templates;
     const data = await saveSections({
@@ -145,6 +166,9 @@ export function useConfigWorkspace(loaded, library) {
       mergeConfig(data.config).prompt_templates,
       key,
     );
+    automaticCommands.value = data.automatic_commands || [];
+    shortcutWarnings.value = data.shortcut_warnings || [];
+    serverBaseline.value.prompt_templates = copy(data.config.prompt_templates);
     snapshot.prompt_templates = saved;
     draft.value.prompt_templates = next;
     savedSnapshot.value = JSON.stringify(snapshot);
@@ -208,6 +232,9 @@ export function useConfigWorkspace(loaded, library) {
     here,
     renameLogical,
     rememberRename,
+    automaticCommands,
+    saveAutomaticCommand,
+    shortcutWarnings,
     applyPayload,
     discardConfig,
     saveLibrary,

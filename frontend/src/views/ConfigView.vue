@@ -120,6 +120,13 @@
             </div>
           </div>
         </SaveBar>
+        <v-alert v-if="shortcutWarnings.length && (library || ['models', 'shortcuts'].includes(activeSection))"
+          type="warning" variant="tonal">
+          <details>
+            <summary>已保存配置中有 {{ shortcutWarnings.length }} 项自动指令被跳过，点击查看</summary>
+            <div v-for="(message, i) in shortcutWarnings" :key="i">{{ message }}</div>
+          </details>
+        </v-alert>
         <v-alert
           v-if="saveError"
           type="error"
@@ -337,6 +344,9 @@ const {
   here,
   renameLogical,
   rememberRename,
+  automaticCommands,
+  saveAutomaticCommand,
+  shortcutWarnings,
   applyPayload,
   discardConfig,
   saveLibrary,
@@ -447,6 +457,21 @@ function addShortcut(parameters) {
   emit("configure");
 }
 provide("addShortcut", addShortcut);
+provide("automaticCommands", {
+  rows: automaticCommands,
+  dirty: hasDraft,
+  async save(row, options) {
+    if (hasDraft.value) throw Error("请先保存或撤销其他草稿");
+    saving.value = true;
+    try {
+      const data = await saveAutomaticCommand(row, options);
+      notify(data.reloaded ? "已重新加载服务器配置" : "自动指令配置已保存");
+      emit("config-saved");
+    } finally {
+      saving.value = false;
+    }
+  },
+});
 
 const sections = computed(() => [
   {

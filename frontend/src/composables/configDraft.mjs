@@ -9,6 +9,7 @@ const section = {
   routing: "routing",
   retry: "retry",
   failover: "retry",
+  auto_shortcuts: "shortcuts",
   shortcuts: "shortcuts",
   enable_llm_tool: "tools",
   generation: "generation",

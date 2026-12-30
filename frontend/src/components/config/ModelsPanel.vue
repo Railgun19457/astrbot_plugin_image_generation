@@ -135,6 +135,12 @@
           :defaults="defaultsFor(current)"
           @update="updateCommon"
         />
+        <AutoShortcut v-if="page === 'basic'" :key="current.id + '-shortcut'"
+          :enabled="config.auto_shortcuts?.models"
+          :name="current.defaults.display_name || current.id"
+          :model-aliases="current.defaults.aliases"
+          :model-value="current.defaults.auto_shortcut"
+          @update:model-value="updateCommon({ ...current.defaults, auto_shortcut: $event })" />
       </section>
       <template v-else>
         <section class="stat-card panel-card">
@@ -327,6 +333,7 @@
   </div>
 </template>
 <script setup>
+import AutoShortcut from "./AutoShortcut.vue";
 import { apiPost } from "../../api";
 import RefMenu from "./RefMenu.vue";
 import { computed, ref, watch } from "vue";

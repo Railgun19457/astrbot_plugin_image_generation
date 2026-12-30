@@ -333,6 +333,8 @@
               />
             </ConfigField>
 
+            <AutoShortcut v-model="editor.autoShortcut" :name="editor.name.trim()"
+              :enabled="config.auto_shortcuts?.[editor.kind + 's']" />
             <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
               <ModelSelector v-model="editor.model" :config="config" label="模型或指定供应商" placeholder="跟随会话或默认模型" />
             </ConfigField>
@@ -454,6 +456,7 @@
 </template>
 
 <script setup>
+import AutoShortcut from "./AutoShortcut.vue";
 import EmptyState from "../common/EmptyState.vue";
 import ModelSelector from "../common/ModelSelector.vue";
 import { modelLabel } from "../../composables/modelCatalog.mjs";
@@ -788,6 +791,7 @@ async function ensurePreview(path) {
 function openEditor(kind, index) {
   editor.kind = kind;
   editor.index = index;
+  editor.autoShortcut = JSON.parse(JSON.stringify(currentList.value[index]?.auto_shortcut || {}));
   if (kind === "preset" && index >= 0) {
     const item = presetList.value[index];
     editor.model = item.model || "";
@@ -857,6 +861,7 @@ async function saveEditor() {
     const entry = {
       model: editor.model || "",
       name: editor.name.trim(),
+      ...(Object.keys(editor.autoShortcut).length ? { auto_shortcut: editor.autoShortcut } : {}),
       prompt: editor.prompt.trim(),
       aspect_ratio: editor.aspectRatio || "",
       resolution: editor.resolution || "",
@@ -873,6 +878,7 @@ async function saveEditor() {
     const entry = {
       model: editor.model || "",
       name: editor.name.trim(),
+      ...(Object.keys(editor.autoShortcut).length ? { auto_shortcut: editor.autoShortcut } : {}),
       prompt: editor.prompt.trim(),
       image: images,
     };
@@ -893,6 +899,7 @@ async function duplicateItem(kind, index) {
   const copy = JSON.parse(JSON.stringify(next[index]));
   const names = new Set(next.map(row => row.name));
   const base = (copy.name || "模板") + "_copy";
+  delete copy.auto_shortcut;
   copy.name = base;
   for (let n = 2; names.has(copy.name); n++) copy.name = base + "_" + n;
   next.splice(index + 1, 0, copy);
