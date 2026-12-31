@@ -54,7 +54,7 @@ from ..shared.constants import (
     RESULT_INFO_USAGE,
 )
 from ..shared.logging import log_prefix, safe_log_text
-from ..shared.types import AdapterConfig
+from ..shared.types import AdapterConfig, ProviderConfig
 from .models import (
     GenerationSettings,
     ImageAuditSettings,
@@ -129,9 +129,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             self._page_store.load() if self._page_store is not None else config
         )
         self._plugin_config: PluginConfig = PluginConfig()
-        self._all_provider_configs: list[
-            AdapterConfig
-        ] = []  # Store all provider configs.
+        self._all_provider_configs: list[ProviderConfig] = []
         self.load()
 
     def load(self) -> PluginConfig:
@@ -660,11 +658,8 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         }
 
     def _configured_providers(self, raw, runtime, models):
-        providers = self._load_provider_configs(raw, runtime)
         defaults = model_defaults(models)
-        for provider in providers:
-            provider.extra["_logical_defaults"] = defaults
-        return providers
+        return [self._parse_provider_config(row, runtime, defaults) for row in raw]
 
     def dashboard_catalog(self, providers, models):
         from ..routing.catalog import dashboard_catalog
@@ -754,7 +749,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             fallback_to_default: Whether to return the global default when the
                 explicit model cannot be resolved.
             require_listed_model: Whether the model must exist in the provider's
-                `available_models` list.
+                `models` index.
 
         Returns:
             Matching adapter configuration, global default, or ``None``.
@@ -815,14 +810,29 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         """Return cross-channel and cross-model failover settings."""
         return self._plugin_config.model_routing_settings
 
+    def _route_channels(self, graph):
+        targets = [
+            model
+            for node in graph["nodes"]
+            if node["type"] == "model"
+            for model in node["settings"]["models"]
+        ]
+        targets.append(graph.get("fallback"))
+        return list(
+            dict.fromkeys(
+                channel
+                for target in targets
+                for channel in route_keys(self.catalog, target)
+            )
+        )
+
     @property
     def route_options(self):
         return {
             PREFIX + k: {
                 "display_name": v.get("display_name") or k,
                 "type": "route",
-                "aliases": [],
-                "enabled": True,
+                "channels": self._route_channels(v),
             }
             for k, v in self.routes.items()
         }
@@ -862,11 +872,12 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
 
     @property
     def choices(self):
+        options = self.route_options
         routes = sorted(
-            self.route_options,
+            options,
             key=lambda k: (
                 0 if k == self.default_choice else 1,
-                (self.route_options[k].get("display_name") or k).casefold(),
+                (options[k].get("display_name") or k).casefold(),
                 k.casefold(),
             ),
         )
@@ -893,11 +904,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             )
 
         return sorted(enabled, key=sort_key)
-
-    @property
-    def all_provider_configs(self) -> list[AdapterConfig]:
-        """Return parsed configurations for every configured provider."""
-        return list(self._all_provider_configs)
 
     # Convenience property accessors.
     @property

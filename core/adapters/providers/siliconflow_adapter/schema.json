@@ -39,6 +39,7 @@
       "use": "max_retry_attempts"
     },
     "negative_prompt": {
+      "scope": "defaults",
       "description": "反向提示词",
       "hint": "可选；填写后随请求发送为 negative_prompt。",
       "type": "string",

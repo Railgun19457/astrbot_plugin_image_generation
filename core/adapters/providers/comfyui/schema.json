@@ -46,6 +46,7 @@
       "hint": "填 0 继承“重试与回退”中的原地尝试次数，填 1 关闭原地重试。工作流校验失败不会重试。"
     },
     "workflow_file": {
+      "placement": "special",
       "description": "工作流文件",
       "hint": "上传 ComfyUI「导出（API）」得到的 JSON 文件。仅支持 API 格式，不是界面工作流；重新上传后下次生图自动生效。",
       "type": "file",

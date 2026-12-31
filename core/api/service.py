@@ -285,16 +285,17 @@ class ImageGenerationServiceImpl(ImageGenerationService):
     ) -> ImageGenerationTaskSnapshot:
         snapshot = record.snapshot()
         request_stats = dict(snapshot.stats)
+        effective = record.effective
         return ImageGenerationTaskSnapshot(
             task_id=record.task_id,
             status=record.status.value,
             active=record.is_active,
             model=record.model,
-            native_size=record.native_size,
+            native_size=effective.native_size,
             negative_prompt=record.negative_prompt,
             parameters=record.parameters,
-            effective_negative_prompt=record.effective_negative_prompt,
-            effective_parameters=record.effective_parameters,
+            effective_negative_prompt=effective.negative_prompt,
+            effective_parameters=effective.parameters,
             remote_jobs=record.remote_status(),
             source=record.source,
             requested_count=record.requested_count,

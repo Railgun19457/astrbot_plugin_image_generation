@@ -1,6 +1,8 @@
 <template>
   <div class="cfg-stack">
-    <v-alert v-if="catalogError" type="warning" variant="tonal">{{ catalogError }}</v-alert>
+    <v-alert v-if="catalogError" type="warning" variant="tonal">{{
+      catalogError
+    }}</v-alert>
     <template v-if="!current">
       <section class="stat-card panel-card">
         <div class="card-head">
@@ -128,7 +130,17 @@
             >修改</v-btn
           >
         </div>
-        <ParameterFields v-if="page==='abilities'" :specs="sharedOptions" :negative="comparison?.length>0 && comparison.every(c=>c.negative_prompt)" :model-value="current.defaults.values" @update:model-value="updateCommon({...current.defaults,values:$event})"/>
+        <ParameterFields
+          v-if="page === 'abilities'"
+          :specs="sharedOptions"
+          :negative="
+            comparison?.length > 0 && comparison.every((c) => c.negative_prompt)
+          "
+          :model-value="current.defaults.parameters"
+          @update:model-value="
+            updateCommon({ ...current.defaults, parameters: $event })
+          "
+        />
         <LogicalFields
           :key="current.id"
           :row="current.defaults"
@@ -287,10 +299,7 @@
             inset
             hide-details
             label="启用"
-            :model-value="
-              selected.provider.model_profiles?.[selected.upstream]?.enabled ??
-              selected.enabled
-            "
+            :model-value="selected.model.enabled ?? selected.enabled"
             @update:model-value="toggleLink"
         /></v-card-title>
         <v-card-text>
@@ -302,16 +311,18 @@
                 if (!selected) emit('jump', $event);
               "
             />
-          </div><FormField
+          </div>
+          <FormField
             kind="combobox"
             class="mb-4"
             label="实际请求模型 ID"
             v-model="requestId"
-            :items="(selected.provider.model_cache || []).map((m) => m.id)"
+            :items="
+              (selected.provider.config.model_cache || []).map((m) => m.id)
+            "
             :error-messages="requestError" />
           <ModelProfile
-            :form="selected.provider"
-            :id="selected.upstream"
+            :entry="selected.model"
             :groups="groups"
             :defaults="selectedDefaults"
         /></v-card-text>
@@ -329,7 +340,7 @@
 </template>
 <script setup>
 import ParameterFields from "../schema/ParameterFields.vue";
-import { providerSettings } from "../../composables/providers.mjs";
+import { newModel } from "../../composables/providers.mjs";
 import { apiPost } from "../../api";
 import RefMenu from "./RefMenu.vue";
 import { computed, ref, watch } from "vue";
@@ -380,10 +391,10 @@ const provider = computed(() =>
   props.config.providers.find((p) => p.name === providerName.value),
 );
 const candidateIds = computed(() =>
-  (provider.value?.model_cache || []).map((m) => m.id),
+  (provider.value?.config.model_cache || []).map((m) => m.id),
 );
 const bound = computed(() =>
-  provider.value?.available_models?.includes(upstream.value?.trim()),
+  provider.value?.models.some((m) => m.id === upstream.value?.trim()),
 );
 watch(binding, (open) => {
   if (open) {
@@ -395,19 +406,12 @@ function attach() {
   const p = provider.value,
     id = upstream.value.trim();
   if (!p || !id || bound.value) return;
-  p.available_models = [...(p.available_models || []), id];
-  p.model_profiles = {
-    ...p.model_profiles,
-    [id]: { ...p.model_profiles?.[id], logical_id: common.value },
-  };
+  p.models.push(newModel(id, { logical_id: common.value }));
   binding.value = false;
 }
 function detach(c) {
   updateCommon(current.value.defaults);
-  c.provider.available_models = c.provider.available_models.filter(
-    (id) => id !== c.upstream,
-  );
-  if (c.provider.model_profiles) delete c.provider.model_profiles[c.upstream];
+  c.provider.models = c.provider.models.filter((m) => m.id !== c.upstream);
 }
 const catalog = ref({});
 const catalogError = ref("");
@@ -425,15 +429,18 @@ watch(
     const timer = setTimeout(async () => {
       try {
         // Capability resolution needs no credentials, endpoints or request bodies.
-        const providers = rows.map(row=>{
-          const provider = providerSettings(row);
-          delete provider.config.api_keys;
-          return provider;
+        const providers = rows.map(({ config, ...provider }) => {
+          const { api_keys, ...options } = config;
+          return { ...provider, config: options };
         });
-        const data = await apiPost("page/models/catalog", { providers, models });
+        const data = await apiPost("page/models/catalog", {
+          providers,
+          models,
+        });
         if (stale) return;
         catalog.value = data.channels;
-        catalogError.value = Object.values(data.channels).find((v) => v.error)?.error || "";
+        catalogError.value =
+          Object.values(data.channels).find((v) => v.error)?.error || "";
       } catch (error) {
         if (!stale) {
           catalog.value = {};
@@ -451,12 +458,14 @@ watch(
 const comparison = computed(() => {
   const channels = current.value?.channels || [];
   if (!channels.every((c) => catalog.value[c.key]?.effective)) return null;
-  return channels.map((c) => ({ model: c.key, ...catalog.value[c.key].effective }));
+  return channels.map((c) => ({
+    model: c.key,
+    ...catalog.value[c.key].effective,
+  }));
 });
-const sharedOptions=computed(()=>{
- const rows=comparison.value||[];
- return Object.fromEntries(Object.entries(rows[0]?.parameter_schema||{}).filter(([key])=>rows.every(c=>Object.hasOwn(c.parameter_schema,key))));
-});
+const sharedOptions = computed(
+  () => catalog.value[current.value?.channels[0]?.key]?.shared_parameters || {},
+);
 function defaultsFor(group) {
   const first = group.channels.find((c) => c.enabled) || group.channels[0];
   return catalog.value[first?.key]?.provider || {};
@@ -464,11 +473,13 @@ function defaultsFor(group) {
 function badges(g) {
   const rows = g.channels
     .filter((c) => c.enabled)
-    .map((c) => catalog.value[c.key]?.effective).filter(Boolean);
+    .map((c) => catalog.value[c.key]?.effective)
+    .filter(Boolean);
   return [
     ["text_to_image", "文生图"],
 
-    ["negative_prompt","负面提示词"],["gif", "GIF"],
+    ["negative_prompt", "负面提示词"],
+    ["gif", "GIF"],
     ["references", "图生图"],
   ]
     .filter(([k]) => rows.some((r) => r[k] && r[k] !== "none"))
@@ -479,8 +490,7 @@ function links(g) {
   const idFold = g.id.toLowerCase();
   const keys = new Set(g.channels.map((c) => c.key.toLowerCase()));
   return refs.value.filter(
-    (r) =>
-      r.value.toLowerCase() === idFold || keys.has(r.value.toLowerCase()),
+    (r) => r.value.toLowerCase() === idFold || keys.has(r.value.toLowerCase()),
   );
 }
 const filtered = computed(() =>
@@ -549,9 +559,12 @@ const requestId = ref("");
 const requestError = computed(() => {
   const id = requestId.value?.trim(),
     c = selected.value;
-  if (!c || id === c.upstream) return "";
+  if (!c) return "";
+  if (typeof c.model.specs === "string") return "请先修正扩展参数 JSON";
+  if (catalog.value[c.key]?.error) return catalog.value[c.key].error;
+  if (id === c.upstream) return "";
   if (!id) return "请填写模型 ID";
-  if (c.provider.available_models.includes(id)) return "已接入此 ID";
+  if (c.provider.models.some((m) => m.id === id)) return "已接入此 ID";
   if (channelLinks.value.some((r) => r.value === c.key))
     return "请先解除对原供应商模型的直接引用";
   return "";
@@ -559,44 +572,36 @@ const requestError = computed(() => {
 const selectedDefaults = computed(() => {
   const layers = catalog.value[selected.value?.key];
   const inherited = layers?.inherited || current.value?.defaults || {};
-  return layers?.effective?.dynamic_parameters
-    ? { ...inherited, parameter_schema: layers.effective.parameter_schema }
+  return layers?.dynamic_parameters
+    ? {
+        ...inherited,
+        dynamic_parameters: true,
+        parameter_schema: layers.effective?.parameter_schema || {},
+      }
     : inherited;
 });
-function toggleLink(enabled){
- const {provider,upstream}=selected.value
- provider.model_profiles={...provider.model_profiles,[upstream]:{...provider.model_profiles?.[upstream],enabled}}
+function toggleLink(enabled) {
+  selected.value.model.enabled = enabled;
 }
 function finishChannel() {
-  const c = selected.value,
-    id = requestId.value.trim();
   if (requestError.value) return;
-  if (id !== c.upstream) {
-    const p = c.provider;
-    const profiles = { ...p.model_profiles };
-    const next = {
-      ...profiles[c.upstream],
-      logical_id: profiles[c.upstream]?.logical_id || common.value,
-    };
-    delete profiles[c.upstream];
-    p.model_profiles = { ...profiles, [id]: next };
-    p.available_models = p.available_models.map((m) =>
-      m === c.upstream ? id : m,
-    );
+  const { model } = selected.value;
+  const id = requestId.value.trim();
+  if (id !== model.id) {
+    model.capabilities.logical_id ||= common.value;
+    model.id = id;
   }
   selected.value = null;
 }
 function editChannel(c) {
   requestId.value = c.upstream;
-  channelBefore.value = c.provider.model_profiles
-    ? clone(c.provider.model_profiles)
-    : null;
+  channelBefore.value = clone(c.model);
   selected.value = c;
 }
 function undoChannel() {
-  if (channelBefore.value === null)
-    delete selected.value.provider.model_profiles;
-  else selected.value.provider.model_profiles = channelBefore.value;
+  const { provider, model } = selected.value;
+  const index = provider.models.findIndex((m) => m.id === model.id);
+  if (index >= 0) provider.models[index] = channelBefore.value;
   selected.value = null;
 }
 const duplicate = computed(() => {
@@ -621,12 +626,7 @@ function create() {
   if (!newId.value || duplicate.value) return;
   if (renaming.value) {
     const group = renaming.value;
-    for (const { provider, upstream, row } of group.channels) {
-      provider.model_profiles = {
-        ...provider.model_profiles,
-        [upstream]: { ...row, logical_id: newId.value },
-      };
-    }
+    for (const { row } of group.channels) row.logical_id = newId.value;
     delete props.config.models[group.id];
     props.config.models = {
       ...props.config.models,

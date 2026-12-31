@@ -31,7 +31,7 @@ from ....shared.types import (
     ImageCapability,
     ImageData,
 )
-from ...retry import RETRY_KINDS, can_repeat_http, failure_kind, retry_delay
+from ...retry import can_repeat_http, failure_kind, retry_delay
 from ...runtime import AttemptRuntime
 
 PLACEHOLDER_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
@@ -61,7 +61,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
         worker.config = replace(self.config, extra=dict(self.config.extra))
         worker.runtime = runtime or AttemptRuntime()
         worker.dispatch = worker.runtime.dispatch or Dispatch(
-            Group(), self.config.extra
+            Group(), self.config.schedule
         )
         worker.request = request
         worker.base_signature = self.signature()
@@ -71,8 +71,8 @@ class CustomHTTPAdapter(BaseImageAdapter):
             worker.context = self._build_placeholder_context(request)
             if self.config.extra.get(
                 "request_mode", "sync"
-            ) == "sync" and self.config.extra.get("task_timeout"):
-                async with asyncio.timeout(self.config.extra["task_timeout"]):
+            ) == "sync" and self.config.schedule.get("task_timeout"):
+                async with asyncio.timeout(self.config.schedule["task_timeout"]):
                     return GenerationResult(images=await worker._run())
             return GenerationResult(images=await worker._run())
         except ProtocolError as exc:
@@ -201,7 +201,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
             if self.runtime.retry_status_callback and (submit or attempt):
                 self.runtime.retry_status_callback(attempt + 1, self.max_retry_attempts)
             method, url, kwargs = self._build(stage)
-            _, delay = retry_delay(self.config.extra, attempt + 1, 1)
+            _, delay = retry_delay(self.config.schedule, attempt + 1, 1)
             status = None
             try:
                 async with self.dispatch.slot(submit=submit):
@@ -292,7 +292,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
                 attempt + 1 == self.max_retry_attempts
                 or name == "cancel"
                 or status in self.non_retryable_status_codes
-                or kind not in self.config.extra.get("_retry_errors", RETRY_KINDS)
+                or kind not in self.config.retry_errors
             ):
                 raise ProtocolError(f"{name} 请求失败或被限流")
             await asyncio.sleep(delay)
@@ -320,7 +320,7 @@ class CustomHTTPAdapter(BaseImageAdapter):
             or not submit.get("task_id_path")
         ):
             raise ProtocolError("异步模式缺少提交 ID 路径或轮询配置")
-        from ....config.http_settings import state_map
+        from .settings import state_map
 
         try:
             states = state_map(poll)
@@ -339,14 +339,14 @@ class CustomHTTPAdapter(BaseImageAdapter):
             ):
                 raise ProtocolError("异步各阶段必须与提交地址同源")
         self.context["task_id"] = self.request.task_id or ""
-        remaining = (cfg.get("task_timeout") or 600) - max(
+        remaining = (self.config.schedule.get("task_timeout") or 600) - max(
             0, time.time() - job.get("submitted", time.time())
         )
         if remaining <= 0:
             raise ProtocolError("任务等待时间已过期")
         async with asyncio.timeout(remaining):
             async with self.dispatch.group.inflight(
-                cfg.get("max_inflight", 0)
+                self.config.schedule.get("max_inflight", 0)
             ) as lease:
                 try:
                     if not job:

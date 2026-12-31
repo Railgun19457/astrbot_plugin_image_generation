@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from astrbot.api import logger
@@ -160,20 +161,23 @@ class ConfigTemplateStoreMixin:
         *,
         name: str,
         prompt: str,
-        aspect_ratio: str = "",
-        resolution: str = "",
-        image: str = "",
+        aspect_ratio: str | None = None,
+        resolution: str | None = None,
+        image: str | None = None,
     ) -> None:
         """Save a structured preset template and return nothing."""
-        previous = self._plugin_config.presets.get(name)
         presets = self._plugin_config.presets.copy()
-        presets[name] = PresetTemplate(
-            model=previous.model if previous else "",
-            name=name,
-            prompt=str(prompt or "").strip(),
-            aspect_ratio=normalize_preset_size(aspect_ratio),
-            resolution=normalize_preset_size(resolution),
-            image=str(image or "").strip(),
+        previous = presets.get(name) or PresetTemplate(name=name, prompt="")
+        presets[name] = replace(
+            previous,
+            prompt=prompt.strip(),
+            aspect_ratio=previous.aspect_ratio
+            if aspect_ratio is None
+            else normalize_preset_size(aspect_ratio),
+            resolution=previous.resolution
+            if resolution is None
+            else normalize_preset_size(resolution),
+            image=previous.image if image is None else image.strip(),
         )
         self._save_presets_config(
             presets, self._get_writable_prompt_templates_config().copy()

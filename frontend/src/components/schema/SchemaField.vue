@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, inject, onBeforeUnmount } from "vue";
 import ConfigField from "../config/ConfigField.vue";
 import HelpTip from "../common/HelpTip.vue";
 
@@ -10,12 +10,17 @@ const props = defineProps({
 });
 const value = defineModel();
 const jsonError = ref("");
+const invalidFields = inject("invalidSchemaFields", null);
+const fieldId = Symbol();
+onBeforeUnmount(() => invalidFields?.delete(fieldId));
 function updateJson(raw) {
   try {
     value.value = JSON.parse(raw);
     jsonError.value = "";
+    invalidFields?.delete(fieldId);
   } catch {
     jsonError.value = "请填写合法 JSON";
+    invalidFields?.add(fieldId);
   }
 }
 function visible(fields, row) {
@@ -95,7 +100,9 @@ const options = computed(() =>
   </div>
 
   <ConfigField
-    v-else-if="meta.type === 'string' && Array.isArray(meta.options)"
+    v-else-if="
+      !['list', 'file'].includes(meta.type) && Array.isArray(meta.options)
+    "
     :label="label"
     :description="meta.hint"
   >

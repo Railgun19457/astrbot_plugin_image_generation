@@ -1,68 +1,54 @@
-// The editor indexes model rows for quick lookup. The wire format keeps order.
-export function editProvider({
-  id,
-  type,
-  name,
-  enabled,
-  config,
-  defaults,
-  models,
-}) {
-  const form = {
-    ...config,
-    id,
-    type,
-    name,
-    enabled,
-    defaults,
-    available_models: models.map((m) => m.id),
-    model_profiles: {},
-  };
-  if ("negative_prompt" in defaults)
-    form.negative_prompt = defaults.negative_prompt;
-  for (const m of models) {
-    const row = { ...m.capabilities };
-    if (m.enabled !== undefined) row.enabled = m.enabled;
-    if (m.specs) row.parameters = m.specs;
-    if (Object.keys(m.parameters || {}).length) row.values = m.parameters;
-    if (Object.keys(row).length) form.model_profiles[m.id] = row;
+export function newModel(id, capabilities = {}) {
+  return { id, capabilities, parameters: {} };
+}
+
+export function modelIds(provider) {
+  return provider.models.map((model) => model.id);
+}
+
+export function selectModels(provider, values) {
+  const models = new Map(provider.models.map((row) => [row.id, row]));
+  const ids = values
+    .flatMap((value) => value.split(/[,，\n]+/))
+    .map((id) => id.trim())
+    .filter(Boolean);
+  provider.models = [...new Set(ids)].map(
+    (id) => models.get(id) ?? newModel(id),
+  );
+}
+export function newProviderId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+export function createProvider(type, template, existing) {
+  const form = existing
+    ? JSON.parse(JSON.stringify(existing))
+    : {
+        id: newProviderId(),
+        type,
+        name: "",
+        enabled: true,
+        config: {},
+        defaults: {},
+        models: [],
+      };
+  if (template.oauth) form.config.__oauth_id ||= newProviderId();
+  const fields = template.items;
+  if (!existing) {
+    form.name =
+      fields.name?.default || template.name.replace(/接口.*$/, "").trim();
+    selectModels(form, fields.available_models?.default || []);
+  }
+  for (const [key, meta] of Object.entries(fields)) {
+    if (["provider", "defaults"].includes(meta.scope)) continue;
+    if (key in form.config) continue;
+    if ("default" in meta)
+      form.config[key] = JSON.parse(JSON.stringify(meta.default));
+    else if (["list", "file", "template_list"].includes(meta.type))
+      form.config[key] = [];
+    else if (meta.type === "object") form.config[key] = {};
   }
   return form;
-}
-
-export function providerSettings(form) {
-  const {
-    id,
-    type,
-    name,
-    enabled = true,
-    defaults = {},
-    negative_prompt,
-    available_models = [],
-    model_profiles = {},
-    ...config
-  } = form;
-  const models = available_models.map((mid) => {
-    const {
-      parameters: specs,
-      values = {},
-      ...capabilities
-    } = model_profiles[mid] || {};
-    const row = { id: mid, capabilities, parameters: values };
-    if ("enabled" in capabilities) {
-      row.enabled = capabilities.enabled;
-      delete capabilities.enabled;
-    }
-    if (specs) row.specs = specs;
-    return row;
-  });
-  const params = { ...defaults };
-  if (negative_prompt !== undefined) params.negative_prompt = negative_prompt;
-  return { id, type, name, enabled, config, defaults: params, models };
-}
-
-export function editorConfig(config) {
-  return config.providers
-    ? { ...config, providers: config.providers.map(editProvider) }
-    : config;
 }

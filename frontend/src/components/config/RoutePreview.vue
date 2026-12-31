@@ -86,7 +86,11 @@
         label="严格编辑"
         hide-details
       />
-      <FormField kind="text-field" v-model="query.negative_prompt" label="负面提示词"/>
+      <FormField
+        kind="text-field"
+        v-model="query.negative_prompt"
+        label="负面提示词"
+      />
       <v-switch
         v-model="query.gif"
         color="primary"
@@ -95,6 +99,16 @@
         hide-details
       />
     </div>
+    <details>
+      <summary>生成参数</summary>
+      <FormField
+        kind="textarea"
+        rows="2"
+        label="参数（JSON 对象）"
+        v-model="parameterText"
+        placeholder='{"steps": 20}'
+      />
+    </details>
     <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
     <div v-if="rows" class="result">
       <strong>{{
@@ -118,7 +132,6 @@
   </section>
 </template>
 <script setup>
-import { providerSettings } from "../../composables/providers.mjs";
 import { ports, types } from "./routeGraph.mjs";
 import { computed, reactive, ref, watch } from "vue";
 import { apiPost } from "../../api";
@@ -144,15 +157,17 @@ const query = reactive({
   ratio: "不指定",
   resolution: "不指定",
   edit: false,
-  negative_prompt:"",gif: false,
+  negative_prompt: "",
+  gif: false,
 });
+const parameterText = ref("");
 const rows = ref(null);
 watch(rows, (r) => emit("trace", r?.trace || []));
 const error = ref("");
 const busy = ref(false);
 let revision = 0;
 watch(
-  [query, () => props.config],
+  [query, parameterText, () => props.config],
   () => {
     revision++;
     rows.value = null;
@@ -165,13 +180,21 @@ async function preview() {
   busy.value = true;
   error.value = "";
   try {
+    const parameters = JSON.parse(parameterText.value.trim() || "{}");
+    if (
+      !parameters ||
+      typeof parameters !== "object" ||
+      Array.isArray(parameters)
+    )
+      throw new Error("生成参数必须是 JSON 对象");
     const data = await apiPost("page/routing/preview", {
-      providers: props.config.providers.map(providerSettings),
+      providers: props.config.providers,
       models: props.config.models,
       routing: props.config.routing,
       failover: props.config.failover,
       query: {
         ...query,
+        parameters,
         count: Math.max(1, Number.parseInt(String(query.count ?? 1), 10) || 1),
         references: Math.max(
           0,

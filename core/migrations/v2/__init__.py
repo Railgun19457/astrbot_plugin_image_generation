@@ -4,6 +4,23 @@ from copy import deepcopy
 from uuid import NAMESPACE_URL, uuid5
 
 
+def normalize_specs(settings):
+    """Upgrade pre-release Custom HTTP declarations in existing v2 files too."""
+    changed = False
+    for provider in settings.get("providers", []):
+        if provider["type"] != "custom_http":
+            continue
+        for model in provider["models"]:
+            for spec in model.get("specs", {}).values():
+                if spec.get("type") == "number":
+                    spec["type"] = "float"
+                    changed = True
+                if "enum" in spec:
+                    spec.setdefault("options", spec.pop("enum"))
+                    changed = True
+    return changed
+
+
 def upgrade(data):
     data = deepcopy(data)
     if "providers" in data:
@@ -54,7 +71,9 @@ def upgrade(data):
                 "models": models,
             }
         )
-    return dict(data, providers=providers, schema_version=2)
+    settings = dict(data, providers=providers, schema_version=2)
+    normalize_specs(settings)
+    return settings
 
 
 def upgrade_tasks(data, settings):
@@ -64,12 +83,19 @@ def upgrade_tasks(data, settings):
         for m in p["models"]
     }
     for task in data["tasks"]:
+        # V1 did not journal every dispatch. Absence of an attempt cannot prove
+        # that a running task never reached the upstream.
+        if task.get("status") == "running" and not any(
+            (task.get("remote_jobs") or {}).values()
+        ):
+            task["status"] = "cancelling"
         task["provider_id"] = channels.get(task.get("model"), "")
+        if size := task.pop("native_size", ""):
+            task["requested_pixels"] = task.get("requested_pixels") or size
         task.update(
             negative_prompt=None,
             parameters={},
-            effective_negative_prompt=None,
-            effective_parameters={},
+            effective_parameters=None,
         )
     data["schema_version"] = 2
     return data
@@ -95,7 +121,8 @@ def preflight(data, directory):
         settings, bindings.get("sessions", bindings), manager.catalog, manager.routes
     )
     if invalid:
-        raise ValueError(
-            "迁移前请核对失效的模型引用："
-            + "、".join(f"{label} → {key}" for label, key in sorted(invalid))
+        from astrbot.api import logger
+
+        logger.warning(
+            f"迁移保留了 {len(invalid)} 个失效的模型引用，请在控制台检查模型和会话绑定"
         )

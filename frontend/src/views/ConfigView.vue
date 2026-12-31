@@ -175,6 +175,7 @@
         <div v-show="!library" class="cfg-stack">
           <ProvidersPanel
             ref="providerPanel"
+            :active="workspace === 'config' && activeSection === 'providers'"
             :references="references(draft, draftSessions)"
             @jump="jump"
             @rename="rememberRename"
@@ -414,10 +415,10 @@ const changeLabels = computed(() => {
 const hasDraft = computed(() =>
   Boolean(
     templates.value?.editing ||
-      saving.value ||
-      providerPanel.value?.dirty ||
-      sessionModelsDirty.value ||
-      changes.value.length,
+    saving.value ||
+    providerPanel.value?.dirty ||
+    sessionModelsDirty.value ||
+    changes.value.length,
   ),
 );
 

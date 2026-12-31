@@ -115,4 +115,9 @@ def _merge_defaults(
 
 def normalize_settings(data):
     validate_settings(data)
-    return _merge_defaults(default_page_settings(), data)
+    settings = _merge_defaults(default_page_settings(), data)
+    for provider in settings["providers"]:
+        for model in provider["models"]:
+            model.setdefault("parameters", {})
+            model.setdefault("capabilities", {})
+    return settings

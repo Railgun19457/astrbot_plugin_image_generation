@@ -1,22 +1,19 @@
 """Resolve each channel independently, retaining explicit empty values."""
 
-import re
-
-from ..schema.compiler import validate_value, visible
+from ..schema.compiler import compile_parameters, validate_value, visible
 
 
-def parameters_for(definition, provider, row, traits):
+def parameters_for(definition, provider, row):
     specs = dict(definition.schema.get("parameters", {}))
     negative = "negative_prompt" in definition.schema["items"]
-    if traits.get("dynamic"):
-        for key, field in row.get("parameters", {}).items():
-            if not re.fullmatch(
-                r"seed|negative_prompt|steps|cfg_scale|sampler|scheduler|strength|quality|output_format|background|extra_[a-z0-9_]+",
-                key,
-            ):
-                raise ValueError(f"不允许的扩展参数 {key}")
+    if definition.dynamic_parameters:
+        if not isinstance(row.get("specs", {}), dict):
+            raise ValueError("扩展参数定义必须是 JSON 对象")
+        dynamic = {}
+        for key, field in row.get("specs", {}).items():
             if (
                 not isinstance(field, dict)
+                or "default" not in field
                 or field.keys()
                 - {
                     "type",
@@ -24,40 +21,35 @@ def parameters_for(definition, provider, row, traits):
                     "min",
                     "max",
                     "step",
-                    "enum",
                     "options",
                     "allow_override",
                     "description",
                     "hint",
                 }
-                or "default" not in field
             ):
                 raise ValueError(f"{key} 声明无效")
-            if key == "negative_prompt":
-                if field.get("type") != "string" or not isinstance(
-                    field["default"], str
-                ):
-                    raise ValueError("负面提示词必须是文本")
-                negative = True
-                continue
-            spec = dict(
-                field,
-                allow_override=field.get("allow_override", True),
-                expose_to_llm=False,
-            )
-            if spec.get("type") == "number":
-                spec["type"] = "float"
-            if "enum" in field:
-                spec["options"] = field["enum"]
+            spec = {"allow_override": True, **field}
+            if "options" in spec and (
+                not isinstance(spec["options"], list)
+                or any(isinstance(item, (dict, list)) for item in spec["options"])
+            ):
+                raise ValueError(f"{key} 枚举必须为简单值列表")
             if spec.get("type") not in ("int", "float", "string", "bool"):
                 raise ValueError(f"{key} 类型无效")
-            validate_value(key, spec, spec["default"])
-            specs[key] = spec
+            if key == "negative_prompt":
+                if spec["type"] != "string":
+                    raise ValueError("负面提示词必须是文本")
+                validate_value(key, spec, spec["default"])
+                negative = True
+                continue
+            dynamic[key] = spec
+        compile_parameters("specs", dynamic)
+        specs.update(dynamic)
     defaults = {k: v["default"] for k, v in specs.items() if "default" in v}
-    if negative and "negative_prompt" in row.get("parameters", {}):
-        defaults["negative_prompt"] = row["parameters"]["negative_prompt"]["default"]
-    defaults.update(provider.extra.get("defaults", {}))
-    defaults.update(row.get("values", {}))
+    if negative and "negative_prompt" in row.get("specs", {}):
+        defaults["negative_prompt"] = row["specs"]["negative_prompt"]["default"]
+    defaults.update(provider.defaults)
+    defaults.update(row.get("parameters", {}))
     if row.get("negative_prompt") is True and not negative:
         raise ValueError("当前协议不支持负面提示词")
     negative = negative and row.get("negative_prompt", True)
@@ -75,19 +67,21 @@ def parameters_for(definition, provider, row, traits):
     return profile
 
 
-def resolve_parameters(profile, negative, values, *, initial=False, llm=False):
+def resolve_parameters(
+    profile, negative, values, *, initial=False, llm=False, snapshot=False
+):
     if negative is not None and not isinstance(negative, str):
         raise ValueError("负面提示词必须是文本")
     if negative and not profile.get("negative_prompt"):
         raise ValueError("模型不支持负面提示词")
     if not isinstance(values, dict):
         raise ValueError("parameters 必须是对象")
-    merged = dict(profile.get("_defaults", {}))
+    merged = {} if snapshot else dict(profile.get("_defaults", {}))
     for key, value in values.items():
         spec = profile.get("parameter_schema", {}).get(key)
         if (
             not spec
-            or (not initial and not spec.get("allow_override"))
+            or (not (initial or snapshot) and not spec.get("allow_override"))
             or (llm and not spec.get("expose_to_llm"))
         ):
             raise ValueError(f"模型不允许此参数：{key}")
@@ -100,4 +94,6 @@ def resolve_parameters(profile, negative, values, *, initial=False, llm=False):
     }
     if not initial and values.keys() - active.keys():
         raise ValueError("参数条件未满足")
-    return (profile.get("_negative") if negative is None else negative), active
+    return (
+        profile.get("_negative") if negative is None and not snapshot else negative
+    ), active

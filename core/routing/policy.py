@@ -6,13 +6,15 @@ from .auto.validation import PREFIX
 from .catalog import AUTO
 
 
+def automatic_route(manager):
+    if manager.default_choice.startswith(PREFIX):
+        return manager.default_choice[len(PREFIX) :]
+    return next(iter(manager.routes), "")
+
+
 def route_id(manager, choice):
     if choice.casefold() in AUTO:
-        key = (
-            manager.default_choice[len(PREFIX) :]
-            if manager.default_choice.startswith(PREFIX)
-            else next(iter(manager.routes), "")
-        )
+        key = automatic_route(manager)
     elif choice.startswith(PREFIX):
         key = choice[len(PREFIX) :]
     else:
@@ -24,10 +26,11 @@ def route_id(manager, choice):
     return key
 
 
-def select_auto(manager, key, context):
+def select_auto(manager, key, requirements, context):
     result = evaluate(
         manager.routes[key],
         manager.catalog,
+        requirements,
         context,
     )
     if result["error"]:

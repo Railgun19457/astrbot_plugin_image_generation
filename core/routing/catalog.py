@@ -6,9 +6,7 @@ import re
 from dataclasses import replace
 
 from ..adapters.registry import REGISTRY
-from ..shared.constants import UNSPECIFIED_OPTION
-from .parameters import parameters_for, resolve_parameters
-from .size import select_size
+from .parameters import parameters_for
 
 
 class ModelConfigError(ValueError):
@@ -30,13 +28,14 @@ SWITCHES = (
 
 
 def model_row(provider, model, *, sources=None, layer="effective"):
-    manual = provider.extra.get("model_profiles", {}).get(model, {})
-    if not isinstance(manual, dict):
-        raise ModelConfigError("模型配置应为对象")
+    entry = provider.models.get(model, {})
+    manual = entry.get("capabilities", {})
+    if "enabled" in entry:
+        manual = {**manual, "enabled": entry["enabled"]}
     remote = next(
         (
             item.get("capabilities", {})
-            for item in provider.extra.get("model_cache", [])
+            for item in provider.model_cache
             if item.get("id") == model
         ),
         {},
@@ -44,9 +43,7 @@ def model_row(provider, model, *, sources=None, layer="effective"):
     logical = manual.get("logical_id") or model
     if not isinstance(logical, str):
         raise ModelConfigError("逻辑模型 ID 应为文本")
-    shared = provider.extra.get("_logical_defaults", {}).get(
-        logical.strip().casefold(), {}
-    )
+    shared = provider.logical_defaults.get(logical.strip().casefold(), {})
     if layer == "provider":
         shared = {}
     if layer != "effective":
@@ -57,7 +54,11 @@ def model_row(provider, model, *, sources=None, layer="effective"):
         if key not in ("parameters", "values")
     }
     row = {**remote, **shared, **manual}
-    row["values"] = {**shared.get("values", {}), **manual.get("values", {})}
+    row["parameters"] = {
+        **shared.get("parameters", {}),
+        **(entry.get("parameters", {}) if layer == "effective" else {}),
+    }
+    row["specs"] = entry.get("specs", {})
     if sources is not None:
         sources.update({k: "远端发现" for k in remote})
         sources.update({k: "逻辑模型" for k in shared})
@@ -103,25 +104,20 @@ def model_row(provider, model, *, sources=None, layer="effective"):
 def profiles(providers, *, layer="effective"):
     result = {}
     for provider in providers:
-        rows = provider.extra.get("model_profiles", {})
-        if not isinstance(rows, dict):
-            raise ModelConfigError("model_profiles 应为按模型 ID 索引的对象")
-        for model in provider.available_models:
+        for model in provider.models:
             key = f"{provider.name}/{model}" if provider.name else model
             sources = {}
             row = model_row(provider, model, sources=sources, layer=layer)
             if not isinstance(row, dict):
                 raise ModelConfigError(f"{key} 模型配置应为对象")
-            definition = REGISTRY[provider.type]
-            traits = definition.describe(provider.extra, model)
+            definition = REGISTRY[provider.adapter.type]
+            traits = definition.describe(provider.adapter.extra, model)
             try:
-                data = parameters_for(definition, provider, row, traits)
-                data["policy"] = definition.policy.restrict(
-                    provider.extra.get("execution", {})
-                )
+                data = parameters_for(definition, provider, row)
+                data["policy"] = vars(definition.policy).copy()
             except (ValueError, TypeError, KeyError) as exc:
                 raise ModelConfigError(f"{key} 参数声明无效: {exc}") from exc
-            data["provider_id"] = provider.extra.get("provider_id", "")
+            data["provider_id"] = provider.id
             data["_traits"] = traits
             data["_definition"] = definition
             sizes = row.get("sizes", [])
@@ -190,7 +186,7 @@ def profiles(providers, *, layer="effective"):
             for field in SWITCHES:
                 if field in row and type(row[field]) is not bool:
                     raise ModelConfigError(f"{key} {field} 应为布尔值")
-            caps = provider.capability_options
+            caps = provider.adapter.capability_options
             refs = row.get(
                 "references", "optional" if caps.get("image_to_image") else "none"
             )
@@ -224,8 +220,7 @@ def profiles(providers, *, layer="effective"):
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
                 ),
-                enabled=provider.extra.get("provider_enabled", True)
-                and row.get("enabled", True),
+                enabled=provider.enabled and row.get("enabled", True),
                 gif=row.get("gif", traits.get("gif", False)),
             )
             for size in [*data["sizes"], *([default] if default and native else [])]:
@@ -238,7 +233,7 @@ def profiles(providers, *, layer="effective"):
             for flag in ("edit", "gif"):
                 if traits.get(flag) is False and data[flag]:
                     raise ModelConfigError(f"{key} 当前模式不支持 {flag}")
-            manual = rows.get(model, {})
+            manual = provider.models[model].get("capabilities", {})
             data["capability_sources"] = {
                 field: sources.get(field, "供应商默认")
                 for field in (
@@ -260,7 +255,7 @@ def profiles(providers, *, layer="effective"):
             if not isinstance(logical, str) or not logical.strip():
                 raise ModelConfigError(f"{key} 逻辑模型 ID 无效")
             data["logical_id"] = logical.strip()
-            if not provider.api_keys and definition.requires_key:
+            if not provider.adapter.api_keys and definition.requires_key:
                 data["_unavailable"] = "未配置 API Key"
             result[key] = data
     return result
@@ -296,15 +291,27 @@ def dashboard_catalog(providers):
             "supports_pixels": row["native"],
             "dynamic_parameters": row["_definition"].dynamic_parameters,
             "limits": vars(row["_definition"].sizes).copy(),
-            "defaults": row["_defaults"],
+            "defaults": {
+                **row["_defaults"],
+                **(
+                    {"negative_prompt": row["_negative"]}
+                    if row["_negative"] is not None
+                    else {}
+                ),
+            },
         }
 
+    from .options import merge_parameters
+
+    groups = {}
     result = {}
     for provider in providers:
-        for model in provider.available_models:
-            single = replace(provider, available_models=[model])
+        for model, entry in provider.models.items():
+            single = replace(provider, models={model: entry})
             key = f"{provider.name}/{model}" if provider.name else model
-            layers = {}
+            layers = {
+                "dynamic_parameters": REGISTRY[provider.adapter.type].dynamic_parameters
+            }
             for layer in ("provider", "inherited", "effective"):
                 try:
                     layers[layer] = public(profiles([single], layer=layer)[key])
@@ -313,6 +320,15 @@ def dashboard_catalog(providers):
                     if layer == "effective":
                         layers["error"] = str(exc)
             result[key] = layers
+            logical = entry.get("capabilities", {}).get("logical_id") or model
+            groups.setdefault(logical.strip().casefold(), []).append(layers)
+    for group in groups.values():
+        schemas = [
+            layer.get("effective", {}).get("parameter_schema", {}) for layer in group
+        ]
+        shared = merge_parameters(schemas, shared=True)
+        for layer in group:
+            layer["shared_parameters"] = shared
     return result
 
 
@@ -356,66 +372,6 @@ def route_keys(catalog, choice):
     if exact is not None:
         return [exact] if catalog[exact]["enabled"] else []
     return _ordered_channels(catalog, {choice.casefold()})
-
-
-def incompatible(
-    profile,
-    count,
-    gif,
-    ratio,
-    resolution,
-    *,
-    edit=False,
-    pixels="",
-    negative_prompt=None,
-    parameters=None,
-    llm=False,
-):
-    try:
-        _, values = resolve_parameters(
-            profile, negative_prompt, {} if parameters is None else parameters, llm=llm
-        )
-        definition = profile.get("_definition")
-        if definition and definition.validate_parameters:
-            definition.validate_parameters(profile["_traits"], count, values)
-    except ValueError as exc:
-        return str(exc)
-    if not profile["enabled"]:
-        return "模型已停用"
-    if edit and (not count or not profile["edit"]):
-        return "编辑需要参考图和支持编辑的模型"
-    if count and profile["references"] == "none":
-        return "模型不接受参考图"
-    if (
-        (not count and profile["references"] == "required")
-        or (count and count < profile["min_refs"])
-        or (profile["max_refs"] and count > profile["max_refs"])
-    ):
-        return "参考图数量不满足模型限制"
-    if not count and not profile["text_to_image"]:
-        return "模型不支持文生图"
-    if gif and not profile["gif"]:
-        return "模型不支持 GIF"
-    try:
-        select_size(profile, ratio, resolution, pixels)
-    except ValueError as exc:
-        return str(exc)
-    if pixels or (profile["native"] and profile["size_policy"] == "fixed"):
-        return ""
-    for value, field in ((ratio, "aspect_ratios"), (resolution, "resolutions")):
-        support = (
-            "supports_ratio" if field == "aspect_ratios" else "supports_resolution"
-        )
-        if value and value != UNSPECIFIED_OPTION and not profile[support]:
-            return "模型不支持指定宽高比或分辨率"
-        if (
-            value
-            and value != UNSPECIFIED_OPTION
-            and profile[field]
-            and value not in profile[field]
-        ):
-            return f"尺寸不支持，可用值: {', '.join(profile[field])}"
-    return ""
 
 
 def fallback_plan(catalog, primary, settings):

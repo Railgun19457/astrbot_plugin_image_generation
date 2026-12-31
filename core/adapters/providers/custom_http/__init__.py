@@ -1,5 +1,6 @@
 from ....shared.types import AdapterType
 from ...definition import AdapterDefinition
+from .settings import validate_config
 
 
 def create(config, *, oauth_store=None):
@@ -16,6 +17,6 @@ definition = AdapterDefinition(
     native=True,
     resumable_poll=True,
     dynamic_parameters=True,
-    describe=lambda config, model: {"dynamic": True},
+    validate_config=validate_config,
     preserve_version_path=True,
 )

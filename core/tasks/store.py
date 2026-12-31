@@ -11,6 +11,7 @@ from astrbot.api import logger
 
 from ..shared.constants import TASK_ERROR_MAX_CHARS, TASK_ITEM_ERROR_MAX_CHARS
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
+from ..shared.types import ResolvedRequest
 from .models import (
     DeliveryReceipt,
     GenerationAttempt,
@@ -188,7 +189,14 @@ class GenerationTaskStore:
             "resolution": record.resolution,
             "model": record.model,
             "provider_id": record.provider_id,
-            "native_size": record.native_size,
+            # The task-level snapshot always describes the primary channel.
+            "native_size": record.primary.native_size if record.primary else "",
+            "effective_negative_prompt": record.primary.negative_prompt
+            if record.primary
+            else None,
+            "effective_parameters": record.primary.parameters
+            if record.primary
+            else None,
             "model_locked": record.model_locked,
             "route_scope": record.route_scope,
             "route_id": record.route_id,
@@ -242,8 +250,6 @@ class GenerationTaskStore:
             "auto_send": record.auto_send,
             "negative_prompt": record.negative_prompt,
             "parameters": record.parameters,
-            "effective_negative_prompt": record.effective_negative_prompt,
-            "effective_parameters": record.effective_parameters,
             "gif_requested": record.gif_requested,
             "reference_image_paths": list(record.reference_image_paths),
             "wakeup_meta": dict(record.wakeup_meta) if record.wakeup_meta else {},
@@ -325,7 +331,13 @@ class GenerationTaskStore:
             resolution=str(raw_record.get("resolution") or ""),
             remote_jobs=raw_record.get("remote_jobs") or {},
             provider_id=str(raw_record.get("provider_id") or ""),
-            native_size=str(raw_record.get("native_size") or ""),
+            primary=ResolvedRequest(
+                raw_record.get("native_size") or "",
+                raw_record.get("effective_negative_prompt"),
+                raw_record["effective_parameters"],
+            )
+            if raw_record.get("effective_parameters") is not None
+            else None,
             model_locked=bool(raw_record.get("model_locked")),
             route_scope=str(
                 raw_record.get("route_scope")
@@ -421,8 +433,6 @@ class GenerationTaskStore:
             auto_send=bool(raw_record.get("auto_send", True)),
             negative_prompt=raw_record.get("negative_prompt"),
             parameters=raw_record.get("parameters", {}),
-            effective_negative_prompt=raw_record.get("effective_negative_prompt"),
-            effective_parameters=raw_record.get("effective_parameters", {}),
             gif_requested=bool(raw_record.get("gif_requested", False)),
             reference_image_paths=self._safe_str_list(
                 raw_record.get("reference_image_paths")

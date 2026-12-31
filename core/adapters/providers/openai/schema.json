@@ -106,6 +106,7 @@
     {
       "id": "gif",
       "title": "GIF 动图",
+      "collapsed": true,
       "fields": [
         "auto_gif",
         "send_gif_storyboard",

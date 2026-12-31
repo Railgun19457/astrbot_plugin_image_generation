@@ -1,9 +1,25 @@
 """Resolve dimensions for validation, preview and execution without any HTTP client."""
 
 import math
+import re
 from dataclasses import dataclass
 
 from ..shared.constants import RESOLUTION_1K_MAP, RESOLUTION_2K_MAP, UNSPECIFIED_OPTION
+
+SIZE = re.compile(r"(\d+)[*xX×](\d+)")
+
+
+def is_explicit_size(value):
+    return str(value or "").strip() not in ("", UNSPECIFIED_OPTION)
+
+
+def normalize_size(value, ratio=None, resolution=None):
+    if is_explicit_size(ratio) or is_explicit_size(resolution):
+        raise ValueError("像素尺寸不能与比例或分辨率同时指定")
+    match = SIZE.fullmatch(str(value))
+    if not match or any(len(v) > 5 or int(v) < 1 for v in match.groups()):
+        raise ValueError("尺寸宽高须为正整数，例如 1216x832")
+    return f"{int(match[1])}x{int(match[2])}"
 
 
 @dataclass(frozen=True)

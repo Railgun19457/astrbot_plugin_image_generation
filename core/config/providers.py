@@ -1,7 +1,9 @@
 """Compile settings into the runtime options used by adapters and routing."""
 
 from ..adapters.registry import REGISTRY
+from ..adapters.scheduling import SCHEDULE_FIELDS
 from ..schema.compiler import validate_value, visible
+from .http_settings import validate_discovery
 
 
 def validate_providers(providers):
@@ -31,21 +33,25 @@ def validate_providers(providers):
             or not isinstance(p.get("models"), list)
         ):
             raise ValueError(f"{path} 配置结构无效")
-        schema = REGISTRY[p["type"]].schema
+        definition = REGISTRY[p["type"]]
+        schema = definition.schema
         fields = schema["items"]
-        allowed = (fields.keys() - {"name", "available_models", "negative_prompt"}) | {
-            "model_cache",
-            "cache_time",
-            "discovered_ids",
-            "discovery_json",
-            "execution",
-            "min_interval_ms",
-            "max_requests",
-            "max_inflight",
-            "task_timeout",
-            "retry_backoff_ms",
+        config_keys = {
+            key
+            for key, meta in fields.items()
+            if meta.get("scope") not in {"provider", "defaults"}
         }
-        if REGISTRY[p["type"]].oauth:
+        allowed = (
+            config_keys
+            | {
+                "model_cache",
+                "cache_time",
+                "discovered_ids",
+                "discovery_json",
+            }
+            | SCHEDULE_FIELDS
+        )
+        if definition.oauth:
             allowed |= {"__oauth_id", "auth_profile"}
         if unknown := config.keys() - allowed:
             raise ValueError(f"{path}.config 未声明字段 {sorted(unknown)}")
@@ -61,7 +67,7 @@ def validate_providers(providers):
             raise ValueError(f"{path} 未声明字段 {sorted(unknown)}")
         values = {k: v.get("default") for k, v in fields.items()} | config
         for key, meta in fields.items():
-            if key in {"name", "available_models", "negative_prompt"}:
+            if key not in config_keys:
                 continue
             if key in config:
                 validate_value(f"{path}.config.{key}", meta, config[key])
@@ -71,11 +77,10 @@ def validate_providers(providers):
                 and values[key] in ("", None, [])
             ):
                 raise ValueError(f"{path}.config.{key} 必填")
-        from .http_settings import validate_http
 
-        validate_http(dict(config, type=p["type"]))
-        definition = REGISTRY[p["type"]]
-        definition.policy.restrict(config.get("execution", {}))
+        validate_discovery(config)
+        if definition.validate_config:
+            definition.validate_config(config)
         for key, value in p["defaults"].items():
             if key == "negative_prompt" and "negative_prompt" in fields:
                 if not isinstance(value, str):
@@ -110,29 +115,10 @@ def validate_providers(providers):
                 for k in ("capabilities", "parameters", "specs")
             ):
                 raise ValueError(f"{path}.models.{mid} 覆盖项格式错误")
-            if m.get("capabilities", {}).keys() & {"parameters", "values"}:
+            if m.get("capabilities", {}).keys() & {
+                "parameters",
+                "values",
+                "specs",
+                "enabled",
+            }:
                 raise ValueError(f"{path}.models.{mid} 参数不能写入能力字段")
-
-
-def runtime_options(provider):
-    rows = {}
-    for model in provider["models"]:
-        row = dict(model.get("capabilities", {}))
-        if "enabled" in model:
-            row["enabled"] = model["enabled"]
-        if model.get("specs"):
-            row["parameters"] = model["specs"]
-        if model.get("parameters"):
-            row["values"] = model["parameters"]
-        if row:
-            rows[model["id"]] = row
-    return dict(
-        provider["config"],
-        name=provider["name"],
-        type=provider["type"],
-        available_models=[m["id"] for m in provider["models"]],
-        model_profiles=rows,
-        defaults=provider["defaults"],
-        provider_id=provider["id"],
-        provider_enabled=provider["enabled"],
-    )

@@ -43,7 +43,8 @@ class AdapterConfig:
     base_url: str | None = None
     api_keys: list[str] = field(default_factory=list)
     model: str = ""
-    available_models: list[str] = field(default_factory=list)
+    schedule: dict[str, int] = field(default_factory=dict)
+    retry_errors: tuple[str, ...] = ("limit", "network", "server", "other")
     proxy: str | None = None
     timeout: int = 180
     max_retry_attempts: int = 3
@@ -57,12 +58,36 @@ class AdapterConfig:
 
 
 @dataclass
+class ProviderConfig:
+    """Catalog metadata stays outside the transport configuration."""
+
+    id: str
+    enabled: bool
+    adapter: AdapterConfig
+    models: dict[str, dict]
+    defaults: dict
+    logical_defaults: dict
+    model_cache: list
+
+    @property
+    def name(self):
+        return self.adapter.name
+
+
+@dataclass
 class ImageData:
     """Image bytes with MIME type and optional source URL."""
 
     data: bytes
     mime_type: str
     source_url: str | None = None
+
+
+@dataclass(frozen=True)
+class ResolvedRequest:
+    native_size: str
+    negative_prompt: str | None
+    parameters: dict
 
 
 @dataclass
@@ -95,6 +120,6 @@ class GenerationResult:
     http_status: int | None = None
 
     @classmethod
-    def terminal(cls, message: str, code: str = "accepted") -> "GenerationResult":
+    def terminal(cls, message: str, code: str = "accepted") -> GenerationResult:
         """No further submission when an upstream job exists or may exist."""
         return cls(error=message, error_code=code, retryable=False, stop_failover=True)

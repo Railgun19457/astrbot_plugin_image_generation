@@ -96,6 +96,12 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 "Get full plugin configuration for Dashboard Page",
             ),
             (
+                "/page/config/reveal-keys",
+                self.page_reveal_keys,
+                ["POST"],
+                "Reveal selected saved keys in the provider editor",
+            ),
+            (
                 "/page/config/save",
                 self.page_save_config,
                 ["POST"],
@@ -158,22 +164,6 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 description,
             )
 
-    def _model_capabilities(self) -> dict[str, dict[str, bool]]:
-        """Return the adapter capabilities declared by each selectable model.
-
-        Returns:
-            A mapping of `provider/model` to the capability flags the Page uses
-            to enable or disable the per-model form controls.
-        """
-        return {
-            key: {
-                "supports_image_to_image": bool(caps & ImageCapability.IMAGE_TO_IMAGE),
-                "supports_aspect_ratio": bool(caps & ImageCapability.ASPECT_RATIO),
-                "supports_resolution": bool(caps & ImageCapability.RESOLUTION),
-            }
-            for key, caps in self.plugin.model_capabilities()
-        }
-
     async def page_state(self):
         """Return plugin state used to initialize the Dashboard Page.
 
@@ -186,36 +176,24 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
             if plugin.generator and plugin.generator.adapter
             else ImageCapability.NONE
         )
-        current_model = plugin.router.resolve_session_model()[0]
+        from ..routing.options import request_options
+
+        current_model = (
+            plugin.config_manager.default_choice
+            or plugin.router.resolve_session_model()[0]
+        )
         return json_response(
             {
                 "initialized": bool(plugin.generator and plugin.generator.adapter),
                 "has_api_key": plugin.router.has_required_api_key(),
                 "current_model": current_model,
                 "available_models": plugin.config_manager.choices,
-                "model_capabilities": self._model_capabilities(),
                 "routes": plugin.config_manager.route_options,
                 "model_names": {
                     k: r["display_name"]
                     for k, r in plugin.config_manager.catalog.items()
                 },
-                "request_options": {
-                    key: {
-                        "negative_prompt": row["negative_prompt"],
-                        "gif": row["gif"],
-                        "edit": row["edit"],
-                        "max_refs": row["max_refs"],
-                        "native": row["native"],
-                        "limits": vars(row["_definition"].sizes).copy(),
-                        "parameters": {
-                            k: v
-                            for k, v in row["parameter_schema"].items()
-                            if v.get("allow_override")
-                        },
-                    }
-                    for key, row in plugin.config_manager.catalog.items()
-                    if row["enabled"]
-                },
+                "request_options": request_options(plugin.config_manager),
                 "model_channels": {
                     key: row["logical_id"]
                     for key, row in plugin.config_manager.catalog.items()

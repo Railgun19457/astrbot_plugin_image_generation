@@ -17,8 +17,9 @@ from ..delivery.sender import ResultSender
 from ..formatting.result import (
     build_result_info_message,
 )
-from ..routing.parameters import resolve_parameters
+from ..routing.catalog import switch_reason
 from ..routing.policy import failover
+from ..routing.requirements import RequestRequirements
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
@@ -635,12 +636,16 @@ class GenerationExecutor:
             group = self.groups.setdefault("provider:" + cfg.name, Group())
             if request.task_id:
                 record = self.task_manager.get_generation_task(request.task_id)
-                if record and record.model == ImageGeneratorPool.model_key(cfg):
+                if (
+                    record
+                    and record.primary
+                    and record.model == ImageGeneratorPool.model_key(cfg)
+                ):
                     request = replace(
                         request,
-                        native_size=record.native_size,
-                        negative_prompt=record.effective_negative_prompt,
-                        parameters=record.effective_parameters,
+                        native_size=record.primary.native_size,
+                        negative_prompt=record.primary.negative_prompt,
+                        parameters=record.primary.parameters,
                     )
             if REGISTRY[cfg.type].resumable_poll and request.task_id and record:
                 runtime.remote = record.remote_jobs.setdefault(
@@ -650,7 +655,7 @@ class GenerationExecutor:
                 runtime.preserving = (
                     self.task_manager.is_preserving_active_tasks_for_reload
                 )
-            runtime.dispatch = Dispatch(group, cfg.extra, self.request_semaphore)
+            runtime.dispatch = Dispatch(group, cfg.schedule, self.request_semaphore)
         attempt = None
         if cfg and request.task_id and record and request.batch_index in record.items:
             attempt = GenerationAttempt(
@@ -733,10 +738,18 @@ class GenerationExecutor:
         )
         attempt_errors = [f"{primary_key}: {primary_error}"]
 
-        from ..routing.catalog import incompatible, select_size, switch_reason
-
-        strict_edit = bool(record and record.strict_edit)
-        pixels = record.requested_pixels if record else ""
+        requirements = (
+            RequestRequirements.from_task(record)
+            if record
+            else RequestRequirements(
+                references=len(request.images),
+                gif=request.gif_requested,
+                ratio=request.aspect_ratio,
+                resolution=request.resolution,
+                negative_prompt=request.negative_prompt,
+                parameters=request.parameters,
+            )
+        )
         from ..routing.policy import allows_fallback
 
         settings = self.config_manager.model_routing_settings
@@ -756,26 +769,12 @@ class GenerationExecutor:
                 previous_result, settings, len(attempt_errors), reason
             ):
                 continue
-            if (strict_edit or pixels) and not profile:
+            if not profile:
                 continue
-            native_size = ""
-            if profile:
-                if incompatible(
-                    profile,
-                    len(request.images),
-                    request.gif_requested,
-                    request.aspect_ratio,
-                    request.resolution,
-                    edit=strict_edit,
-                    pixels=pixels,
-                    negative_prompt=request.negative_prompt,
-                    parameters=request.parameters,
-                    llm=bool(record and record.source == "LLM工具"),
-                ):
-                    continue
-                native_size = select_size(
-                    profile, request.aspect_ratio, request.resolution, pixels
-                )
+            try:
+                resolved = requirements.resolve(profile)
+            except ValueError:
+                continue
             cand_cfg = cand_gen.adapter_config
             if not cand_gen.adapter:
                 continue
@@ -810,21 +809,18 @@ class GenerationExecutor:
                     message=f"主模型失败，正在尝试{reason_label}: {cand_key}",
                 )
 
-            negative, values = resolve_parameters(
-                profile, request.negative_prompt, request.parameters
-            )
             cand_request = replace(
                 request,
-                negative_prompt=negative,
-                parameters=values,
-                native_size=native_size,
+                negative_prompt=resolved.negative_prompt,
+                parameters=resolved.parameters,
+                native_size=resolved.native_size,
                 aspect_ratio=(
-                    request.aspect_ratio
+                    requirements.ratio
                     if (cand_caps & ImageCapability.ASPECT_RATIO)
                     else None
                 ),
                 resolution=(
-                    request.resolution
+                    requirements.resolution
                     if (cand_caps & ImageCapability.RESOLUTION)
                     else None
                 ),

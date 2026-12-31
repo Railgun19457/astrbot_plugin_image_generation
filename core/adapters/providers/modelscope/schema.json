@@ -65,6 +65,7 @@
       "default": 600
     },
     "negative_prompt": {
+      "scope": "defaults",
       "description": "反向提示词",
       "hint": "可选。发送到支持 negative_prompt 的 ModelScope 图像模型。",
       "type": "text",

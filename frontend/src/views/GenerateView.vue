@@ -14,15 +14,23 @@
           :disabled="!canSubmit"
           @click="submit"
         >
-          {{ submitting ? t("submitting", "提交中...") : t("submit", "开始生成") }}
+          {{
+            submitting ? t("submitting", "提交中...") : t("submit", "开始生成")
+          }}
         </v-btn>
       </div>
 
       <div class="form-stack">
         <ConfigField :label="t('form.prompt', '提示词')">
-          <FormField kind="textarea"
+          <FormField
+            kind="textarea"
             v-model="form.prompt"
-            :placeholder="t('form.promptPlaceholder', '描述你想生成的画面，也可以只选择预设或人设。')"
+            :placeholder="
+              t(
+                'form.promptPlaceholder',
+                '描述你想生成的画面，也可以只选择预设或人设。',
+              )
+            "
             rows="6"
             auto-grow
             variant="outlined"
@@ -30,28 +38,27 @@
           />
         </ConfigField>
 
-        <ParameterFields v-model="overrides" :negative="options.negative_prompt" />
-        <details v-if="Object.keys(options.parameters).length">
-          <summary>高级参数</summary>
-          <ParameterFields v-model="overrides" :specs="options.parameters" />
-        </details>
-        <p v-if="options.max_refs">已上传 {{uploads.length}} 张参考图，最多 {{options.max_refs}} 张（含模板）</p>
-        <p v-if="options.native && options.limits">宽高步进 {{options.limits.step_x}} × {{options.limits.step_y}}，最大 {{options.limits.max_width}} × {{options.limits.max_height}}，最多 {{options.limits.max_pixels}} 像素</p>
-        <FormField v-if="options.native" kind="text-field" v-model="form.pixels" label="原生尺寸（可选，例如 1024x1024）" hint="填写后优先使用像素尺寸" />
-        <v-switch v-if="options.edit" v-model="form.strictEdit" label="严格编辑底图" hide-details />
-        <v-switch v-if="options.gif" v-model="form.gif" label="生成 GIF 动图" hide-details />
-        <div class="params-grid">
+        <NegativePromptField
+          v-model="overrides.negative_prompt"
+          :disabled="negativeUnavailable"
+        />
+        <div class="params-grid" :class="{ 'with-pixels': options.native }">
           <ConfigField
             label=""
             :description="modelHint"
             class="params-grid__model"
           >
-            <ModelSelector v-model="form.model" :options="modelOptions" 
-              :placeholder="'跟随模板或默认模型 · '+inheritedModel" label="生成模型" />
+            <ModelSelector
+              v-model="form.model"
+              :options="modelOptions"
+              :placeholder="'跟随模板或默认模型 · ' + inheritedModel"
+              label="生成模型"
+            />
           </ConfigField>
 
           <ConfigField :label="t('form.imageCount', '生成数量')">
-            <FormField kind="text-field"
+            <FormField
+              kind="text-field"
               v-model.number="form.imageCount"
               type="number"
               :min="1"
@@ -64,12 +71,13 @@
 
           <ConfigField
             :label="t('form.aspectRatio', '宽高比')"
-            :disabled="!supportsAspectRatio"
+            :disabled="!supportsAspectRatio || !!form.pixels"
           >
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="form.aspectRatio"
               :items="aspectRatioOptions"
-              :disabled="!supportsAspectRatio"
+              :disabled="!supportsAspectRatio || !!form.pixels"
               variant="outlined"
               density="comfortable"
               hide-details
@@ -78,19 +86,42 @@
 
           <ConfigField
             :label="t('form.resolution', '分辨率')"
-            :disabled="!supportsResolution"
+            :disabled="!supportsResolution || !!form.pixels"
           >
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="form.resolution"
               :items="resolutionOptions"
-              :disabled="!supportsResolution"
+              :disabled="!supportsResolution || !!form.pixels"
               variant="outlined"
               density="comfortable"
               hide-details
             />
           </ConfigField>
+          <ConfigField
+            v-if="options.native"
+            label="原生尺寸"
+            :description="pixelHint"
+          >
+            <FormField
+              kind="text-field"
+              v-model="form.pixels"
+              placeholder="1024x1024"
+              aria-label="原生尺寸"
+              variant="outlined"
+              density="comfortable"
+              hide-details
+              clearable
+            />
+          </ConfigField>
         </div>
-
+        <details v-if="Object.keys(options.parameters).length">
+          <summary>高级参数</summary>
+          <ParameterFields v-model="overrides" :specs="options.parameters" />
+        </details>
+        <v-alert v-if="invalidParameters" type="warning" variant="tonal">{{
+          invalidParameters
+        }}</v-alert>
         <div class="tags-grid">
           <div>
             <div class="field-label">
@@ -106,7 +137,9 @@
                 :key="preset.name"
                 type="button"
                 class="tag-pill"
-                :class="{ 'tag-pill--active': selectedPresets.includes(preset.name) }"
+                :class="{
+                  'tag-pill--active': selectedPresets.includes(preset.name),
+                }"
                 :title="preset.summary"
                 @click="toggleSelection(selectedPresets, preset.name)"
               >
@@ -129,7 +162,9 @@
                 :key="persona.name"
                 type="button"
                 class="tag-pill"
-                :class="{ 'tag-pill--active': selectedPersonas.includes(persona.name) }"
+                :class="{
+                  'tag-pill--active': selectedPersonas.includes(persona.name),
+                }"
                 :title="persona.summary"
                 @click="toggleSelection(selectedPersonas, persona.name)"
               >
@@ -141,9 +176,32 @@
         </div>
 
         <div class="reference-section">
+          <div class="reference-controls">
+            <span class="field-label"
+              >参考图<span v-if="options.max_refs" class="field-hint"
+                >最多 {{ options.max_refs }} 张（含模板）</span
+              ></span
+            >
+            <v-checkbox
+              v-if="options.edit && supportsImageToImage"
+              v-model="form.strictEdit"
+              density="compact"
+              color="primary"
+              hide-details
+              label="严格编辑底图"
+            />
+            <v-checkbox
+              v-if="options.gif"
+              v-model="form.gif"
+              density="compact"
+              color="primary"
+              hide-details
+              label="生成 GIF 动图"
+            />
+          </div>
           <v-file-input
             v-model="pendingFiles"
-            :label="t('form.referenceImages', '参考图')"
+            label="上传参考图"
             :hint="referenceHint"
             :disabled="!supportsImageToImage || uploading"
             :loading="uploading"
@@ -208,7 +266,9 @@
       <section class="stat-card panel-card generate-queue-panel">
         <div class="card-head compact">
           <div class="queue-title-wrap">
-            <div class="section-title">{{ t("form.resultTitle", "本次生成") }}</div>
+            <div class="section-title">
+              {{ t("form.resultTitle", "本次生成") }}
+            </div>
             <span v-if="results.length" class="queue-count-pill">
               {{ results.length }}
             </span>
@@ -288,8 +348,8 @@
               class="mb-2"
             />
             <div class="mono result-task__stats">
-              {{ task.current_index || 0 }} / {{ task.requested_count || 1 }}
-              · {{ formatDuration(task.duration_seconds) }}
+              {{ task.current_index || 0 }} / {{ task.requested_count || 1 }} ·
+              {{ formatDuration(task.duration_seconds) }}
             </div>
 
             <v-alert
@@ -347,6 +407,11 @@ import {
   watch,
 } from "vue";
 import { apiGet, apiPost, downloadFile, uploadFile } from "../api";
+import {
+  requestOptions,
+  parameterError,
+} from "../composables/requestOptions.mjs";
+import NegativePromptField from "../components/common/NegativePromptField.vue";
 import ParameterFields from "../components/schema/ParameterFields.vue";
 import ConfigField from "../components/config/ConfigField.vue";
 import { t } from "../i18n";
@@ -372,7 +437,9 @@ const notify = inject("notify", () => {});
 const { cache, loadPreview } = usePreview();
 
 const form = reactive({
-  prompt: "",pixels:"",strictEdit:false,
+  prompt: "",
+  pixels: "",
+  strictEdit: false,
   gif: false,
   model: "",
   imageCount: 1,
@@ -380,8 +447,12 @@ const form = reactive({
   resolution: "",
 });
 
-const selectedPresets = ref(props.initialTemplate?.kind === "preset" ? [props.initialTemplate.name] : []);
-const selectedPersonas = ref(props.initialTemplate?.kind === "persona" ? [props.initialTemplate.name] : []);
+const selectedPresets = ref(
+  props.initialTemplate?.kind === "preset" ? [props.initialTemplate.name] : [],
+);
+const selectedPersonas = ref(
+  props.initialTemplate?.kind === "persona" ? [props.initialTemplate.name] : [],
+);
 const pendingFiles = ref([]);
 const uploads = ref([]);
 const uploading = ref(false);
@@ -421,58 +492,70 @@ const inheritedModelLabel = computed(() => {
   const key = inheritedModel.value;
   if (!key) return "未配置";
   const state = props.pluginState || {};
-  return (
-    state.routes?.[key]?.display_name ||
-    state.model_names?.[key] ||
-    key
-  );
-});
-
-const selectedModelCapabilities = computed(() => {
-  const key = form.model || inheritedModel.value;
-  const state = props.pluginState || {};
-  const caps = state.model_capabilities || {};
-  if (caps[key]) return caps[key];
-  const matches = Object.entries(state.model_channels || {})
-    .filter(
-      ([, id]) =>
-        id.toLowerCase() === key.toLowerCase() || Boolean(state.routes?.[key]),
-    )
-    .map(([channel]) => caps[channel])
-    .filter(Boolean);
-  if (!matches.length) return state;
-  return Object.fromEntries(
-    Object.keys(matches[0]).map((field) => [
-      field,
-      matches.some((c) => c[field]),
-    ]),
-  );
+  return state.routes?.[key]?.display_name || state.model_names?.[key] || key;
 });
 
 const supportsAspectRatio = computed(
-  () => selectedModelCapabilities.value?.supports_aspect_ratio !== false,
+  () => options.value.supports_ratio !== false,
 );
 const supportsResolution = computed(
-  () => selectedModelCapabilities.value?.supports_resolution !== false,
+  () => options.value.supports_resolution !== false,
 );
 const supportsImageToImage = computed(
-  () => selectedModelCapabilities.value?.supports_image_to_image !== false,
+  () => options.value.supports_image_to_image !== false,
 );
 
-const overrides=ref({});
-import { requestOptions } from "../composables/requestOptions.mjs";
-const options = computed(() => requestOptions(props.pluginState || {}, form.model || inheritedModel.value));
-watch(()=>form.model||inheritedModel.value,()=>{
- const removed=[];
- for(const key of Object.keys(overrides.value)){
-   if(key==="negative_prompt"?options.value.negative_prompt:Object.hasOwn(options.value.parameters,key))continue;
-   removed.push(key);delete overrides.value[key];
- }
- if(form.strictEdit&&!options.value.edit){form.strictEdit=false;removed.push("严格编辑")}
- if(form.gif&&!options.value.gif){form.gif=false;removed.push("GIF")}
- if(form.pixels&&!options.value.native){form.pixels="";removed.push("原生尺寸")}
- if(removed.length)notify("当前模型不支持，已取消覆盖："+removed.join("、"));
-},{flush:"sync"});
+const overrides = ref({});
+const options = computed(() =>
+  requestOptions(props.pluginState || {}, form.model || inheritedModel.value),
+);
+const invalidParameters = computed(() =>
+  parameterError(props.pluginState, options.value, overrides.value),
+);
+const negativeUnavailable = computed(
+  () =>
+    !!(form.model || inheritedModel.value) &&
+    !options.value.negative_prompt &&
+    Object.keys(props.pluginState?.request_options || {}).length > 0,
+);
+const pixelHint = computed(() => {
+  const limits = options.value.limits;
+  return (
+    "填写宽x高后优先使用像素尺寸，清空后恢复宽高比和分辨率。" +
+    (limits
+      ? `宽高步进 ${limits.step_x} × ${limits.step_y}，最多 ${limits.max_pixels} 像素。`
+      : "")
+  );
+});
+watch(
+  () => form.model || inheritedModel.value,
+  () => {
+    const removed = [];
+    for (const key of Object.keys(overrides.value)) {
+      if (key === "negative_prompt") {
+        if (!negativeUnavailable.value || overrides.value[key] == null)
+          continue;
+      } else if (Object.hasOwn(options.value.parameters, key)) continue;
+      removed.push(key);
+      delete overrides.value[key];
+    }
+    if (form.strictEdit && !options.value.edit) {
+      form.strictEdit = false;
+      removed.push("严格编辑");
+    }
+    if (form.gif && !options.value.gif) {
+      form.gif = false;
+      removed.push("GIF");
+    }
+    if (form.pixels && !options.value.native) {
+      form.pixels = "";
+      removed.push("原生尺寸");
+    }
+    if (removed.length)
+      notify("当前模型不支持，已取消覆盖：" + removed.join("、"));
+  },
+  { flush: "sync" },
+);
 const modelOptions = computed(() => {
   const state = props.pluginState || {};
   const channels =
@@ -542,12 +625,16 @@ const resolutionOptions = computed(() => [
 
 const referenceHint = computed(() =>
   supportsImageToImage.value
-    ? t("form.referenceHint", "支持 jpg/png/webp/gif/heic/heif，按配置限制大小。")
+    ? t(
+        "form.referenceHint",
+        "支持 jpg/png/webp/gif/heic/heif，按配置限制大小。",
+      )
     : t("form.referenceUnsupported", "当前适配器未声明图生图能力。"),
 );
 
 const canSubmit = computed(
   () =>
+    !invalidParameters.value &&
     !submitting.value &&
     !uploading.value &&
     (form.prompt.trim().length > 0 ||
@@ -598,9 +685,7 @@ function releaseUploadPreviews(items) {
 }
 
 function removeUpload(token) {
-  releaseUploadPreviews(
-    uploads.value.filter((item) => item.token === token),
-  );
+  releaseUploadPreviews(uploads.value.filter((item) => item.token === token));
   uploads.value = uploads.value.filter((item) => item.token !== token);
 }
 
@@ -610,15 +695,18 @@ async function submit() {
   }
   submitting.value = true;
   try {
-    const {negative_prompt,...parameters}=overrides.value;
+    const { negative_prompt, ...parameters } = overrides.value;
     const result = await apiPost("page/generate", {
-      negative_prompt,parameters,pixels:form.pixels.trim(),strict_edit:form.strictEdit,
+      negative_prompt: negativeUnavailable.value ? undefined : negative_prompt,
+      parameters,
+      pixels: form.pixels?.trim() || "",
+      strict_edit: form.strictEdit,
       prompt: form.prompt.trim(),
       gif: form.gif,
       model: form.model || "",
       image_count: form.imageCount || 1,
-      aspect_ratio: form.aspectRatio || undefined,
-      resolution: form.resolution || undefined,
+      aspect_ratio: form.pixels ? undefined : form.aspectRatio || undefined,
+      resolution: form.pixels ? undefined : form.resolution || undefined,
       presets: selectedPresets.value,
       personas: selectedPersonas.value,
       reference_tokens: uploads.value.map((item) => item.token),
@@ -636,7 +724,10 @@ async function submit() {
     }
     notify(t("message.taskSubmitted", "任务已提交"));
     form.prompt = "";
-    form.gif = false;overrides.value={};form.pixels="";form.strictEdit=false;
+    form.gif = false;
+    overrides.value = {};
+    form.pixels = "";
+    form.strictEdit = false;
     releaseUploadPreviews(uploads.value);
     uploads.value = [];
     selectedPresets.value = [];
@@ -756,18 +847,23 @@ watch(
       return;
     }
     formInitialized = true;
-    const history=props.initialTemplate?.task;
-    if(history){
-      form.model=history.model;
-      form.prompt=history.prompt;
-      form.gif=!!history.gif;
-      form.strictEdit=!!history.strict_edit;
-      form.pixels=history.pixels||"";
-      form.aspectRatio=history.aspect_ratio||"";
-      form.resolution=history.resolution||"";
-      form.imageCount=history.requested_count||1;
-      overrides.value={...history.parameters,...(history.negative_prompt!=null?{negative_prompt:history.negative_prompt}:{})};
-      if(history.reference_image_count) notify("请重新添加参考图后提交");
+    const history = props.initialTemplate?.task;
+    if (history) {
+      form.model = history.model;
+      form.prompt = history.prompt;
+      form.gif = !!history.gif;
+      form.strictEdit = !!history.strict_edit;
+      form.pixels = history.pixels || "";
+      form.aspectRatio = history.aspect_ratio || "";
+      form.resolution = history.resolution || "";
+      form.imageCount = history.requested_count || 1;
+      overrides.value = {
+        ...history.parameters,
+        ...(history.negative_prompt != null
+          ? { negative_prompt: history.negative_prompt }
+          : {}),
+      };
+      if (history.reference_image_count) notify("请重新添加参考图后提交");
       return;
     }
     form.model = "";
@@ -845,7 +941,6 @@ onBeforeUnmount(() => {
   padding-right: 6px;
 }
 
-
 .form-stack {
   display: flex;
   flex-direction: column;
@@ -856,9 +951,32 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
   gap: 12px;
-  align-items: start;
+  align-items: end;
 }
 
+.params-grid.with-pixels {
+  grid-template-columns: minmax(0, 1.9fr) repeat(3, minmax(0, 1fr)) minmax(
+      118px,
+      1.1fr
+    );
+}
+.reference-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 10px;
+}
+.reference-controls .field-label {
+  margin: 0 auto 0 0;
+}
+.reference-controls .v-checkbox {
+  flex: 0 0 auto;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 .tags-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1102,12 +1220,17 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 720px) {
-  .params-grid {
+  .params-grid,
+  .params-grid.with-pixels {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .params-grid__model {
     grid-column: 1 / -1;
+  }
+  .params-grid.with-pixels > :last-child {
+    grid-column: 2;
+    grid-row: 2;
   }
 
   .tags-grid {

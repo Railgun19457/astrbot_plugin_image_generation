@@ -32,7 +32,7 @@ from ..shared.types import (
     GenerationResult,
     ImageCapability,
 )
-from .retry import RETRY_KINDS, classify, failure_kind, retry_delay
+from .retry import classify, failure_kind, retry_delay
 from .runtime import AttemptRuntime
 
 DEBUG_JSON_STRING_LIMIT = 1000
@@ -433,9 +433,10 @@ class BaseImageAdapter(abc.ABC):
                 f"{prefix} 生图请求尝试失败 ({attempt + 1}/{self.max_retry_attempts}): "
                 f"{safe_log_text(last_error, 200)}"
             )
-            if not attempt_result.retryable or failure_kind(
-                attempt_result
-            ) not in self.config.extra.get("_retry_errors", RETRY_KINDS):
+            if (
+                not attempt_result.retryable
+                or failure_kind(attempt_result) not in self.config.retry_errors
+            ):
                 logger.warning(
                     f"{prefix} 生图请求错误不可重试，停止重试: "
                     + format_cn_log_fields(
@@ -449,7 +450,7 @@ class BaseImageAdapter(abc.ABC):
                 return attempt_result
             if attempt < self.max_retry_attempts - 1:
                 rotate, delay = retry_delay(
-                    self.config.extra, attempt + 1, len(self.api_keys)
+                    self.config.schedule, attempt + 1, len(self.api_keys)
                 )
                 if rotate:
                     self._rotate_api_key()

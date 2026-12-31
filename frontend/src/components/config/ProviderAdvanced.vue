@@ -1,20 +1,9 @@
 <template>
-  <section class="stat-card panel-card">
-    <h3 class="section-title mb-3">连接与调度</h3>
-    <p v-if="!policy.retry" class="mb-2">
-      该协议限制每张图只提交一次，禁止自动重试。
+  <details class="stat-card panel-card">
+    <summary class="section-title">请求调度与模型发现</summary>
+    <p v-if="!policy.retry" class="mt-3 text-body-2">
+      此协议每张图最多提交一次。
     </p>
-    <div class="advanced-grid">
-      <v-switch
-        v-for="(title, key) in permissions"
-        :key="key"
-        :label="title"
-        hide-details
-        :disabled="!policy[key]"
-        :model-value="policy[key] && form.execution?.[key] !== false"
-        @update:model-value="setPermission(key, $event)"
-      />
-    </div>
     <div class="advanced-grid">
       <ConfigField
         v-for="item in schedule"
@@ -39,7 +28,7 @@
       placeholder="使用协议默认地址"
       class="mt-4"
     />
-  </section>
+  </details>
 </template>
 
 <script setup>
@@ -47,20 +36,6 @@ import { computed } from "vue";
 import ConfigField from "./ConfigField.vue";
 
 const props = defineProps({ form: Object, policy: Object });
-const permissions = {
-  retry: "原地重试",
-  cross_channel: "跨渠道重试",
-  fallback: "备用模型回退",
-  target: "作为回退目标",
-  resume: "重载后重新提交",
-};
-function setPermission(key, enabled) {
-  const next = { ...props.form.execution };
-  if (enabled) delete next[key];
-  else next[key] = false;
-  if (Object.keys(next).length) props.form.execution = next;
-  else delete props.form.execution;
-}
 function parseDiscovery(raw) {
   try {
     const parsed = JSON.parse(raw || "{}");
@@ -128,7 +103,11 @@ const schedule = computed(() =>
 );
 </script>
 <style scoped>
+summary {
+  cursor: pointer;
+}
 .advanced-grid {
+  margin-top: 16px;
   display: grid;
   gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));

@@ -23,9 +23,9 @@ from .auto.validation import PREFIX
 from .catalog import (
     AUTO,
     channels,
-    incompatible,
 )
 from .policy import route_id
+from .requirements import RequestRequirements
 
 LOG = log_prefix("Routing")
 
@@ -107,7 +107,7 @@ class SessionRouter:
         unified_msg_origin: str | None = None,
         *,
         requested_model: str | None = None,
-        requirements: dict | None = None,
+        requirements: RequestRequirements | None = None,
     ) -> tuple[ImageGenerator, str]:
         """Select a generator for a new request and validate its credentials.
 
@@ -129,7 +129,7 @@ class SessionRouter:
             if key and key not in self.config_manager.available_models:
                 continue
             if key and requirements is not None:
-                mismatch = incompatible(catalog[key], **requirements)
+                mismatch = requirements.incompatible(catalog[key])
                 if mismatch:
                     reason = mismatch
                     continue

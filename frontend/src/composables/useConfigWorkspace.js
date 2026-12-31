@@ -1,4 +1,3 @@
-import { editorConfig } from "./providers.mjs";
 import { computed, ref } from "vue";
 import { shortcutDraft } from "../components/config/commands.mjs";
 import { copy, mergeLibrary } from "./configDraft.mjs";
@@ -32,7 +31,7 @@ export function useConfigWorkspace(loaded, library) {
 
   // The server fills all persisted defaults. Only editor-only fields belong here.
   function mergeConfig(raw) {
-    return { ...editorConfig(raw), shortcuts: (raw.shortcuts || []).map(shortcutDraft) };
+    return { ...raw, shortcuts: (raw.shortcuts || []).map(shortcutDraft) };
   }
 
   const changes = computed(() => {

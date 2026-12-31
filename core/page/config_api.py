@@ -17,7 +17,7 @@ from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..oauth.codex_oauth import validate_provider_id
 from ..shared.logging import log_prefix, safe_log_text
 from .model_fetcher import fetch_provider_models
-from .secrets import mask, restore
+from .secrets import mask, restore, token
 
 LOG = log_prefix("PageConfig")
 CONFIG_PREVIEW_MAX_BYTES = 12 * 1024 * 1024
@@ -255,7 +255,10 @@ class PageConfigMixin:
 
     async def _build_config_payload(self) -> dict[str, Any]:
         """Build the unified response payload for `GET/POST /page/config`."""
-        current_model = self.plugin.router.resolve_session_model()[0]
+        current_model = (
+            self.plugin.config_manager.default_choice
+            or self.plugin.router.resolve_session_model()[0]
+        )
         return {
             "schema_version": SETTINGS_VERSION,
             "config": self._raw_plugin_config(),
@@ -270,6 +273,31 @@ class PageConfigMixin:
     async def page_get_config(self):
         """Return full plugin configuration, schema, sessions, and providers."""
         return json_response(await self._build_config_payload())
+
+    async def page_reveal_keys(self):
+        """Resolve only the masked keys displayed by this provider editor."""
+        body = await request.json(default={})
+        refs = body.get("refs") if isinstance(body, dict) else None
+        if (
+            not isinstance(refs, list)
+            or not refs
+            or not all(isinstance(r, str) for r in refs)
+        ):
+            return error_response("密钥引用无效", status_code=400)
+        for provider in self.plugin.config_manager.export_full_config()["providers"]:
+            if provider["id"] != body.get("id"):
+                continue
+            keys = {
+                token(provider["id"], key): key
+                for key in provider["config"].get("api_keys", [])
+            }
+            if all(ref in keys for ref in refs):
+                return json_response(
+                    {"keys": {ref: keys[ref] for ref in refs}},
+                    headers={"Cache-Control": "no-store"},
+                )
+            break
+        return error_response("密钥已变化，请刷新页面", status_code=409)
 
     async def page_save_config(self):
         """Validate, save, and hot-apply plugin configuration from Page."""

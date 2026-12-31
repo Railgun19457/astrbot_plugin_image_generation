@@ -60,14 +60,16 @@ def migrate(directory: Path, panel=None):
                 else tasks.upgrade(data)
             )
         if schema is config:
-            if version < 2:
+            legacy_format = version < 2
+            if legacy_format:
                 legacy_settings = data
                 data = v2.upgrade(data)
-                changes.append((path, original, data))
-            validate_settings(data)
-            settings = data
-            if version < 2:
+            if legacy_format or v2.normalize_specs(data):
                 v2.preflight(data, directory)
+                changes.append((path, original, data))
+            else:
+                validate_settings(data)
+            settings = data
         else:
             tasks.validate(data)
             if version < 2:

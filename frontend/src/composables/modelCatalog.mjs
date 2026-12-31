@@ -14,27 +14,32 @@ export function modelGroups(config) {
   }
   for (const id of Object.keys(config.models || {})) ensure(id);
   for (const provider of config.providers || []) {
-    for (const upstream of provider.available_models || []) {
+    for (const model of provider.models) {
+      const { id: upstream, capabilities: row } = model;
       const key = provider.name + "/" + upstream;
-      const row = provider.model_profiles?.[upstream] || {};
+
       const remote =
-        provider.model_cache?.find((m) => m.id === upstream)?.capabilities ||
-        {};
+        provider.config.model_cache?.find((m) => m.id === upstream)
+          ?.capabilities || {};
       const logicalId = row.logical_id?.trim() || upstream;
       const group = ensure(logicalId);
       group.channels.push({
         key,
         provider,
         upstream,
+        model,
         row,
         priority: row.priority ?? remote.priority ?? 0,
-        enabled: provider.enabled!==false && (row.enabled ?? remote.enabled ?? true),
+        enabled:
+          provider.enabled !== false &&
+          (model.enabled ?? remote.enabled ?? true),
       });
     }
   }
   for (const group of groups.values()) {
     group.channels.sort((a, b) => b.priority - a.priority);
-    group.defaults = config.models?.[group.id] || modelMap.get(fold(group.id)) || {};
+    group.defaults =
+      config.models?.[group.id] || modelMap.get(fold(group.id)) || {};
   }
   return [...groups.values()];
 }
@@ -50,7 +55,10 @@ export function modelOptions(config, exactOnly = false) {
     numeric: true,
     sensitivity: "base",
   });
-  const norm = (s) => String(s || "").replace(/[\s_-]+/g, " ").trim();
+  const norm = (s) =>
+    String(s || "")
+      .replace(/[\s_-]+/g, " ")
+      .trim();
   const providerOrder = new Map(
     (config.providers || []).map((p, i) => [p.name, i]),
   );
@@ -155,10 +163,7 @@ export function moveChannel(group, index, offset) {
   const rows = [...group.channels];
   rows.splice(index + offset, 0, ...rows.splice(index, 1));
   const top = Math.max(rows.length, ...rows.map((c) => c.priority));
-  rows.forEach(({ provider, upstream, row }, i) => {
-    provider.model_profiles = {
-      ...provider.model_profiles,
-      [upstream]: { ...row, priority: top - i },
-    };
+  rows.forEach(({ row }, i) => {
+    row.priority = top - i;
   });
 }

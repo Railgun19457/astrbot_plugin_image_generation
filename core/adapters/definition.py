@@ -18,18 +18,6 @@ class ExecutionPolicy:
     target: bool = True
     resume: bool = True
 
-    def restrict(self, overrides):
-        if (
-            not isinstance(overrides, dict)
-            or overrides.keys() - vars(self).keys()
-            or any(type(v) is not bool for v in overrides.values())
-        ):
-            raise ValueError("执行策略无效")
-        return {
-            key: allowed and overrides.get(key, True)
-            for key, allowed in vars(self).items()
-        }
-
 
 @dataclass(frozen=True)
 class SizeConstraints:
@@ -72,6 +60,7 @@ class AdapterDefinition:
     sizes: SizeConstraints = SizeConstraints()
     resolve_size: Callable | None = None
     validate_parameters: Callable | None = None
+    validate_config: Callable | None = None
     describe: Callable = lambda config, model: {}
 
     @cached_property

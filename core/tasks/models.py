@@ -7,6 +7,8 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from ..shared.types import ResolvedRequest
+
 if TYPE_CHECKING:
     from ..adapters.generator import ImageGenerator
 
@@ -201,7 +203,7 @@ class GenerationTask:
     resolution: str
     conversation_id: str = ""
     model: str = ""
-    native_size: str = ""
+    primary: ResolvedRequest | None = None
     provider_id: str = ""
     model_locked: bool = False
     route_scope: str = "configured"
@@ -252,8 +254,6 @@ class GenerationTask:
     auto_send: bool = True
     negative_prompt: str | None = None
     parameters: dict = field(default_factory=dict)
-    effective_negative_prompt: str | None = None
-    effective_parameters: dict = field(default_factory=dict)
     gif_requested: bool = False
     reference_image_paths: list[str] = field(default_factory=list)
     wakeup_meta: dict[str, Any] = field(default_factory=dict)
@@ -262,6 +262,19 @@ class GenerationTask:
     delivery_receipts: list[DeliveryReceipt] = field(default_factory=list)
     sending_paths: list[str] = field(default_factory=list)
     used_models: list[str] = field(default_factory=list)
+
+    @property
+    def effective(self) -> ResolvedRequest:
+        """Summarize the first successful output in request order, never a failed primary."""
+        for index in sorted(self.items):
+            for attempt in self.items[index].attempts:
+                if attempt.state == "succeeded":
+                    return ResolvedRequest(
+                        attempt.native_size, attempt.negative_prompt, attempt.parameters
+                    )
+        return self.primary or ResolvedRequest(
+            self.requested_pixels, self.negative_prompt, self.parameters
+        )
 
     @property
     def delivery_mode(self) -> str:

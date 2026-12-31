@@ -4,7 +4,13 @@
       <div>
         <h2 class="section-title">{{ t("tasks.title", "任务队列") }}</h2>
         <div class="section-subtitle">
-          {{ t("tasks.count", "共 {total} 条，当前第 {page}/{pages} 页", countText) }}
+          {{
+            t(
+              "tasks.count",
+              "共 {total} 条，当前第 {page}/{pages} 页",
+              countText,
+            )
+          }}
         </div>
       </div>
       <div class="range-switch" role="group">
@@ -25,9 +31,15 @@
       <div class="tasks-list-slot">
         <section class="stat-card panel-card tasks-list-panel">
           <div class="filter-grid">
-            <FormField kind="text-field"
+            <FormField
+              kind="text-field"
               v-model="filters.keyword"
-              :placeholder="t('tasks.keywordPlaceholder', '任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO')"
+              :placeholder="
+                t(
+                  'tasks.keywordPlaceholder',
+                  '任务 ID / 提示词 / 预设 / 人设 / 模型 / UMO',
+                )
+              "
               density="compact"
               variant="outlined"
               hide-details
@@ -36,7 +48,8 @@
               class="filter-keyword"
               @update:model-value="debouncedReload"
             />
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="filters.source"
               :items="sourceOptions"
               density="compact"
@@ -44,7 +57,8 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="filters.model"
               :items="modelOptions"
               density="compact"
@@ -52,7 +66,8 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="filters.days"
               :items="dayOptions"
               density="compact"
@@ -60,7 +75,8 @@
               hide-details
               @update:model-value="reload(true)"
             />
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="filters.limit"
               :items="[10, 30, 50, 100]"
               density="compact"
@@ -72,7 +88,19 @@
 
           <div class="task-list stats-scroll">
             <div v-if="!tasks.length">
-              <EmptyState :loading="loading" :filtered="!!(filters.keyword || filters.model || filters.days || filters.source || filters.status!=='all')" :text="t('tasks.empty','暂无任务')" />
+              <EmptyState
+                :loading="loading"
+                :filtered="
+                  !!(
+                    filters.keyword ||
+                    filters.model ||
+                    filters.days ||
+                    filters.source ||
+                    filters.status !== 'all'
+                  )
+                "
+                :text="t('tasks.empty', '暂无任务')"
+              />
             </div>
             <div v-else class="task-rows">
               <button
@@ -174,7 +202,9 @@
             class="section-subtitle"
           >
             远端 #{{ index }} · {{ job.stage }}
-            <span v-if="job.position != null"> · 排队位置 {{ job.position }}</span>
+            <span v-if="job.position != null">
+              · 排队位置 {{ job.position }}</span
+            >
             <span v-if="job.progress != null"> · 进度 {{ job.progress }}</span>
             <span v-if="job.eta != null"> · 预计剩余 {{ job.eta }} 秒</span>
           </div>
@@ -188,14 +218,21 @@
             {{ t("detail.emptyTitle", "选择一个任务查看详情") }}
           </div>
           <div class="detail-empty__desc">
-            {{ t("detail.emptyDescription", "任务结果、错误信息和下载入口会显示在这里。") }}
+            {{
+              t(
+                "detail.emptyDescription",
+                "任务结果、错误信息和下载入口会显示在这里。",
+              )
+            }}
           </div>
         </div>
 
         <div v-else class="detail-body">
           <div class="detail-head">
             <span class="mono detail-id">{{ detail.task_id }}</span>
-            <span class="detail-time">{{ formatDateTime(detail.created_at) }}</span>
+            <span class="detail-time">{{
+              formatDateTime(detail.created_at)
+            }}</span>
           </div>
 
           <div class="prompt-block">
@@ -217,20 +254,46 @@
                   : t("detail.expandPrompt", "展开完整提示词")
               }}
             </v-btn>
-            <p v-if="detail.effective_negative_prompt!=null">负面提示词 · {{ detail.effective_negative_prompt || '已清空' }}</p>
+            <template v-if="taskNegative != null">
+              <div class="prompt-label mt-3">负面提示词</div>
+              <div class="prompt-text">{{ taskNegative || "已清空" }}</div>
+            </template>
             <p v-if="detail.native_size">请求尺寸 · {{ detail.native_size }}</p>
             <template v-for="item in detail.items" :key="item.index">
-              <div v-for="(attempt,index) in item.attempts" :key="index">
-                <span>{{attempt.model}} · {{attempt.state}}</span>
-                <span v-if="attempt.output_sizes?.length"> · 实际出图 {{attempt.output_sizes.join('、')}}</span>
-                <span v-if="attempt.negative_prompt!=null"> · 负面提示词 {{attempt.negative_prompt||'已清空'}}</span>
-                <span v-for="(v,k) in attempt.parameters" :key="k"> · {{k}} {{v}}</span>
+              <div v-for="(attempt, index) in item.attempts" :key="index">
+                <span>{{ attempt.model }} · {{ attempt.state }}</span>
+                <span v-if="attempt.output_sizes?.length">
+                  · 实际出图 {{ attempt.output_sizes.join("、") }}</span
+                >
+                <span
+                  v-if="
+                    attempt.negative_prompt != null &&
+                    attempt.negative_prompt !== taskNegative
+                  "
+                >
+                  · 负面提示词 {{ attempt.negative_prompt || "已清空" }}</span
+                >
+                <span v-for="(v, k) in attempt.parameters" :key="k">
+                  · {{ k }} {{ v }}</span
+                >
               </div>
             </template>
-            <p v-for="(value,key) in detail.effective_parameters" :key="key">{{ key }} · {{ value }}</p>
-            <v-btn v-if="!promptSummaryOnly" variant="text" @click="emit('generate',detail)">带入生成页</v-btn>
+            <p v-for="(value, key) in detail.effective_parameters" :key="key">
+              {{ key }} · {{ value }}
+            </p>
+            <v-btn
+              v-if="!promptSummaryOnly"
+              variant="text"
+              @click="emit('generate', detail)"
+              >带入生成页</v-btn
+            >
             <div v-if="promptSummaryOnly" class="detail-note mt-1">
-              {{ t("detail.promptNotStored", "历史记录未保存完整提示词，仅能显示摘要") }}
+              {{
+                t(
+                  "detail.promptNotStored",
+                  "历史记录未保存完整提示词，仅能显示摘要",
+                )
+              }}
             </div>
           </div>
 
@@ -245,50 +308,84 @@
 
           <div class="detail-meta-grid">
             <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.model", "模型") }}</div>
+              <div class="detail-meta__label">
+                {{ t("detail.model", "模型") }}
+              </div>
               <div class="detail-meta__value">{{ detail.model || "--" }}</div>
             </div>
             <div v-if="detail.route_id" class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.route", "自动路由") }}</div>
-              <div class="detail-meta__value mono">@route/{{ detail.route_id }}</div>
+              <div class="detail-meta__label">
+                {{ t("detail.route", "自动路由") }}
+              </div>
+              <div class="detail-meta__value mono">
+                @route/{{ detail.route_id }}
+              </div>
             </div>
             <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.source", "任务来源") }}</div>
+              <div class="detail-meta__label">
+                {{ t("detail.source", "任务来源") }}
+              </div>
               <div class="detail-meta__value">{{ detail.source || "--" }}</div>
             </div>
             <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.duration", "耗时") }}</div>
+              <div class="detail-meta__label">
+                {{ t("detail.duration", "耗时") }}
+              </div>
               <div class="detail-meta__value">
                 {{ formatDuration(detail.duration_seconds) }}
               </div>
             </div>
             <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("form.aspectRatio", "宽高比") }}</div>
-              <div class="detail-meta__value">{{ detail.aspect_ratio || "--" }}</div>
-            </div>
-            <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("form.resolution", "分辨率") }}</div>
-              <div class="detail-meta__value">{{ detail.resolution || "--" }}</div>
-            </div>
-            <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.requested", "请求数量") }}</div>
+              <div class="detail-meta__label">
+                {{ t("form.aspectRatio", "宽高比") }}
+              </div>
               <div class="detail-meta__value">
-                {{ detail.result_count || 0 }} / {{ detail.requested_count || 0 }}
+                {{ detail.aspect_ratio || "--" }}
               </div>
             </div>
             <div class="detail-meta">
-              <div class="detail-meta__label">{{ t("detail.references", "参考图") }}</div>
-              <div class="detail-meta__value">{{ detail.reference_image_count || 0 }}</div>
+              <div class="detail-meta__label">
+                {{ t("form.resolution", "分辨率") }}
+              </div>
+              <div class="detail-meta__value">
+                {{ detail.resolution || "--" }}
+              </div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">
+                {{ t("detail.requested", "请求数量") }}
+              </div>
+              <div class="detail-meta__value">
+                {{ detail.result_count || 0 }} /
+                {{ detail.requested_count || 0 }}
+              </div>
+            </div>
+            <div class="detail-meta">
+              <div class="detail-meta__label">
+                {{ t("detail.references", "参考图") }}
+              </div>
+              <div class="detail-meta__value">
+                {{ detail.reference_image_count || 0 }}
+              </div>
             </div>
             <div class="detail-meta detail-meta--wide">
-              <div class="detail-meta__label">{{ t("detail.userOrigin", "用户 UMO") }}</div>
+              <div class="detail-meta__label">
+                {{ t("detail.userOrigin", "用户 UMO") }}
+              </div>
               <div class="detail-meta__value mono">
                 {{ detail.unified_msg_origin || "--" }}
               </div>
             </div>
-            <div v-if="detail.template_summary" class="detail-meta detail-meta--wide">
-              <div class="detail-meta__label">{{ t("detail.template", "模板") }}</div>
-              <div class="detail-meta__value">{{ detail.template_summary }}</div>
+            <div
+              v-if="detail.template_summary"
+              class="detail-meta detail-meta--wide"
+            >
+              <div class="detail-meta__label">
+                {{ t("detail.template", "模板") }}
+              </div>
+              <div class="detail-meta__value">
+                {{ detail.template_summary }}
+              </div>
             </div>
           </div>
 
@@ -383,7 +480,9 @@
                   <tr>
                     <th class="text-left">#</th>
                     <th class="text-left">{{ t("detail.items", "子任务") }}</th>
-                    <th class="text-left">{{ t("detail.results", "生成结果") }}</th>
+                    <th class="text-left">
+                      {{ t("detail.results", "生成结果") }}
+                    </th>
                     <th class="text-left">{{ t("detail.error", "错误") }}</th>
                   </tr>
                 </thead>
@@ -408,7 +507,9 @@
                       <template v-else>
                         <span
                           class="error-text"
-                          :class="{ 'error-text--clamped': !itemExpanded[item.index] }"
+                          :class="{
+                            'error-text--clamped': !itemExpanded[item.index],
+                          }"
                         >
                           {{ item.error }}
                         </span>
@@ -418,7 +519,9 @@
                           size="x-small"
                           color="primary"
                           class="px-1"
-                          @click="itemExpanded[item.index] = !itemExpanded[item.index]"
+                          @click="
+                            itemExpanded[item.index] = !itemExpanded[item.index]
+                          "
                         >
                           {{
                             itemExpanded[item.index]
@@ -477,7 +580,7 @@ const props = defineProps({
   pendingTaskId: { type: String, default: "" },
 });
 
-const emit = defineEmits(["consumePendingTask","generate"]);
+const emit = defineEmits(["consumePendingTask", "generate"]);
 const notify = inject("notify", () => {});
 const { cache, loadPreview } = usePreview();
 
@@ -555,6 +658,10 @@ const PROMPT_PREVIEW_CHARS = 160;
 
 // The stored summary is a truncated one-liner (and can be longer than a short
 // prompt), so the preview is always derived from the prompt itself.
+const taskNegative = computed(
+  () =>
+    detail.value?.effective_negative_prompt ?? detail.value?.negative_prompt,
+);
 const promptText = computed(() =>
   (detail.value?.prompt || detail.value?.prompt_summary || "").trim(),
 );

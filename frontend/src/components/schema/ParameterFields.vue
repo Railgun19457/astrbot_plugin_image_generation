@@ -28,6 +28,7 @@ function update(key, value) {
 function toggle(key, meta, enabled) {
   const initial =
     meta.default ??
+    (meta.type !== "list" ? meta.options?.[0] : undefined) ??
     (meta.type === "bool"
       ? false
       : meta.type === "list"

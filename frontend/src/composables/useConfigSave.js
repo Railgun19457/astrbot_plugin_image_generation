@@ -1,16 +1,17 @@
-import { providerSettings } from "./providers.mjs";
 import { apiGet, apiPost } from "../api";
 import { review } from "../components/config/merge.mjs";
 
 export function useConfigSave(conflicts, mergeConfig) {
   return async function saveSections(payload) {
     let body = JSON.parse(
-      JSON.stringify({ ...payload, schema_version: 2, resolve_conflicts: true }),
+      JSON.stringify({
+        ...payload,
+        schema_version: 2,
+        resolve_conflicts: true,
+      }),
     );
     while (true) {
-      const configPayload={...body.config};
-      if(configPayload.providers) configPayload.providers=configPayload.providers.map(providerSettings);
-      const result = await apiPost("page/config/save", {...body,config:configPayload});
+      const result = await apiPost("page/config/save", body);
       if (!result.conflict) return result;
       const latest = result.config;
       const base = Object.fromEntries(
@@ -35,8 +36,8 @@ export function useConfigSave(conflicts, mergeConfig) {
       const logicalNames = new Set([
         ...Object.keys(config.models || {}).map((k) => k.toLowerCase()),
         ...(config.providers || []).flatMap((p) =>
-          (p.available_models || []).map((id) =>
-            (p.model_profiles?.[id]?.logical_id || id).trim().toLowerCase(),
+          p.models.map((m) =>
+            (m.capabilities.logical_id || m.id).trim().toLowerCase(),
           ),
         ),
       ]);

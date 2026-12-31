@@ -3,7 +3,7 @@
 import json
 import math
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any
@@ -56,15 +56,18 @@ def validate_value(path: str, meta: dict, value: Any) -> None:
         raise ValueError(f"{path}: expected {kind}")
     if kind in {"float", "int"}:
         limits = meta.get("slider", {}) | meta
-        if not math.isfinite(value) or not limits.get(
+        if (isinstance(value, float) and not math.isfinite(value)) or not limits.get(
             "min", -math.inf
         ) <= value <= limits.get("max", math.inf):
             raise ValueError(f"{path}: out of range")
         if "step" in limits:
             step = Decimal(str(limits["step"]))
             offset = Decimal(str(value)) - Decimal(str(limits.get("min", 0)))
-            if step <= 0 or offset % step:
-                raise ValueError(f"{path}: invalid step")
+            try:
+                if step <= 0 or offset % step:
+                    raise ValueError(f"{path}: invalid step")
+            except InvalidOperation as exc:
+                raise ValueError(f"{path}: invalid step") from exc
     if kind == "json":
         json.dumps(value, allow_nan=False)
     if kind in ("string", "text"):
@@ -167,11 +170,20 @@ def compile_fields(prefix, fields):
             if attr in field and field[attr] != val:
                 raise ValueError(f"{label}: {attr} 约束冲突")
             field[attr] = val
+        for attr in ("min", "max", "step"):
+            if attr in field:
+                number = field[attr]
+                if type(number) not in (int, float) or (
+                    type(number) is float and not math.isfinite(number)
+                ):
+                    raise ValueError(f"{label}: {attr} 必须为有限数值")
         if (
             field.get("min", -math.inf) > field.get("max", math.inf)
             or field.get("step", 1) <= 0
         ):
             raise ValueError(f"{label}: 无效范围")
+        if "options" in field and not isinstance(field["options"], list):
+            raise ValueError(f"{label}: options 必须为列表")
         if "options" in field and any(isinstance(o, dict) for o in field["options"]):
             opts = field["options"]
             field["labels"] = [
@@ -207,25 +219,61 @@ def compile_fields(prefix, fields):
             )
 
 
+PARAMETER_NAMES = {
+    "seed",
+    "steps",
+    "cfg_scale",
+    "sampler",
+    "scheduler",
+    "strength",
+    "quality",
+    "output_format",
+    "background",
+}
+
+
+def compile_parameters(prefix, specs, *, namespace=None):
+    """Use the same field rules for static schemas and Custom HTTP model specs."""
+    compile_fields(prefix, specs)
+    extra = "extra_" + (namespace + "_" if namespace else "")
+    for key, spec in specs.items():
+        if (
+            spec.get("secret")
+            or spec["type"] in {"file", "object", "template_list", "json"}
+            or (
+                key not in PARAMETER_NAMES
+                and not re.fullmatch(re.escape(extra) + r"[a-z0-9_]+", key)
+            )
+        ):
+            raise ValueError(f"{prefix}: 非法生成参数 {key}")
+        for flag in ("expose_to_llm", "allow_override"):
+            if flag in spec and type(spec[flag]) is not bool:
+                raise ValueError(f"{prefix}.{key}.{flag} 应为开关")
+
+
 def compile_schema(path: Path) -> dict[str, Any]:
     schema = json.loads(path.read_text(encoding="utf-8"))
     fields = schema.pop("fields")
     compile_fields(path.parent.name, fields)
+    for key, meta in fields.items():
+        if meta.get("scope", "adapter") not in {
+            "provider",
+            "connection",
+            "adapter",
+            "defaults",
+        } or meta.get("placement", "advanced") not in {
+            "basic",
+            "network",
+            "special",
+            "advanced",
+        }:
+            raise ValueError(f"{path}: {key} 字段归属或分组无效")
     parameters = schema.get("parameters", {})
-    compile_fields(path.parent.name + ".parameters", parameters)
-    for key, spec in parameters.items():
-        if (
-            key in fields
-            or spec.get("secret")
-            or spec["type"] in {"file", "object", "template_list", "json"}
-            or not re.fullmatch(
-                r"seed|steps|cfg_scale|sampler|scheduler|strength|quality|output_format|background|extra_"
-                + re.escape(path.parent.name)
-                + r"_[a-z0-9_]+",
-                key,
-            )
-        ):
-            raise ValueError(f"{path}: 非法生成参数 {key}")
+    if parameters.keys() & fields.keys():
+        raise ValueError(f"{path}: 配置与请求参数重名")
+    compile_parameters(
+        path.parent.name + ".parameters", parameters, namespace=path.parent.name
+    )
     seen = set()
     grouped = set()
     for section in schema.get("sections", []):

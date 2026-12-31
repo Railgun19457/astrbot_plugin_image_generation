@@ -3,26 +3,38 @@
     "description": "供应商名称",
     "hint": "用于显示和模型选择；格式为“供应商名称/模型名称”。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "scope": "provider",
+    "placement": "basic",
+    "required": true,
+    "placeholder": "填写供应商名称"
   },
   "base_url": {
     "description": "接口地址",
     "hint": "可选。留空使用适配器默认地址；也可填写兼容接口地址。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "scope": "connection",
+    "placement": "basic",
+    "placeholder": "填写接口地址"
   },
   "proxy": {
     "description": "代理地址",
     "hint": "可选，示例：http://127.0.0.1:7890。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "scope": "connection",
+    "placement": "network",
+    "placeholder": "例如 http://127.0.0.1:7890"
   },
   "api_keys": {
     "description": "API 密钥",
     "hint": "填写该供应商的 API Key 或 Token；可配置多个用于轮换。",
     "type": "list",
     "default": [],
-    "secret": true
+    "secret": true,
+    "scope": "connection",
+    "placement": "special"
   },
   "available_models": {
     "description": "可用模型列表",
@@ -32,7 +44,9 @@
       "gemini-3-pro-image-preview",
       "gemini-2.5-flash-image",
       "gemini-2.5-flash-image-preview"
-    ]
+    ],
+    "scope": "provider",
+    "placement": "special"
   },
   "capability_options": {
     "description": "模型能力",
@@ -49,7 +63,9 @@
       "图生图",
       "宽高比",
       "分辨率"
-    ]
+    ],
+    "scope": "connection",
+    "placement": "special"
   },
   "timeout": {
     "description": "超时时间覆盖（秒）",
@@ -60,7 +76,9 @@
       "max": 600,
       "step": 1
     },
-    "default": 0
+    "default": 0,
+    "scope": "connection",
+    "placement": "network"
   },
   "max_retry_attempts": {
     "description": "最多尝试次数覆盖（含首次）",
@@ -71,6 +89,9 @@
       "max": 10,
       "step": 1
     },
-    "default": 0
+    "default": 0,
+    "scope": "connection",
+    "placement": "network",
+    "requires_policy": "retry"
   }
 }

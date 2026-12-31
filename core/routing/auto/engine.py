@@ -3,7 +3,7 @@
 import random
 
 from ...shared.constants import UNSPECIFIED_OPTION
-from ..catalog import incompatible, route_keys
+from ..catalog import route_keys
 from .validation import BOOL, NUM
 
 
@@ -43,13 +43,14 @@ def match(t, s, b, q):
     ]
 
 
-def evaluate(route, catalog, q):
+def evaluate(route, catalog, requirements, context):
+    q = {**context, **vars(requirements)}
     nodes = {n["id"]: n for n in route["nodes"]}
     dest = {(e["source"], e["port"]): e["target"] for e in route["edges"]}
     key = next(k for k, n in nodes.items() if n["type"] == "start")
     trace = []
     skipped = []
-    refs = int(q.get("references", 0))
+    refs = requirements.references
     if refs < 0:
         raise ValueError("参考图数量不能为负")
 
@@ -57,18 +58,7 @@ def evaluate(route, catalog, q):
         for name in models:
             for k in route_keys(catalog, name):
                 p = catalog[k]
-                reason = incompatible(
-                    p,
-                    refs,
-                    q.get("gif", False),
-                    q.get("ratio", ""),
-                    q.get("resolution", ""),
-                    edit=q.get("edit", False),
-                    pixels=q.get("pixels", ""),
-                    negative_prompt=q.get("negative_prompt"),
-                    parameters=q.get("parameters", {}),
-                    llm=q.get("llm", False),
-                )
+                reason = requirements.incompatible(p)
                 if not reason:
                     reason = p.get("_unavailable", "")
                 if not reason:

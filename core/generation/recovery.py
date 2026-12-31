@@ -16,9 +16,7 @@ if TYPE_CHECKING:
 
 from astrbot.api import logger
 
-from ..routing.catalog import (
-    incompatible,
-)
+from ..routing.requirements import RequestRequirements
 from ..shared.logging import (
     log_prefix,
 )
@@ -130,38 +128,16 @@ class GenerationRecovery:
                         record.task_id, "重载后禁止重复提交，请核对上游任务状态"
                     )
                     continue
-                mismatch = incompatible(
-                    profile,
-                    len(staged_images),
-                    record.gif_requested,
-                    record.aspect_ratio,
-                    record.resolution,
-                    edit=record.strict_edit,
-                    pixels=record.requested_pixels,
-                    negative_prompt=record.negative_prompt,
-                    parameters=record.parameters,
-                    llm=record.source == "LLM工具",
-                )
-                if mismatch and not record.remote_status():
-                    self.task_manager.mark_generation_task_failed(
-                        record.task_id, "重载后模型不再兼容: " + mismatch
-                    )
-                    continue
-                if not mismatch and not record.remote_status():
-                    from ..routing.catalog import select_size
-                    from ..routing.parameters import resolve_parameters
-
-                    record.effective_negative_prompt, record.effective_parameters = (
-                        resolve_parameters(
-                            profile, record.negative_prompt, record.parameters
+                if not record.remote_status():
+                    try:
+                        record.primary = RequestRequirements.from_task(record).resolve(
+                            profile, snapshot=record.primary
                         )
-                    )
-                    record.native_size = select_size(
-                        profile,
-                        record.aspect_ratio,
-                        record.resolution,
-                        record.requested_pixels,
-                    )
+                    except ValueError as exc:
+                        self.task_manager.mark_generation_task_failed(
+                            record.task_id, f"重载后模型不再兼容: {exc}"
+                        )
+                        continue
             if self.task_manager.enqueue_resumed_generation_task(
                 record.task_id,
                 self.generation_executor.bind(record, generator, staged_images),
