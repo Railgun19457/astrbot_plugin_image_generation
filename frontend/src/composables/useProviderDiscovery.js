@@ -1,3 +1,4 @@
+import { providerSettings } from "./providers.mjs";
 import { computed } from "vue";
 import { apiPost } from "../api";
 
@@ -29,7 +30,7 @@ export function useProviderDiscovery(
     remote.error = "";
     try {
       const res = await apiPost("page/providers/fetch-models", {
-        provider: editor.form,
+        provider: providerSettings(editor.form),
       });
       if (getVersion() !== version) return;
       if (testOnly) {

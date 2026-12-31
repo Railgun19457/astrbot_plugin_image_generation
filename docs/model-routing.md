@@ -44,27 +44,23 @@
 <details>
 <summary>查看这两个渠道在 settings.json 中的配置片段</summary>
 
-下面只展示相关配置字段，省略协议、地址和认证信息。请通过控制台编辑，避免用这个片段覆盖完整文件。
+下面只展示相关配置字段，省略地址和认证信息。请通过控制台编辑，避免用这个片段覆盖完整文件。
 
 ```json
 {
   "models": {
     "illustration": {"display_name": "插画", "aliases": ["动漫"]}
   },
-  "api_providers": [
+  "providers": [
     {
-      "name": "主站",
-      "available_models": ["art-v1"],
-      "model_profiles": {
-        "art-v1": {"logical_id": "illustration", "priority": 2, "references": "none"}
-      }
+      "id": "primary", "type": "openai", "name": "主站", "enabled": true,
+      "config": {}, "defaults": {},
+      "models": [{"id": "art-v1", "capabilities": {"logical_id": "illustration", "priority": 2, "references": "none"}, "parameters": {}}]
     },
     {
-      "name": "备用站",
-      "available_models": ["art-edit"],
-      "model_profiles": {
-        "art-edit": {"logical_id": "illustration", "priority": 1, "references": "optional", "max_refs": 2}
-      }
+      "id": "secondary", "type": "openai", "name": "备用站", "enabled": true,
+      "config": {}, "defaults": {},
+      "models": [{"id": "art-edit", "capabilities": {"logical_id": "illustration", "priority": 1, "references": "optional", "max_refs": 2}, "parameters": {}}]
     }
   ],
   "routing": {"default_model": "illustration", "routes": {}}

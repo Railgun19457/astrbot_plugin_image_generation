@@ -217,6 +217,18 @@
                   : t("detail.expandPrompt", "展开完整提示词")
               }}
             </v-btn>
+            <p v-if="detail.effective_negative_prompt!=null">负面提示词 · {{ detail.effective_negative_prompt || '已清空' }}</p>
+            <p v-if="detail.native_size">请求尺寸 · {{ detail.native_size }}</p>
+            <template v-for="item in detail.items" :key="item.index">
+              <div v-for="(attempt,index) in item.attempts" :key="index">
+                <span>{{attempt.model}} · {{attempt.state}}</span>
+                <span v-if="attempt.output_sizes?.length"> · 实际出图 {{attempt.output_sizes.join('、')}}</span>
+                <span v-if="attempt.negative_prompt!=null"> · 负面提示词 {{attempt.negative_prompt||'已清空'}}</span>
+                <span v-for="(v,k) in attempt.parameters" :key="k"> · {{k}} {{v}}</span>
+              </div>
+            </template>
+            <p v-for="(value,key) in detail.effective_parameters" :key="key">{{ key }} · {{ value }}</p>
+            <v-btn v-if="!promptSummaryOnly" variant="text" @click="emit('generate',detail)">带入生成页</v-btn>
             <div v-if="promptSummaryOnly" class="detail-note mt-1">
               {{ t("detail.promptNotStored", "历史记录未保存完整提示词，仅能显示摘要") }}
             </div>
@@ -465,7 +477,7 @@ const props = defineProps({
   pendingTaskId: { type: String, default: "" },
 });
 
-const emit = defineEmits(["consumePendingTask"]);
+const emit = defineEmits(["consumePendingTask","generate"]);
 const notify = inject("notify", () => {});
 const { cache, loadPreview } = usePreview();
 

@@ -21,10 +21,15 @@ def preview(catalog, query, routing, settings):
     plan = fallback_plan(catalog, key, settings) if key else []
     result["alternatives"] = []
     attempted_groups = []
+    source_policy = catalog.get(key, {}).get("policy", {})
     for k, reason in plan:
         group = catalog[k]["logical_id"].casefold()
         reason = switch_reason(reason, group, attempted_groups, settings)
-        if not reason or not switch_failures(settings, reason):
+        if (
+            not source_policy.get(reason, True)
+            or not reason
+            or not switch_failures(settings, reason)
+        ):
             continue
         if catalog[k].get("_unavailable") or incompatible(
             catalog[k],
@@ -34,8 +39,12 @@ def preview(catalog, query, routing, settings):
             query.get("resolution", ""),
             edit=query.get("edit", False),
             pixels=query.get("pixels", ""),
+            negative_prompt=query.get("negative_prompt"),
+            parameters=query.get("parameters", {}),
+            llm=query.get("llm", False),
         ):
             continue
+        source_policy = catalog[k]["policy"]
         attempted_groups.append(group)
         result["alternatives"].append(k)
     if settings.max_attempts:

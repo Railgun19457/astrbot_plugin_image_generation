@@ -81,6 +81,9 @@ class GenerationAttempt:
     model: str
     native_size: str
     state: str = "running"
+    output_sizes: list[str] = field(default_factory=list)
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -199,6 +202,7 @@ class GenerationTask:
     conversation_id: str = ""
     model: str = ""
     native_size: str = ""
+    provider_id: str = ""
     model_locked: bool = False
     route_scope: str = "configured"
     route_id: str = ""
@@ -246,6 +250,10 @@ class GenerationTask:
     quota_state_unknown: bool = False
     quota_settled: bool = False
     auto_send: bool = True
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
+    effective_negative_prompt: str | None = None
+    effective_parameters: dict = field(default_factory=dict)
     gif_requested: bool = False
     reference_image_paths: list[str] = field(default_factory=list)
     wakeup_meta: dict[str, Any] = field(default_factory=dict)

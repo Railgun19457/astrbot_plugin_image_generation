@@ -65,6 +65,9 @@ def evaluate(route, catalog, q):
                     q.get("resolution", ""),
                     edit=q.get("edit", False),
                     pixels=q.get("pixels", ""),
+                    negative_prompt=q.get("negative_prompt"),
+                    parameters=q.get("parameters", {}),
+                    llm=q.get("llm", False),
                 )
                 if not reason:
                     reason = p.get("_unavailable", "")

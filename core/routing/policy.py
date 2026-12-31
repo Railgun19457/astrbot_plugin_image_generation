@@ -64,6 +64,13 @@ def switch_failures(settings, reason):
 
 
 def allows_fallback(result, settings, attempts, reason="cross_channel"):
+    if result and (
+        result.stop_failover
+        or result.retryable is False
+        and result.error_code
+        in {"validation", "submission_unknown", "accepted", "partial", "authentication"}
+    ):
+        return False
     if settings.max_attempts and attempts >= settings.max_attempts:
         return False
     from ..adapters.retry import failure_kind

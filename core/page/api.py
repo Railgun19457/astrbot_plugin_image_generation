@@ -199,6 +199,23 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                     k: r["display_name"]
                     for k, r in plugin.config_manager.catalog.items()
                 },
+                "request_options": {
+                    key: {
+                        "negative_prompt": row["negative_prompt"],
+                        "gif": row["gif"],
+                        "edit": row["edit"],
+                        "max_refs": row["max_refs"],
+                        "native": row["native"],
+                        "limits": vars(row["_definition"].sizes).copy(),
+                        "parameters": {
+                            k: v
+                            for k, v in row["parameter_schema"].items()
+                            if v.get("allow_override")
+                        },
+                    }
+                    for key, row in plugin.config_manager.catalog.items()
+                    if row["enabled"]
+                },
                 "model_channels": {
                     key: row["logical_id"]
                     for key, row in plugin.config_manager.catalog.items()
@@ -626,6 +643,10 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         result = await submit_image_generation(
             plugin,
             prompt=prompt,
+            pixels=payload.get("pixels", ""),
+            strict_edit=payload.get("strict_edit") is True,
+            negative_prompt=payload.get("negative_prompt"),
+            parameters=payload.get("parameters", {}),
             gif_requested=payload.get("gif") is True,
             source="Page",
             sender_id=webui_username or "admin",

@@ -36,7 +36,7 @@ from ..shared.constants import (
 )
 from .models import GenerationSettings, UsageSettings
 
-SETTINGS_VERSION = 1
+SETTINGS_VERSION = 2
 
 
 def default_page_settings() -> dict[str, Any]:
@@ -48,7 +48,7 @@ def default_page_settings() -> dict[str, Any]:
     return {
         "enable_llm_tool": list(DEFAULT_ENABLED_LLM_TOOLS),
         "models": {},
-        "api_providers": [],
+        "providers": [],
         "generation": {
             "agent_delivery": True,
             "default_image_count": DEFAULT_GENERATION_IMAGE_COUNT,

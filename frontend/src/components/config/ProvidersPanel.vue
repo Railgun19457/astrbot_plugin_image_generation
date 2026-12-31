@@ -46,7 +46,7 @@
           v-for="{ item, index } in filtered"
           :key="index"
           :title="item.name || t('config.providers.unnamed', '未命名供应商')"
-          :badge="templateTitle(item.__template_key)"
+          :badge="templateTitle(item.type)"
           :chips="item.available_models || []"
         >
           <template #actions>
@@ -65,9 +65,7 @@
               variant="text"
               :title="t('config.providers.duplicate', '复制')"
               :loading="duplicatingProvider === item"
-              :disabled="
-                !!duplicatingProvider && duplicatingProvider !== item
-              "
+              :disabled="!!duplicatingProvider && duplicatingProvider !== item"
               @click="duplicateProvider(index)"
             />
             <DeleteButton
@@ -90,7 +88,7 @@
               {{ t("config.providers.modelsUnit", "个模型") }}
             </v-btn>
             <span v-else>暂未启用模型</span>
-            <span v-if="item.__template_key === 'codex_oauth'">
+            <span v-if="templates[item.type]?.oauth">
               <v-icon icon="$shield" size="16" />
               OAuth 授权
             </span>
@@ -103,7 +101,7 @@
 
           <template #extra>
             <div
-              v-if="item.base_url && item.__template_key !== 'codex_oauth'"
+              v-if="item.base_url && !templates[item.type]?.oauth"
               class="provider-card__url"
               :title="item.base_url"
             >
@@ -118,9 +116,7 @@
     <template v-else>
       <DetailHeader
         :title="
-          editor.index >= 0
-            ? editor.form.name || '编辑供应商'
-            : '添加新供应商'
+          editor.index >= 0 ? editor.form.name || '编辑供应商' : '添加新供应商'
         "
         :badge="templateTitle(editor.templateKey)"
         @back="dirty ? saveEditor() : closeEditor()"
@@ -132,10 +128,16 @@
         </template>
       </DetailHeader>
 
-      <div class="d-flex align-center flex-wrap ga-2"><v-tabs v-model="page" color="primary"
-        ><v-tab value="basic">基础配置</v-tab
-        ><v-tab value="advanced">高级配置</v-tab></v-tabs
-      ><v-spacer/><RefMenu v-if="providers[editor.index]" :items="providerRefs(providers[editor.index])" @jump="emit('jump',$event)"/></div>
+      <div class="d-flex align-center flex-wrap ga-2">
+        <v-tabs v-model="page" color="primary"
+          ><v-tab value="basic">基础配置</v-tab
+          ><v-tab value="advanced">高级配置</v-tab></v-tabs
+        ><v-spacer /><RefMenu
+          v-if="providers[editor.index]"
+          :items="providerRefs(providers[editor.index])"
+          @jump="emit('jump', $event)"
+        />
+      </div>
       <template v-if="page === 'basic'">
         <!-- Section 1: Connection -->
         <section class="stat-card panel-card">
@@ -148,7 +150,7 @@
               color="primary"
               :disabled="
                 remote.loading ||
-                (editor.templateKey === 'codex_oauth' && !canFetchCodexModels)
+                (templates[editor.templateKey]?.oauth && !canFetchCodexModels)
               "
               @click="fetchRemoteModels(true)"
               >测试列表连接</v-btn
@@ -195,7 +197,7 @@
         />
 
         <section
-          v-if="editor.templateKey === 'codex_oauth'"
+          v-if="templates[editor.templateKey]?.oauth"
           class="stat-card panel-card"
         >
           <div class="card-head compact">
@@ -368,10 +370,7 @@
           </div>
         </section>
 
-        <section
-          v-if="hasField('workflow_file')"
-          class="stat-card panel-card"
-        >
+        <section v-if="hasField('workflow_file')" class="stat-card panel-card">
           <div class="card-head compact">
             <div class="d-flex align-center ga-2 flex-wrap">
               <h3 class="section-title">
@@ -431,7 +430,9 @@
             :role="activeWorkflowPath ? undefined : 'button'"
             :tabindex="activeWorkflowPath ? undefined : 0"
             @click="!activeWorkflowPath && triggerWorkflowUpload()"
-            @keydown.enter.prevent="!activeWorkflowPath && triggerWorkflowUpload()"
+            @keydown.enter.prevent="
+              !activeWorkflowPath && triggerWorkflowUpload()
+            "
             @dragover.prevent="workflowUpload.dragging = true"
             @dragleave.prevent="workflowUpload.dragging = false"
             @drop.prevent="handleWorkflowDrop"
@@ -493,7 +494,7 @@
                 prepend-icon="$cloudDownload"
                 :loading="remote.loading"
                 :disabled="
-                  editor.templateKey === 'codex_oauth' && !canFetchCodexModels
+                  templates[editor.templateKey]?.oauth && !canFetchCodexModels
                 "
                 @click="fetchRemoteModels()"
               >
@@ -605,156 +606,49 @@
           </div>
         </section>
 
-        <ProviderAdvanced :form="editor.form" />
-        <!-- Section 5: Adapter-Specific Fields -->
-        <section v-if="extraFieldKeys.length" class="stat-card panel-card">
-          <h3 class="section-title mb-4">协议专属参数</h3>
-          <div class="editor-stack">
-            <template v-for="key in extraFieldKeys" :key="key">
-              <ConfigField
-                v-if="
-                  editor.templateKey === 'codex_oauth' &&
-                  key === 'controller_model'
+        <v-switch
+          v-model="editor.form.enabled"
+          label="启用供应商"
+          hide-details
+        />
+        <ParameterFields
+          v-model="editor.form.defaults"
+          :specs="templates[editor.templateKey]?.parameters"
+        />
+        <ProviderAdvanced
+          :form="editor.form"
+          :policy="templates[editor.templateKey].policy"
+        />
+        <SchemaForm
+          :sections="fieldSections"
+          :fields="currentTemplateItems"
+          :form="editor.form"
+          :error-for="jsonError"
+        >
+          <template #controller_model="{ field: key }">
+            <ConfigField
+              class="codex-controller-model"
+              :label="fieldLabel(key)"
+              :description="fieldHint(key)"
+            >
+              <FormField
+                kind="combobox"
+                v-model="editor.form[key]"
+                :aria-label="fieldLabel(key)"
+                :items="codexControllerModels"
+                :placeholder="
+                  codexAuth.status?.default_controller_model || '自动选择'
                 "
-                class="codex-controller-model"
-                :label="fieldLabel(key)"
-                :description="fieldHint(key)"
-              >
-                <FormField
-                  kind="combobox"
-                  v-model="editor.form[key]"
-                  :aria-label="fieldLabel(key)"
-                  :items="codexControllerModels"
-                  :placeholder="
-                    codexAuth.status?.default_controller_model || '自动选择'
-                  "
-                  variant="outlined"
-                  density="comfortable"
-                  clearable
-                  hide-details="auto"
-                />
-              </ConfigField>
-
-              <div
-                v-else-if="fieldMeta(key).type === 'bool'"
-                class="setting-switch-card"
-              >
-                <div class="d-flex ga-2 align-center">
-                  <div class="setting-switch-card__title">
-                    {{ fieldLabel(key, key) }}
-                  </div>
-                  <HelpTip v-if="fieldHint(key)" :text="fieldHint(key)" />
-                </div>
-                <v-switch
-                  v-model="editor.form[key]"
-                  color="primary"
-                  inset
-                  hide-details
-                />
-              </div>
-
-              <ConfigField
-                v-else-if="
-                  fieldMeta(key).type === 'string' &&
-                  Array.isArray(fieldMeta(key).options)
-                "
-                :label="fieldLabel(key, key)"
-                :description="fieldHint(key)"
-              >
-                <FormField
-                  kind="select"
-                  v-model="editor.form[key]"
-                  :items="selectOptionsForField(key)"
-                  item-title="title"
-                  item-value="value"
-                  variant="outlined"
-                  density="comfortable"
-                  hide-details="auto"
-                />
-              </ConfigField>
-
-              <ConfigField
-                v-else-if="
-                  fieldMeta(key).type === 'int' ||
-                  fieldMeta(key).type === 'float'
-                "
-                :label="fieldLabel(key, key)"
-                :description="fieldHint(key)"
-              >
-                <FormField
-                  kind="text-field"
-                  v-model.number="editor.form[key]"
-                  type="number"
-                  :min="fieldMeta(key).slider?.min"
-                  :max="fieldMeta(key).slider?.max"
-                  :step="fieldMeta(key).slider?.step || 1"
-                  variant="outlined"
-                  density="comfortable"
-                  hide-details="auto"
-                />
-              </ConfigField>
-
-              <ConfigField
-                v-else-if="fieldMeta(key).type === 'list'"
-                :label="fieldLabel(key, key)"
-                :description="fieldHint(key)"
-              >
-                <FormField
-                  kind="combobox"
-                  v-model="editor.form[key]"
-                  :items="fieldMeta(key).options || []"
-                  placeholder="输入后按回车添加"
-                  multiple
-                  chips
-                  closable-chips
-                  variant="outlined"
-                  density="comfortable"
-                  hide-details="auto"
-                />
-              </ConfigField>
-
-              <ConfigField
-                v-else-if="
-                  fieldMeta(key).editor_mode || fieldMeta(key).type === 'text'
-                "
-                :label="fieldLabel(key, key)"
-                :description="fieldHint(key)"
-                :badge="fieldMeta(key).editor_language === 'json' ? 'JSON' : ''"
-                :error="jsonError(key)"
-              >
-                <FormField
-                  kind="textarea"
-                  v-model="editor.form[key]"
-                  :placeholder="
-                    fieldMeta(key).editor_language === 'json'
-                      ? '填写合法的 JSON 内容'
-                      : '填写内容'
-                  "
-                  rows="6"
-                  auto-grow
-                  variant="outlined"
-                  hide-details
-                  :class="{ 'mono-textarea': fieldMeta(key).editor_mode }"
-                />
-              </ConfigField>
-
-              <ConfigField
-                v-else
-                :label="fieldLabel(key, key)"
-                :description="fieldHint(key)"
-              >
-                <FormField
-                  kind="text-field"
-                  v-model="editor.form[key]"
-                  placeholder="填写参数值"
-                  variant="outlined"
-                  density="comfortable"
-                  hide-details="auto"
-                />
-              </ConfigField>
-            </template>
-          </div></section></template
-    ></template>
+                variant="outlined"
+                density="comfortable"
+                clearable
+                hide-details="auto"
+              />
+            </ConfigField>
+          </template>
+        </SchemaForm>
+      </template>
+    </template>
     <!-- Choose Provider Template Dialog -->
     <v-dialog v-model="pickerOpen" max-width="820" scrollable>
       <v-card class="ig-dialog-card">
@@ -804,6 +698,8 @@
 </template>
 
 <script setup>
+import ParameterFields from "../schema/ParameterFields.vue";
+import SchemaForm from "../schema/SchemaForm.vue";
 import RefMenu from "./RefMenu.vue";
 import ManageCard from "../common/ManageCard.vue";
 import DetailHeader from "../common/DetailHeader.vue";
@@ -1058,7 +954,9 @@ const workflowUpload = reactive({
 const activeWorkflowPath = computed(() => {
   const raw = editor.form.workflow_file;
   if (Array.isArray(raw)) {
-    return raw.find((item) => typeof item === "string" && item.trim())?.trim() || "";
+    return (
+      raw.find((item) => typeof item === "string" && item.trim())?.trim() || ""
+    );
   }
   return typeof raw === "string" ? raw.trim() : "";
 });
@@ -1074,7 +972,11 @@ function resetWorkflowUploadState() {
 }
 
 function workflowFileName(path) {
-  return String(path || "").split(/[\\/]/).pop() || path;
+  return (
+    String(path || "")
+      .split(/[\\/]/)
+      .pop() || path
+  );
 }
 
 function formatFileSize(bytes) {
@@ -1092,7 +994,11 @@ function triggerWorkflowUpload() {
 async function uploadWorkflowFile(file) {
   if (!file || workflowUpload.busy) return;
   workflowUpload.error = "";
-  if (!String(file.name || "").toLowerCase().endsWith(".json")) {
+  if (
+    !String(file.name || "")
+      .toLowerCase()
+      .endsWith(".json")
+  ) {
     workflowUpload.error = "请选择 .json 格式的 ComfyUI API 工作流文件";
     notify(workflowUpload.error, "error");
     return;
@@ -1105,7 +1011,10 @@ async function uploadWorkflowFile(file) {
   const version = editorVersion;
   workflowUpload.busy = true;
   try {
-    const res = await uploadFile("page/config/files/upload/comfyui_workflow", file);
+    const res = await uploadFile(
+      "page/config/files/upload/comfyui_workflow",
+      file,
+    );
     if (version !== editorVersion || !editor.open) return;
     if (!res?.path) throw new Error("未取得工作流文件路径");
     editor.form.workflow_file = [res.path];
@@ -1152,17 +1061,13 @@ const filtered = computed(() =>
   providers.value
     .map((item, index) => ({ item, index }))
     .filter(({ item }) =>
-      [
-        item.name,
-        templateTitle(item.__template_key),
-        ...(item.available_models || []),
-      ]
+      [item.name, templateTitle(item.type), ...(item.available_models || [])]
         .join(" ")
         .toLowerCase()
         .includes(query.value?.trim().toLowerCase() || ""),
     ),
 );
-const templates = computed(() => props.schema?.api_providers?.templates || {});
+const templates = computed(() => props.schema?.providers?.templates || {});
 
 const currentTemplateItems = computed(
   () => templates.value?.[editor.templateKey]?.items || {},
@@ -1170,9 +1075,28 @@ const currentTemplateItems = computed(
 
 const extraFieldKeys = computed(() =>
   Object.keys(currentTemplateItems.value).filter(
-    (key) => !COMMON_KEYS.has(key),
+    (key) =>
+      !COMMON_KEYS.has(key) &&
+      Object.entries(fieldMeta(key).condition || {}).every(
+        ([name, expected]) => editor.form[name] === expected,
+      ),
   ),
 );
+
+const fieldSections = computed(() => {
+  const sections = templates.value?.[editor.templateKey]?.sections || [];
+  const remaining = new Set(extraFieldKeys.value);
+  const result = sections.map(({ id, title, fields, collapsed }) => ({
+    collapsed,
+    id,
+    title,
+    fields: fields.filter((key) => remaining.delete(key)),
+  }));
+  if (remaining.size) {
+    result.push({ id: null, title: "协议专属参数", fields: [...remaining] });
+  }
+  return result.filter((section) => section.fields.length);
+});
 
 function templateTitle(key) {
   return templates.value?.[key]?.name || key || "未知类型";
@@ -1192,16 +1116,6 @@ function fieldLabel(key, fallback = "") {
 
 function fieldHint(key) {
   return fieldMeta(key).hint || "";
-}
-
-function selectOptionsForField(key) {
-  const meta = fieldMeta(key);
-  const options = meta.options || [];
-  const labels = meta.labels || [];
-  return options.map((val, idx) => ({
-    value: val,
-    title: labels[idx] || (val === "" ? "默认 / 不发送" : String(val)),
-  }));
 }
 
 function jsonError(key) {
@@ -1227,7 +1141,7 @@ const canSaveEditor = computed(() => {
     return false;
   }
   for (const key of extraFieldKeys.value) {
-    if (jsonError(key)) {
+    if ((fieldMeta(key).required && !editor.form[key]) || jsonError(key)) {
       return false;
     }
   }
@@ -1244,14 +1158,16 @@ const { missing, resetRemoteState, fetchRemoteModels } = useProviderDiscovery(
 function buildDefaultForm(templateKey, existing = null) {
   const items = templates.value?.[templateKey]?.items || {};
   const form = {
-    ...(templateKey === "custom_http" ? { request_mode: "sync" } : {}),
+    enabled: true,
+    defaults: {},
     ...JSON.parse(JSON.stringify(existing || {})),
-    __template_key: templateKey,
+    id: existing?.id || newOAuthId(),
+    type: templateKey,
   };
   delete form.schedule_group;
   delete form.retry_policy;
   delete form.retry_count;
-  if (templateKey === "codex_oauth") {
+  if (templates.value[templateKey]?.oauth) {
     form.__oauth_id = existing?.__oauth_id || newOAuthId();
   }
   for (const [key, meta] of Object.entries(items)) {
@@ -1268,7 +1184,9 @@ function buildDefaultForm(templateKey, existing = null) {
       }
     } else if ("default" in meta) {
       form[key] = JSON.parse(JSON.stringify(meta.default));
-    } else if (meta.type === "list" || meta.type === "file") {
+    } else if (meta.type === "object" || meta.type === "json") {
+      form[key] = {};
+    } else if (["list", "file", "template_list"].includes(meta.type)) {
       form[key] = [];
     } else if (meta.type === "bool") {
       form[key] = false;
@@ -1325,7 +1243,7 @@ function startCreate(templateKey) {
       .trim();
   }
   editor.open = true;
-  if (templateKey === "codex_oauth") runCodexAction("status");
+  if (templates.value[templateKey]?.oauth) runCodexAction("status");
 }
 
 function openEdit(index) {
@@ -1339,7 +1257,7 @@ function openEdit(index) {
   resetCodexAuthState();
   resetWorkflowUploadState();
   editor.index = index;
-  editor.templateKey = item.__template_key || "gemini";
+  editor.templateKey = item.type || "gemini";
   editor.form = buildDefaultForm(editor.templateKey, item);
   originalForm.value = JSON.stringify(editor.form);
   if (Array.isArray(item.model_cache) && item.model_cache.length) {
@@ -1347,7 +1265,7 @@ function openEdit(index) {
     remote.fetched = true;
   }
   editor.open = true;
-  if (editor.templateKey === "codex_oauth") runCodexAction("status");
+  if (templates.value[editor.templateKey]?.oauth) runCodexAction("status");
 }
 
 function closeEditor() {
@@ -1362,7 +1280,9 @@ async function duplicateProvider(index) {
   if (!item || duplicatingProvider.value) return;
 
   const cloned = JSON.parse(JSON.stringify(item));
-  if (item.__template_key === "codex_oauth") {
+  cloned.id = newOAuthId();
+  if (cloned.api_keys) cloned.api_keys = [];
+  if (templates.value[item.type]?.oauth) {
     duplicatingProvider.value = item;
     cloned.__oauth_id = newOAuthId();
     try {
@@ -1403,7 +1323,7 @@ function saveEditor(silent = false) {
   }
   const cleaned = providerDraft();
   cleaned.name = String(cleaned.name || "").trim();
-  if (cleaned.__template_key === "codex_oauth") {
+  if (templates.value[cleaned.type]?.oauth) {
     cleaned.controller_model = String(cleaned.controller_model || "").trim();
   }
   if (Array.isArray(cleaned.api_keys)) {

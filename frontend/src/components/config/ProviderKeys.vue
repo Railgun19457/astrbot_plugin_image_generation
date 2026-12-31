@@ -24,7 +24,11 @@
     <div class="keys-list">
       <div v-for="(_, index) in keys" :key="index" class="key-row">
         <span class="key-index">{{ index + 1 }}</span>
-        <FormField kind="text-field"
+        <div v-if="keys[index].startsWith('••••:')" class="d-flex align-center justify-space-between">
+          <span>已保存 · 保持不变</span>
+          <v-btn variant="text" @click="keys[index]=''">替换</v-btn>
+        </div>
+        <FormField v-else kind="text-field"
           v-model="keys[index]"
           :aria-label="'密钥 ' + (index + 1)"
           :type="show ? 'text' : 'password'"

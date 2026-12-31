@@ -260,6 +260,16 @@ class PagePayloadMixin:
         }
         if include_detail:
             payload["prompt"] = record.prompt or record.prompt_summary or ""
+            payload.update(
+                negative_prompt=record.negative_prompt,
+                parameters=record.parameters,
+                effective_negative_prompt=record.effective_negative_prompt,
+                effective_parameters=record.effective_parameters,
+                native_size=record.native_size,
+                pixels=record.requested_pixels,
+                strict_edit=record.strict_edit,
+                gif=record.gif_requested,
+            )
             payload["route_scope"] = record.route_scope
             payload["used_models"] = record.used_models
             payload["artifacts"] = [

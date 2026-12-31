@@ -29,7 +29,7 @@
             kind="select"
             v-model="filter"
             label="供应商"
-            :items="config.api_providers.map((p) => p.name)"
+            :items="config.providers.map((p) => p.name)"
             clearable
             hide-details
           />
@@ -128,6 +128,7 @@
             >修改</v-btn
           >
         </div>
+        <ParameterFields v-if="page==='abilities'" :specs="sharedOptions" :negative="comparison?.length>0 && comparison.every(c=>c.negative_prompt)" :model-value="current.defaults.values" @update:model-value="updateCommon({...current.defaults,values:$event})"/>
         <LogicalFields
           :key="current.id"
           :row="current.defaults"
@@ -215,7 +216,7 @@
                 kind="select"
                 label="供应商"
                 v-model="providerName"
-                :items="config.api_providers.map((p) => p.name)"
+                :items="config.providers.map((p) => p.name)"
                 class="mb-4"
               />
               <FormField
@@ -327,6 +328,8 @@
   </div>
 </template>
 <script setup>
+import ParameterFields from "../schema/ParameterFields.vue";
+import { providerSettings } from "../../composables/providers.mjs";
 import { apiPost } from "../../api";
 import RefMenu from "./RefMenu.vue";
 import { computed, ref, watch } from "vue";
@@ -374,7 +377,7 @@ const binding = ref(false),
   providerName = ref(""),
   upstream = ref("");
 const provider = computed(() =>
-  props.config.api_providers.find((p) => p.name === providerName.value),
+  props.config.providers.find((p) => p.name === providerName.value),
 );
 const candidateIds = computed(() =>
   (provider.value?.model_cache || []).map((m) => m.id),
@@ -409,7 +412,7 @@ function detach(c) {
 const catalog = ref({});
 const catalogError = ref("");
 watch(
-  () => props.active && [props.config.api_providers, props.config.models],
+  () => props.active && [props.config.providers, props.config.models],
   (draft, _, onCleanup) => {
     if (!draft) return;
     const [rows, models] = draft;
@@ -422,16 +425,11 @@ watch(
     const timer = setTimeout(async () => {
       try {
         // Capability resolution needs no credentials, endpoints or request bodies.
-        const providers = rows.map((row) => ({
-          __template_key: row.__template_key,
-          name: row.name,
-          available_models: row.available_models,
-          capability_options: row.capability_options,
-          model_profiles: row.model_profiles,
-          model_cache: row.model_cache?.map(({ id, capabilities }) => ({ id, capabilities })),
-          auto_gif: row.auto_gif,
-          output_format: row.output_format,
-        }));
+        const providers = rows.map(row=>{
+          const provider = providerSettings(row);
+          delete provider.config.api_keys;
+          return provider;
+        });
         const data = await apiPost("page/models/catalog", { providers, models });
         if (stale) return;
         catalog.value = data.channels;
@@ -455,6 +453,10 @@ const comparison = computed(() => {
   if (!channels.every((c) => catalog.value[c.key]?.effective)) return null;
   return channels.map((c) => ({ model: c.key, ...catalog.value[c.key].effective }));
 });
+const sharedOptions=computed(()=>{
+ const rows=comparison.value||[];
+ return Object.fromEntries(Object.entries(rows[0]?.parameter_schema||{}).filter(([key])=>rows.every(c=>Object.hasOwn(c.parameter_schema,key))));
+});
 function defaultsFor(group) {
   const first = group.channels.find((c) => c.enabled) || group.channels[0];
   return catalog.value[first?.key]?.provider || {};
@@ -466,7 +468,7 @@ function badges(g) {
   return [
     ["text_to_image", "文生图"],
 
-    ["gif", "GIF"],
+    ["negative_prompt","负面提示词"],["gif", "GIF"],
     ["references", "图生图"],
   ]
     .filter(([k]) => rows.some((r) => r[k] && r[k] !== "none"))
@@ -554,9 +556,13 @@ const requestError = computed(() => {
     return "请先解除对原供应商模型的直接引用";
   return "";
 });
-const selectedDefaults = computed(() =>
-  catalog.value[selected.value?.key]?.inherited || current.value?.defaults || {},
-);
+const selectedDefaults = computed(() => {
+  const layers = catalog.value[selected.value?.key];
+  const inherited = layers?.inherited || current.value?.defaults || {};
+  return layers?.effective?.dynamic_parameters
+    ? { ...inherited, parameter_schema: layers.effective.parameter_schema }
+    : inherited;
+});
 function toggleLink(enabled){
  const {provider,upstream}=selected.value
  provider.model_profiles={...provider.model_profiles,[upstream]:{...provider.model_profiles?.[upstream],enabled}}

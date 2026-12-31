@@ -47,7 +47,7 @@ def validate_http(provider):
         or discovery.get("method", "GET") not in ("GET", "POST")
     ):
         raise ValueError("模型发现需要 endpoint 和 GET 或 POST 方法")
-    if provider.get("__template_key") != "custom_http":
+    if provider.get("type") != "custom_http":
         return
     mode = provider.get("request_mode", "sync")
     if mode not in ("sync", "async"):

@@ -293,7 +293,9 @@ class BaseImageAdapter(abc.ABC):
 
     def _sanitize_debug_json(self, value: Any, field_name: str | None = None) -> Any:
         """Preserve JSON structure while truncating image Base64 and long strings."""
-        if field_name and is_sensitive_log_field(field_name):
+        if field_name and (
+            field_name == "negative_prompt" or is_sensitive_log_field(field_name)
+        ):
             return mask_sensitive(value)
         if isinstance(value, dict):
             return {
@@ -365,8 +367,8 @@ class BaseImageAdapter(abc.ABC):
     ) -> GenerationResult:
         """Run the image generation template method with retry logic.
 
-        Subclasses implement provider-specific logic in `_generate_once()`.
-        Override `_pre_generate()` when provider-specific prechecks are needed.
+        Subclasses implement provider-specific logic in `generate_once()`.
+        Override `validate_request()` when provider-specific prechecks are needed.
         """
         if self.requires_api_key and not self.api_keys:
             return GenerationResult.terminal("未配置 API Key", "authentication")
@@ -384,7 +386,7 @@ class BaseImageAdapter(abc.ABC):
 
         # Run provider-specific prechecks when implemented by subclasses.
         runtime = runtime or AttemptRuntime()
-        pre_result = self._pre_generate(request)
+        pre_result = self.validate_request(request)
         if pre_result is not None:
             logger.warning(
                 f"{prefix} 生图请求预检查未通过: {safe_log_text(pre_result.error)}"
@@ -393,6 +395,10 @@ class BaseImageAdapter(abc.ABC):
             pre_result.retryable = False
             return pre_result
 
+        try:
+            prepared = await self.prepare_request(request)
+        except ValueError as exc:
+            return GenerationResult.terminal(str(exc), "validation")
         last_error = "未配置 API Key"
         for attempt in range(self.max_retry_attempts):
             if runtime.retry_status_callback:
@@ -414,7 +420,7 @@ class BaseImageAdapter(abc.ABC):
                 if runtime.dispatch
                 else nullcontext()
             ):
-                attempt_result = await self._generate_once(request)
+                attempt_result = await self.generate_once(prepared, runtime)
             classify(
                 attempt_result,
                 self.non_retryable_status_codes,
@@ -484,7 +490,11 @@ class BaseImageAdapter(abc.ABC):
             )
             return None
 
-    def _pre_generate(self, _request: AdapterRequest) -> GenerationResult | None:
+    async def prepare_request(self, request: AdapterRequest) -> Any:
+        """Prepare immutable per-subrequest input once, before HTTP attempts."""
+        return request
+
+    def validate_request(self, _request: AdapterRequest) -> GenerationResult | None:
         """Run pre-generation validation.
 
         Returns:
@@ -493,7 +503,7 @@ class BaseImageAdapter(abc.ABC):
         return None
 
     @abc.abstractmethod
-    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
+    async def generate_once(self, request: AdapterRequest, runtime) -> GenerationResult:
         """Execute one provider-specific generation request.
 
         Returns:

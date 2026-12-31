@@ -5,7 +5,7 @@ from typing import Any
 
 from astrbot.api import logger
 
-from ...config.schema import SETTINGS_VERSION, default_page_settings
+from ...config.schema import default_page_settings
 from ...shared.constants import ALL_LLM_TOOLS, DEFAULT_DAILY_LIMIT_COUNT
 from ...templates.prompts import normalize_preset_size
 
@@ -176,7 +176,7 @@ def _upgrade_routing(data):
 
 def upgrade(data, panel):
     """Convert the last released, unversioned settings directly to schema 1."""
-    legacy = {"generation_task_history", "model_routing"}
+    legacy = {"api_providers", "generation_task_history", "model_routing"}
     if not ((default_page_settings().keys() | legacy) & data.keys()):
         raise ValueError("无法识别旧配置")
     for key in ("enable_llm_tool", "generation_task_history"):
@@ -205,5 +205,5 @@ def upgrade(data, panel):
         if key in history:
             history[field] = history.pop(key)
     data["history"] = history
-    data["schema_version"] = SETTINGS_VERSION
+    data["schema_version"] = 1
     return data

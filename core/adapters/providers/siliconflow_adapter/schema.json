@@ -1,0 +1,66 @@
+{
+  "name": "硅基流动接口",
+  "hint": "调用 SiliconFlow 图像接口 /v1/images/generations。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name",
+      "default": "硅基流动"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "默认使用 https://api.siliconflow.cn；也可填写包含 /v1 的地址，插件会自动规范化。",
+      "default": "https://api.siliconflow.cn"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys",
+      "hint": "填写 SiliconFlow API Key；请求时会按 Bearer Token 发送。"
+    },
+    "available_models": {
+      "use": "available_models",
+      "default": [
+        "Kwai-Kolors/Kolors",
+        "Qwen/Qwen-Image",
+        "Qwen/Qwen-Image-Edit",
+        "Qwen/Qwen-Image-Edit-2509"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    },
+    "negative_prompt": {
+      "description": "反向提示词",
+      "hint": "可选；填写后随请求发送为 negative_prompt。",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "parameters": {
+    "steps": {
+      "description": "推理步数",
+      "type": "int",
+      "min": 1,
+      "max": 100,
+      "allow_override": true,
+      "expose_to_llm": true
+    },
+    "cfg_scale": {
+      "description": "提示词遵循强度",
+      "type": "float",
+      "min": 0,
+      "max": 20,
+      "allow_override": true,
+      "expose_to_llm": true
+    }
+  }
+}

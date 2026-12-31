@@ -13,7 +13,7 @@ export function modelGroups(config) {
     return groups.get(key);
   }
   for (const id of Object.keys(config.models || {})) ensure(id);
-  for (const provider of config.api_providers || []) {
+  for (const provider of config.providers || []) {
     for (const upstream of provider.available_models || []) {
       const key = provider.name + "/" + upstream;
       const row = provider.model_profiles?.[upstream] || {};
@@ -28,7 +28,7 @@ export function modelGroups(config) {
         upstream,
         row,
         priority: row.priority ?? remote.priority ?? 0,
-        enabled: row.enabled ?? remote.enabled ?? true,
+        enabled: provider.enabled!==false && (row.enabled ?? remote.enabled ?? true),
       });
     }
   }
@@ -52,7 +52,7 @@ export function modelOptions(config, exactOnly = false) {
   });
   const norm = (s) => String(s || "").replace(/[\s_-]+/g, " ").trim();
   const providerOrder = new Map(
-    (config.api_providers || []).map((p, i) => [p.name, i]),
+    (config.providers || []).map((p, i) => [p.name, i]),
   );
   const logical = groups
     .filter((g) => g.channels.length)

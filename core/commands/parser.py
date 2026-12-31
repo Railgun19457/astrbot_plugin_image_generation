@@ -1,8 +1,9 @@
 """Parse only one leading block. Shortcut defaults are structured, never command text."""
 
+import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..shared.constants import SUPPORTED_ASPECT_RATIOS, SUPPORTED_RESOLUTIONS
 
@@ -16,6 +17,8 @@ class ParsedCommand:
     model: str = ""
     edit: bool = False
     gif: bool = False
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
     count: int | None = None
     pixels: str = ""
     ratio: str = ""
@@ -101,6 +104,8 @@ def defaults(raw, index):
     ):
         raise ValueError("快捷指令生图参数无效")
     data = {k: v for k, v in raw.items() if v not in (None, "", [])}
+    if raw.get("negative_prompt") == "":
+        data["negative_prompt"] = ""
     for key, value in list(data.items()):
         if key in ("presets", "personas"):
             if not isinstance(value, list) or not all(
@@ -109,6 +114,9 @@ def defaults(raw, index):
                 raise ValueError("预设和人设须为名称列表")
             kind = "预设" if key == "presets" else "人设"
             data[key] = tuple(dict.fromkeys(resolve(index, v, kind)[1] for v in value))
+        elif key == "parameters":
+            if not isinstance(value, dict):
+                raise ValueError("高级参数应为对象")
         elif key in ("edit", "gif"):
             if not isinstance(value, bool):
                 raise ValueError("编辑和 GIF 参数须为开关")
@@ -149,7 +157,21 @@ def parse_command(text, index, shortcut=None):
     for i, token in enumerate(tokens):
         value = token.replace("：", ":", 1)
         prefix, sep, name = value.partition(":")
-        if sep and prefix in KINDS:
+        if token.startswith(("负面=", "negative_prompt=")):
+            key, value = "negative_prompt", token.split("=", 1)[1]
+        elif "=" in token:
+            param, raw = token.split("=", 1)
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", param):
+                raise ValueError("高级参数名称无效")
+            params = fields.setdefault("parameters", {})
+            if param in params:
+                raise ValueError(f"参数重复：{param}")
+            try:
+                params[param] = json.loads(raw)
+            except json.JSONDecodeError:
+                params[param] = raw
+            continue
+        elif sep and prefix in KINDS:
             key, value = resolve(index, name, prefix)
         elif value.isdecimal():
             if len(value) > 9:
@@ -184,6 +206,8 @@ def parse_command(text, index, shortcut=None):
     if fields.keys() & {"ratio", "resolution", "pixels"}:
         for k in ("ratio", "resolution", "pixels"):
             data.pop(k, None)
+    if "parameters" in fields:
+        fields["parameters"] = {**data.get("parameters", {}), **fields["parameters"]}
     data.update(fields)
     if data.get("count") is None:
         data.pop("count", None)

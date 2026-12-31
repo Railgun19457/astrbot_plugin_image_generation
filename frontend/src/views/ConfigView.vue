@@ -160,6 +160,7 @@
           >返回来源页</v-btn
         >
         <TemplatesPanel
+          :plugin-state="pluginState"
           v-show="library"
           :kind="library || lastLibrary"
           ref="templates"
@@ -179,7 +180,7 @@
             @rename="rememberRename"
             @models="openModels"
             v-show="activeSection === 'providers'"
-            v-model="draft.api_providers"
+            v-model="draft.providers"
             :schema="schema"
           />
 
@@ -291,6 +292,7 @@ import SessionModelsPanel from "../components/config/SessionModelsPanel.vue";
 import TemplatesPanel from "../components/config/TemplatesPanel.vue";
 
 const props = defineProps({
+  pluginState: Object,
   workspace: { type: String, default: "config" },
   refreshKey: { type: Number, default: 0 },
 });
@@ -362,8 +364,8 @@ const previewChanges = computed(() => {
   const next = pick(draft.value);
   const before = pick(saved);
   if (!library.value && providerPanel.value?.dirty) {
-    before.api_providers = saved.api_providers;
-    next.api_providers = providerPanel.value.preview;
+    before.providers = saved.providers;
+    next.providers = providerPanel.value.preview;
   }
   if (!library.value && sessionModelsDirty.value) {
     before.session_models = savedSessionModels.value;
@@ -453,7 +455,7 @@ const sections = computed(() => [
     value: "providers",
     label: t("config.nav.providers", "图像供应商"),
     icon: "$layers",
-    badge: draft.value.api_providers?.length || 0,
+    badge: draft.value.providers?.length || 0,
   },
   {
     value: "models",

@@ -8,6 +8,7 @@ from astrbot.api import logger
 from astrbot.api.star import Context
 
 from ..adapters.generator import ImageGenerator, ImageGeneratorPool
+from ..adapters.registry import REGISTRY
 from ..adapters.runtime import AttemptRuntime
 from ..adapters.scheduling import Dispatch, Group, RequestLimit
 from ..audit.safety import SafetyAuditor
@@ -16,12 +17,12 @@ from ..delivery.sender import ResultSender
 from ..formatting.result import (
     build_result_info_message,
 )
+from ..routing.parameters import resolve_parameters
 from ..routing.policy import failover
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
     AdapterRequest,
-    AdapterType,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -33,6 +34,22 @@ from .image_processor import ImageProcessor
 from .image_utils import validate_aspect_ratio, validate_resolution
 
 LOG = log_prefix("GenerationExecutor")
+
+
+def output_sizes(images):
+    """Read actual output dimensions without decoding or re-encoding pixels."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    sizes = []
+    for data in images:
+        try:
+            with Image.open(BytesIO(data)) as image:
+                sizes.append(f"{image.width}x{image.height}")
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
+    return sizes
 
 
 class GenerationExecutor:
@@ -417,6 +434,8 @@ class GenerationExecutor:
                         task_id=task_id,
                         batch_index=current_index,
                         batch_count=image_count,
+                        negative_prompt=record.negative_prompt,
+                        parameters=record.parameters,
                         gif_requested=record.gif_requested,
                     ),
                     generator=generator,
@@ -617,8 +636,13 @@ class GenerationExecutor:
             if request.task_id:
                 record = self.task_manager.get_generation_task(request.task_id)
                 if record and record.model == ImageGeneratorPool.model_key(cfg):
-                    request.native_size = record.native_size
-            if cfg.type.value == "custom_http" and request.task_id and record:
+                    request = replace(
+                        request,
+                        native_size=record.native_size,
+                        negative_prompt=record.effective_negative_prompt,
+                        parameters=record.effective_parameters,
+                    )
+            if REGISTRY[cfg.type].resumable_poll and request.task_id and record:
                 runtime.remote = record.remote_jobs.setdefault(
                     str(request.batch_index), {}
                 )
@@ -630,23 +654,38 @@ class GenerationExecutor:
         attempt = None
         if cfg and request.task_id and record and request.batch_index in record.items:
             attempt = GenerationAttempt(
-                ImageGeneratorPool.model_key(cfg), request.native_size or ""
+                ImageGeneratorPool.model_key(cfg),
+                request.native_size or "",
+                negative_prompt=request.negative_prompt,
+                parameters=request.parameters,
             )
             record.items[request.batch_index].attempts.append(attempt)
+            # Persist before dispatch so a process crash cannot silently replay a POST.
+            self.task_manager.checkpoint_remote(record)
         try:
             result = await active_generator.generate_preconverted(
                 request, images=request.images, runtime=runtime
             )
         except asyncio.CancelledError:
             if attempt:
-                attempt.state = "cancelled"
+                attempt.state = "unknown"
             raise
         except Exception:
             if attempt:
                 attempt.state = "failed"
             raise
         if attempt:
-            attempt.state = "succeeded" if result and result.images else "failed"
+            if result and result.images:
+                attempt.output_sizes = output_sizes(result.images)
+            attempt.state = (
+                "succeeded"
+                if result and result.images
+                else (
+                    "unknown"
+                    if result and result.error_code == "submission_unknown"
+                    else "failed"
+                )
+            )
         return result
 
     async def _generate_one_image_request(
@@ -663,8 +702,6 @@ class GenerationExecutor:
             else ""
         )
         primary_result = await self._run_generator_request(active_generator, request)
-        if getattr(active_generator.adapter_config, "type", None) == AdapterType.NOVELAI:
-            return primary_result, primary_key
         if primary_result and primary_result.stop_failover:
             return primary_result, primary_key
         if primary_result and primary_result.images:
@@ -704,10 +741,17 @@ class GenerationExecutor:
 
         settings = self.config_manager.model_routing_settings
         previous_result = primary_result
+        source_policy = self.config_manager.catalog.get(primary_key, {}).get(
+            "policy", {}
+        )
         attempted_groups = []
         for cand_key, reason, cand_gen, profile in candidates:
             group = profile.get("logical_id", cand_key).casefold()
             reason = switch_reason(reason, group, attempted_groups, settings)
+            if not source_policy.get(reason, True) or not profile.get("policy", {}).get(
+                "target", True
+            ):
+                continue
             if not reason or not allows_fallback(
                 previous_result, settings, len(attempt_errors), reason
             ):
@@ -724,14 +768,15 @@ class GenerationExecutor:
                     request.resolution,
                     edit=strict_edit,
                     pixels=pixels,
+                    negative_prompt=request.negative_prompt,
+                    parameters=request.parameters,
+                    llm=bool(record and record.source == "LLM工具"),
                 ):
                     continue
                 native_size = select_size(
                     profile, request.aspect_ratio, request.resolution, pixels
                 )
             cand_cfg = cand_gen.adapter_config
-            if getattr(cand_cfg, "type", None) == AdapterType.NOVELAI:
-                continue
             if not cand_gen.adapter:
                 continue
             if (
@@ -765,8 +810,13 @@ class GenerationExecutor:
                     message=f"主模型失败，正在尝试{reason_label}: {cand_key}",
                 )
 
+            negative, values = resolve_parameters(
+                profile, request.negative_prompt, request.parameters
+            )
             cand_request = replace(
                 request,
+                negative_prompt=negative,
+                parameters=values,
                 native_size=native_size,
                 aspect_ratio=(
                     request.aspect_ratio
@@ -782,6 +832,7 @@ class GenerationExecutor:
             attempted_groups.append(group)
             cand_result = await self._run_generator_request(cand_gen, cand_request)
             previous_result = cand_result
+            source_policy = profile["policy"]
             if cand_result and cand_result.stop_failover:
                 return cand_result, cand_key
             if cand_result and cand_result.images:

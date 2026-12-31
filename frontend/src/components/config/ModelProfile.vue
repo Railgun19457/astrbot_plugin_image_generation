@@ -26,6 +26,10 @@
             <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
           </div>
 
+          <p v-if="defaults.limits && defaults.supports_pixels">尺寸上限 {{defaults.limits.max_width}} × {{defaults.limits.max_height}}，步进 {{defaults.limits.step_x}} × {{defaults.limits.step_y}}，最多 {{defaults.limits.max_pixels}} 像素</p>
+          <p v-if="defaults.policy?.retry===false">每张图只提交一次</p>
+          <p v-for="(value,key) in defaults.defaults" :key="key">继承 · {{key}} {{value}}</p>
+          <ParameterFields :specs="defaults.parameter_schema" :negative="defaults.negative_prompt" :model-value="row.values" @update:model-value="set('values',$event)"/>
           <LogicalFields
             style="width: 100%"
             :key="reset"
@@ -40,7 +44,7 @@
 
           <FormField
             kind="textarea"
-            v-if="form.__template_key === 'custom_http'"
+            v-if="defaults.dynamic_parameters"
             label="扩展参数定义 JSON"
             :model-value="parameterText"
             @update:model-value="setParameters"
@@ -56,6 +60,7 @@
 
 <script setup>
 import { computed, ref } from "vue";
+import ParameterFields from "../schema/ParameterFields.vue";
 import LogicalFields from "./LogicalFields.vue";
 
 const move = ref(false);

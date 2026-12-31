@@ -1,0 +1,53 @@
+{
+  "name": "Codex Responses 接口",
+  "hint": "调用 Codex / OpenAI Responses 图像接口；接口路径默认为 /codex/responses，也可填写 /v1/responses。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name",
+      "default": "Codex Responses"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "填写服务根地址，例如 https://baobao-ai.com 或 https://api.example.com；不要填写查询参数。实际请求地址由该地址与下方接口路径拼接。"
+    },
+    "endpoint": {
+      "description": "接口路径",
+      "hint": "相对接口地址拼接。默认 /codex/responses；标准 OpenAI Responses 可填 /v1/responses。",
+      "type": "string",
+      "default": "/codex/responses"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys",
+      "hint": "使用 Authorization: Bearer <API Key> 发送；可配置多个用于失败重试时轮换。"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "用于 /生图模型 切换；请按接口实际支持的 Codex 模型填写。",
+      "default": []
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "hint": "支持文生图和图生图：有参考图时会使用 Responses 多模态 input 发送图片；宽高比和分辨率不会发送到 Codex Responses 请求。",
+      "options": [
+        "文生图",
+        "图生图"
+      ],
+      "default": [
+        "文生图",
+        "图生图"
+      ]
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts",
+      "hint": "填 0 表示使用“重试与回退”中的原地尝试次数；重试时会自动轮换 API Key。"
+    }
+  }
+}

@@ -337,6 +337,17 @@
               <ModelSelector v-model="editor.model" :config="config" label="模型或指定供应商" placeholder="跟随会话或默认模型" />
             </ConfigField>
             <ConfigField
+              label="高级参数" v-if="Object.keys(templateSpecs).length || Object.keys(editor.parameters || {}).length">
+              <ParameterFields v-model="editor.parameters" :specs="templateSpecs" />
+              <template v-for="(_, key) in editor.parameters" :key="key">
+                <v-btn v-if="!templateSpecs[key]" variant="text" @click="delete editor.parameters[key]">移除未匹配参数 {{ key }}</v-btn>
+              </template>
+            </ConfigField>
+            <ConfigField label="负面提示词">
+              <v-switch :model-value="editor.negative!=null" label="覆盖默认值" @update:model-value="editor.negative=$event?'':null" hide-details/>
+              <FormField v-if="editor.negative!=null" kind="textarea" v-model="editor.negative" placeholder="留空将清除默认值" rows="2"/>
+            </ConfigField>
+            <ConfigField
               :label="editor.kind === 'preset' ? '预设提示词' : '人设描述'"
               :description="
                 editor.kind === 'preset'
@@ -480,7 +491,10 @@ const PAGE_SIZE_OPTIONS = [
   { value: 48, title: "48 项 / 页" },
 ];
 
+import ParameterFields from "../schema/ParameterFields.vue";
+import { requestOptions } from "../../composables/requestOptions.mjs";
 const props = defineProps({
+  pluginState: Object,
   persist: { type: Function, required: true },
   busy: Boolean,
   kind: { type: String, required: true },
@@ -493,6 +507,7 @@ defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) 
 const notify = inject("notify", () => {});
 
 const emit = defineEmits(["generate","shortcut"]);
+const templateSpecs = computed(() => requestOptions(props.pluginState || {}, editor.model).parameters);
 const bindingPolicy = "使用逻辑模型可按策略切换供应商，供应商/模型固定供应商";
 const activeKind = ref(props.kind);
 watch(() => props.kind, kind => switchKind(kind));
@@ -754,7 +769,7 @@ async function executeBatchDelete() {
 const canSaveEditor = computed(
   () =>
     !uploading.value && editor.name.trim().length > 0 &&
-    (Boolean(editor.model) || editor.prompt.trim().length > 0 ||
+    (Object.keys(editor.parameters || {}).length > 0 || editor.negative!=null || Boolean(editor.model) || editor.prompt.trim().length > 0 ||
       editor.images.some(src => src.trim()) ||
       (editor.kind === "preset" &&
         (editor.aspectRatio || editor.resolution))),
@@ -792,7 +807,7 @@ function openEditor(kind, index) {
     const item = presetList.value[index];
     editor.model = item.model || "";
     editor.name = item.name || "";
-    editor.prompt = item.prompt || "";
+    editor.prompt = item.prompt || ""; editor.negative=item.negative_prompt??null; editor.parameters={...item.parameters};
     editor.aspectRatio = item.aspect_ratio || "";
     editor.resolution = item.resolution || "";
     editor.images = [firstImage(item.image)];
@@ -800,14 +815,14 @@ function openEditor(kind, index) {
     const item = personaList.value[index];
     editor.model = item.model || "";
     editor.name = item.name || "";
-    editor.prompt = item.prompt || "";
+    editor.prompt = item.prompt || ""; editor.negative=item.negative_prompt??null; editor.parameters={...item.parameters};
     editor.aspectRatio = "";
     editor.resolution = "";
     editor.images = imageList(item.image);
   } else {
     editor.model = "";
     editor.name = "";
-    editor.prompt = "";
+    editor.prompt = ""; editor.negative=null;editor.parameters={};
     editor.aspectRatio = "";
     editor.resolution = "";
     editor.images = [""];
@@ -857,7 +872,7 @@ async function saveEditor() {
     const entry = {
       model: editor.model || "",
       name: editor.name.trim(),
-      prompt: editor.prompt.trim(),
+      prompt: editor.prompt.trim(),negative_prompt:editor.negative,parameters:editor.parameters,
       aspect_ratio: editor.aspectRatio || "",
       resolution: editor.resolution || "",
       image: images.slice(0, 1),
@@ -873,7 +888,7 @@ async function saveEditor() {
     const entry = {
       model: editor.model || "",
       name: editor.name.trim(),
-      prompt: editor.prompt.trim(),
+      prompt: editor.prompt.trim(),negative_prompt:editor.negative,parameters:editor.parameters,
       image: images,
     };
     const next = [...personaList.value];

@@ -78,7 +78,7 @@ class GenerationTaskStore:
             return []
 
         payload = json.loads(persistence_file.read_text(encoding="utf-8-sig"))
-        if payload.get("schema_version") != 1:
+        if payload.get("schema_version") != 2:
             raise ValueError("任务快照需要迁移或版本过高")
         raw_tasks = payload["tasks"]
         records: list[GenerationTask] = []
@@ -97,7 +97,7 @@ class GenerationTaskStore:
             # checkpoint cannot be read. Keep both files for recovery.
             with self._pending_file.open(encoding="utf-8") as handle:
                 pending = json.load(handle)
-            if pending.get("schema_version") != 1:
+            if pending.get("schema_version") != 2:
                 raise ValueError("任务增量版本不受支持")
             if pending["snapshot_id"] == self._snapshot_id:
                 merged = {r.task_id: r for r in records}
@@ -143,7 +143,7 @@ class GenerationTaskStore:
 
     def _write(self, target_file, snapshot_id, records):
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "snapshot_id": snapshot_id,
             "updated_at": datetime.now().isoformat(),
             "tasks": [self.record_to_dict(record) for record in records],
@@ -187,6 +187,7 @@ class GenerationTaskStore:
             "aspect_ratio": record.aspect_ratio,
             "resolution": record.resolution,
             "model": record.model,
+            "provider_id": record.provider_id,
             "native_size": record.native_size,
             "model_locked": record.model_locked,
             "route_scope": record.route_scope,
@@ -239,6 +240,10 @@ class GenerationTaskStore:
             "quota_state_unknown": record.quota_state_unknown,
             "quota_settled": record.quota_settled,
             "auto_send": record.auto_send,
+            "negative_prompt": record.negative_prompt,
+            "parameters": record.parameters,
+            "effective_negative_prompt": record.effective_negative_prompt,
+            "effective_parameters": record.effective_parameters,
             "gif_requested": record.gif_requested,
             "reference_image_paths": list(record.reference_image_paths),
             "wakeup_meta": dict(record.wakeup_meta) if record.wakeup_meta else {},
@@ -319,6 +324,7 @@ class GenerationTaskStore:
             aspect_ratio=str(raw_record.get("aspect_ratio") or ""),
             resolution=str(raw_record.get("resolution") or ""),
             remote_jobs=raw_record.get("remote_jobs") or {},
+            provider_id=str(raw_record.get("provider_id") or ""),
             native_size=str(raw_record.get("native_size") or ""),
             model_locked=bool(raw_record.get("model_locked")),
             route_scope=str(
@@ -413,6 +419,10 @@ class GenerationTaskStore:
             quota_state_unknown=bool(raw_record.get("quota_state_unknown")),
             quota_settled=bool(raw_record.get("quota_settled", False)),
             auto_send=bool(raw_record.get("auto_send", True)),
+            negative_prompt=raw_record.get("negative_prompt"),
+            parameters=raw_record.get("parameters", {}),
+            effective_negative_prompt=raw_record.get("effective_negative_prompt"),
+            effective_parameters=raw_record.get("effective_parameters", {}),
             gif_requested=bool(raw_record.get("gif_requested", False)),
             reference_image_paths=self._safe_str_list(
                 raw_record.get("reference_image_paths")
@@ -454,6 +464,9 @@ class GenerationTaskStore:
                         "interrupted"
                         if a.get("state") == "running"
                         else str(a.get("state", "unknown")),
+                        a.get("output_sizes", []),
+                        a.get("negative_prompt"),
+                        a.get("parameters", {}),
                     )
                     for a in raw_item.get("attempts") or []
                     if isinstance(a, dict)

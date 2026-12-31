@@ -86,6 +86,7 @@
         label="严格编辑"
         hide-details
       />
+      <FormField kind="text-field" v-model="query.negative_prompt" label="负面提示词"/>
       <v-switch
         v-model="query.gif"
         color="primary"
@@ -117,6 +118,7 @@
   </section>
 </template>
 <script setup>
+import { providerSettings } from "../../composables/providers.mjs";
 import { ports, types } from "./routeGraph.mjs";
 import { computed, reactive, ref, watch } from "vue";
 import { apiPost } from "../../api";
@@ -142,7 +144,7 @@ const query = reactive({
   ratio: "不指定",
   resolution: "不指定",
   edit: false,
-  gif: false,
+  negative_prompt:"",gif: false,
 });
 const rows = ref(null);
 watch(rows, (r) => emit("trace", r?.trace || []));
@@ -164,7 +166,7 @@ async function preview() {
   error.value = "";
   try {
     const data = await apiPost("page/routing/preview", {
-      providers: props.config.api_providers,
+      providers: props.config.providers.map(providerSettings),
       models: props.config.models,
       routing: props.config.routing,
       failover: props.config.failover,

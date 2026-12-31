@@ -8,6 +8,7 @@ from typing import Any
 class AdapterType(str, enum.Enum):
     """Supported image generation adapter types."""
 
+    NOVELAI = "novelai"
     GEMINI = "gemini"
     OPENAI_CHAT = "openai_chat"
     OPENAI = "openai"
@@ -21,7 +22,6 @@ class AdapterType(str, enum.Enum):
     MODELSCOPE = "modelscope"
     CUSTOM_HTTP = "custom_http"
     COMFYUI = "comfyui"
-    NOVELAI = "novelai"
 
 
 class ImageCapability(enum.Flag):
@@ -76,15 +76,10 @@ class AdapterRequest:
     task_id: str | None = None
     batch_index: int = 1
     batch_count: int = 1
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
     gif_requested: bool = False
     native_size: str = ""
-    # Optional adapter-level fields; preserve existing positional arguments.
-    negative_prompt: str | None = None
-    reference_mode: str = ""
-    outfit_reference_count: int = 0
-    outfit_reference_strength: float = 1.0
-    target_canvas: dict[str, Any] | None = None
-    size_sources: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

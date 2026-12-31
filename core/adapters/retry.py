@@ -56,6 +56,10 @@ def classify(result: GenerationResult, blocked_statuses, blocked_keywords):
     ):
         result.http_status = int(match[1])
     status = result.http_status
+    if status in (408, 504) or result.error_code in ("submission_unknown", "timeout"):
+        result.error_code = "submission_unknown"
+        result.stop_failover = True
+        result.retryable = False
     if status in (401, 403):
         result.error_code = "authentication"
         result.stop_failover = True

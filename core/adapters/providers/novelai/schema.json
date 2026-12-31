@@ -1,0 +1,113 @@
+{
+  "name": "NovelAI 接口",
+  "hint": "调用 NovelAI V5 Full 图像接口 /ai/generate-image（Bearer API Key，返回 ZIP 并提取 PNG）。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url",
+      "required": true,
+      "hint": "填写兼容接口地址；每张图只提交一次。"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys"
+    },
+    "available_models": {
+      "use": "available_models",
+      "default": [
+        "nai-diffusion-5-full"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "negative_prompt": {
+      "type": "text",
+      "description": "默认负面提示词",
+      "default": ""
+    },
+    "reference_mode": {
+      "type": "string",
+      "description": "参考模式",
+      "options": [
+        "precise",
+        "img2img"
+      ],
+      "labels": [
+        "精准参考（最多 16 张）",
+        "图生图（单张底图）"
+      ],
+      "default": "precise"
+    },
+    "img2img_strength": {
+      "type": "float",
+      "description": "重绘强度",
+      "default": 0.55,
+      "slider": {
+        "min": 0.05,
+        "max": 0.95,
+        "step": 0.05
+      },
+      "condition": {
+        "reference_mode": "img2img"
+      }
+    },
+    "quality_preset": {
+      "type": "string",
+      "description": "画质预设",
+      "options": [
+        "none",
+        "standard",
+        "light"
+      ],
+      "default": "standard"
+    }
+  },
+  "parameters": {
+    "steps": {
+      "type": "int",
+      "description": "步数",
+      "min": 1,
+      "max": 28,
+      "default": 28,
+      "allow_override": true,
+      "expose_to_llm": true
+    },
+    "cfg_scale": {
+      "type": "float",
+      "description": "提示词遵循强度",
+      "min": 0,
+      "max": 20,
+      "default": 6,
+      "allow_override": true,
+      "expose_to_llm": true
+    },
+    "extra_novelai_outfit_count": {
+      "type": "int",
+      "description": "末尾服装参考图数量",
+      "min": 0,
+      "max": 16,
+      "default": 0,
+      "allow_override": true,
+      "expose_to_llm": false
+    },
+    "extra_novelai_outfit_strength": {
+      "type": "float",
+      "description": "服装参考强度",
+      "min": 1,
+      "max": 1.5,
+      "default": 1,
+      "allow_override": true,
+      "expose_to_llm": false
+    }
+  }
+}

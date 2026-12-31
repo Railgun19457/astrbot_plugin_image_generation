@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
 from astrbot.api import logger
 
+from ..adapters.registry import REGISTRY
 from ..oauth.codex_oauth import PROVIDER_ID_FIELD
+from ..schema.compiler import active_values
 from ..shared.constants import (
     DEFAULT_MAX_RETRY_ATTEMPTS,
     DEFAULT_NON_RETRYABLE_ERROR_KEYWORDS,
     DEFAULT_NON_RETRYABLE_STATUS_CODES,
     DEFAULT_TIMEOUT,
 )
-from ..shared.logging import log_prefix, safe_log_text
+from ..shared.logging import log_prefix
 from ..shared.types import AdapterConfig, AdapterType
+from .providers import runtime_options
 
 PROVIDER_COMMON_FIELDS = frozenset(
     {
-        "__template_key",
+        "type",
         "name",
         "base_url",
         "proxy",
@@ -31,28 +35,6 @@ PROVIDER_COMMON_FIELDS = frozenset(
     }
 )
 
-ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
-    AdapterType.OPENAI_CHAT: {
-        "prompt_prefix": "Generate an image: ",
-        "modalities": ["image", "text"],
-    },
-    AdapterType.OPENAI: {
-        "enable_streaming": True,
-        "output_format": "png",
-        "auto_gif": False,
-        "send_gif_storyboard": True,
-        "frame_count": 9,
-        "frame_duration_ms": 200,
-        "gif_size": "auto",
-    },
-    AdapterType.AGNES_AI: {"response_format": "base64"},
-    AdapterType.CODEX_RESPONSES: {"endpoint": "/codex/responses"},
-    AdapterType.NOVELAI: {"negative_prompt": "", "quality_preset": "standard"},
-    AdapterType.CODEX_OAUTH: {
-        "controller_model": "",
-        "output_format": "",
-    },
-}
 LOG = log_prefix("Config")
 
 
@@ -62,32 +44,22 @@ class ConfigProviderParserMixin:
     def _load_provider_configs(
         self, raw_providers: Any, gen_cfg: dict[str, Any]
     ) -> list[AdapterConfig]:
-        """Parse all provider templates into normalized adapter configs."""
-        if not isinstance(raw_providers, list):
-            logger.warning(f"{LOG} api_providers 配置格式错误，已按空列表处理")
-            return []
-
-        provider_configs: list[AdapterConfig] = []
-        for provider_item in raw_providers:
-            if not isinstance(provider_item, dict):
-                continue
-            if parsed := self._parse_provider_config(provider_item, gen_cfg):
-                provider_configs.append(parsed)
-        return provider_configs
+        """Only validated V2 records reach the runtime."""
+        return [
+            self._parse_provider_config(runtime_options(row), gen_cfg)
+            for row in raw_providers
+        ]
 
     def _parse_provider_config(
         self,
         provider_item: dict[str, Any],
         gen_cfg: dict[str, Any],
-    ) -> AdapterConfig | None:
+    ) -> AdapterConfig:
         """Parse one provider item with global fallback and provider overrides."""
-        adapter_type = self._parse_adapter_type(provider_item)
-        if not adapter_type:
-            return None
-
+        adapter_type = AdapterType(provider_item["type"])
         base_url = (
             ""
-            if adapter_type == AdapterType.CODEX_OAUTH
+            if REGISTRY[adapter_type].oauth
             else str(provider_item.get("base_url") or "").strip()
         )
         proxy = str(provider_item.get("proxy") or "").strip() or None
@@ -95,29 +67,19 @@ class ConfigProviderParserMixin:
         from ..adapters.scheduling import validate_schedule
 
         validate_schedule(provider_item)
-        attempts = (
-            1
-            if adapter_type == AdapterType.NOVELAI
-            else self._get_provider_int_override(
-                provider_item,
-                gen_cfg,
-                "max_retry_attempts",
-                DEFAULT_MAX_RETRY_ATTEMPTS,
-                min_value=0,
-            )
+        attempts = self._get_provider_int_override(
+            provider_item,
+            gen_cfg,
+            "max_retry_attempts",
+            DEFAULT_MAX_RETRY_ATTEMPTS,
+            min_value=0,
         )
         return AdapterConfig(
             type=adapter_type,
             name=str(provider_item.get("name", "")).strip(),
             base_url=self._clean_base_url(
                 base_url,
-                preserve_version_path=adapter_type
-                in {
-                    AdapterType.CUSTOM_HTTP,
-                    AdapterType.CODEX_RESPONSES,
-                    AdapterType.COMFYUI,
-                    AdapterType.NOVELAI,
-                },
+                preserve_version_path=REGISTRY[adapter_type].preserve_version_path,
             ),
             api_keys=self._parse_string_list(provider_item.get("api_keys", [])),
             available_models=self._parse_string_list(
@@ -131,7 +93,11 @@ class ConfigProviderParserMixin:
                 DEFAULT_TIMEOUT,
                 min_value=1,
             ),
-            max_retry_attempts=attempts,
+            max_retry_attempts=attempts
+            if REGISTRY[adapter_type].policy.restrict(
+                provider_item.get("execution", {})
+            )["retry"]
+            else 1,
             debug_request_logging=self._get_bool(
                 gen_cfg, "debug_request_logging", False
             ),
@@ -161,20 +127,6 @@ class ConfigProviderParserMixin:
                 "_retry_interval": gen_cfg.get("interval_ms", 0),
             },
         )
-
-    def _parse_adapter_type(self, provider_item: dict[str, Any]) -> AdapterType | None:
-        """Parse and validate the provider template key."""
-        adapter_type_str = str(provider_item.get("__template_key") or "").strip()
-        if not adapter_type_str:
-            return None
-
-        try:
-            return AdapterType(adapter_type_str)
-        except ValueError:
-            logger.warning(
-                f"{LOG} 忽略未知适配器类型: {safe_log_text(adapter_type_str)}"
-            )
-            return None
 
     def _get_provider_int_override(
         self,
@@ -207,26 +159,23 @@ class ConfigProviderParserMixin:
         provider_item: dict[str, Any],
     ) -> dict[str, Any]:
         """Collect adapter-specific settings without changing parser code later."""
-        extra = dict(ADAPTER_EXTRA_DEFAULTS.get(adapter_type, {}))
-
-        for key in extra:
-            if key in provider_item:
-                extra[key] = self._normalize_extra_value(provider_item[key])
-
+        fields = REGISTRY[adapter_type].schema["items"]
+        active = active_values(fields, provider_item)
+        extra = {
+            key: deepcopy(value)
+            for key, value in active.items()
+            if key not in PROVIDER_COMMON_FIELDS and key != "negative_prompt"
+        }
         for key, value in provider_item.items():
-            if key in PROVIDER_COMMON_FIELDS or key.startswith("__"):
-                continue
-            extra.setdefault(key, self._normalize_extra_value(value))
-
-        if adapter_type == AdapterType.CODEX_OAUTH:
+            if (
+                key not in fields
+                and key not in PROVIDER_COMMON_FIELDS
+                and not key.startswith("__")
+            ):
+                extra[key] = value
+        if REGISTRY[adapter_type].oauth:
             extra[PROVIDER_ID_FIELD] = provider_item.get(PROVIDER_ID_FIELD)
         return extra
-
-    def _normalize_extra_value(self, value: Any) -> Any:
-        """Normalize adapter-specific values before storing them in extra."""
-        if isinstance(value, str):
-            return value.strip()
-        return value
 
     def _match_adapter_config(
         self,
@@ -301,7 +250,13 @@ class ConfigProviderParserMixin:
         self, provider_item: dict[str, Any]
     ) -> dict[str, bool]:
         """Parse provider capability options from configuration."""
-        raw = provider_item.get("capability_options", [])
+        raw = provider_item.get(
+            "capability_options",
+            REGISTRY[provider_item["type"]]
+            .schema["items"]
+            .get("capability_options", {})
+            .get("default", []),
+        )
 
         supported_keys = (
             "text_to_image",
@@ -348,7 +303,6 @@ class ConfigProviderParserMixin:
 
 
 __all__ = (
-    "ADAPTER_EXTRA_DEFAULTS",
     "PROVIDER_COMMON_FIELDS",
     "ConfigProviderParserMixin",
 )

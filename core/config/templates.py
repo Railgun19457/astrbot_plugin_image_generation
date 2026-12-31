@@ -31,11 +31,19 @@ class ConfigTemplateStoreMixin:
                 resolution = str(item.get("resolution") or "").strip()
                 image = self._parse_file_value(item.get("image"))
                 if name and (
-                    prompt or image or aspect_ratio or resolution or item.get("model")
+                    prompt
+                    or image
+                    or aspect_ratio
+                    or resolution
+                    or item.get("model")
+                    or item.get("negative_prompt") is not None
+                    or item.get("parameters")
                 ):
                     presets[name] = PresetTemplate(
                         name=name,
                         prompt=prompt,
+                        negative_prompt=item.get("negative_prompt"),
+                        parameters=item.get("parameters", {}),
                         aspect_ratio=normalize_preset_size(aspect_ratio),
                         resolution=normalize_preset_size(resolution),
                         model=str(item.get("model") or "").strip(),
@@ -72,6 +80,8 @@ class ConfigTemplateStoreMixin:
                 "name": preset.name,
                 "model": preset.model,
                 "prompt": preset.prompt,
+                "negative_prompt": preset.negative_prompt,
+                "parameters": preset.parameters,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
                 "aspect_ratio": preset.aspect_ratio,
@@ -112,11 +122,19 @@ class ConfigTemplateStoreMixin:
                 )
             )
             image = images[0] if images else ""
-            if name and (prompt or image or item.get("model")):
+            if name and (
+                prompt
+                or image
+                or item.get("model")
+                or item.get("negative_prompt") is not None
+                or item.get("parameters")
+            ):
                 personas[name] = PersonaTemplate(
                     images=images,
                     name=name,
                     prompt=prompt,
+                    negative_prompt=item.get("negative_prompt"),
+                    parameters=item.get("parameters", {}),
                     image=image,
                     model=str(item.get("model") or "").strip(),
                 )

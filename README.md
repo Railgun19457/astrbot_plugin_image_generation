@@ -43,6 +43,8 @@
 
 ## 适配器
 
+升级前请备份插件数据目录。启动时自动迁移设置和任务记录，详见[适配器 V2 升级、使用与开发指南](docs/adapter-v2.md)。
+
 先看供应商给出的请求路径和认证方式，再选择适配器。同一个模型可能通过不同协议提供，勾选能力之前请确认所用接口和账号实际支持。
 
 | 适配器 | 适用接口 | 配置要点 |
@@ -59,6 +61,7 @@
 | `codex_oauth` | [Codex OAuth](docs/codex-oauth.md) | 在控制台登录授权，区分主控模型与图像模型。 |
 | `modelscope` | [ModelScope API-Inference](docs/modelscope.md) | 异步提交并轮询，按模型配置尺寸映射。 |
 | `custom_http` | [自定义 HTTP](docs/custom-http.md) | 自行定义同步响应、异步轮询、参考图上传和结果提取。 |
+| `novelai` | NovelAI V5 Full | 支持精准参考和单图编辑，每张图最多提交一次。[配置说明](docs/adapter-v2.md#novelai) |
 | `comfyui` | [ComfyUI](docs/comfyui.md) | 上传 API 格式工作流，映射提示词、参考图和尺寸节点。 |
 
 ## 文档

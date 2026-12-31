@@ -444,7 +444,7 @@ class ImageGenerationPlugin(Star):
                 cfg.generation.max_running_generation_tasks
             )
         providers = changed & {
-            "api_providers",
+            "providers",
             "generation_runtime",
             "generation",
             "routing",

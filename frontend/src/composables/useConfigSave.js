@@ -1,13 +1,16 @@
+import { providerSettings } from "./providers.mjs";
 import { apiGet, apiPost } from "../api";
 import { review } from "../components/config/merge.mjs";
 
 export function useConfigSave(conflicts, mergeConfig) {
   return async function saveSections(payload) {
     let body = JSON.parse(
-      JSON.stringify({ ...payload, schema_version: 1, resolve_conflicts: true }),
+      JSON.stringify({ ...payload, schema_version: 2, resolve_conflicts: true }),
     );
     while (true) {
-      const result = await apiPost("page/config/save", body);
+      const configPayload={...body.config};
+      if(configPayload.providers) configPayload.providers=configPayload.providers.map(providerSettings);
+      const result = await apiPost("page/config/save", {...body,config:configPayload});
       if (!result.conflict) return result;
       const latest = result.config;
       const base = Object.fromEntries(
@@ -23,7 +26,7 @@ export function useConfigSave(conflicts, mergeConfig) {
         return { ...(await apiGet("page/config")), reloaded: true };
       if (!choices) throw Error("未保存，已保留草稿");
       const config = review(...args, choices).result;
-      const names = new Set(config.api_providers?.map((p) => p.name));
+      const names = new Set(config.providers?.map((p) => p.name));
       const provider_renames = Object.fromEntries(
         Object.entries(body.provider_renames || {}).filter(
           ([old, name]) => !names.has(old) && names.has(name),
@@ -31,7 +34,7 @@ export function useConfigSave(conflicts, mergeConfig) {
       );
       const logicalNames = new Set([
         ...Object.keys(config.models || {}).map((k) => k.toLowerCase()),
-        ...(config.api_providers || []).flatMap((p) =>
+        ...(config.providers || []).flatMap((p) =>
           (p.available_models || []).map((id) =>
             (p.model_profiles?.[id]?.logical_id || id).trim().toLowerCase(),
           ),

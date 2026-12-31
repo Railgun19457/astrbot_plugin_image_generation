@@ -1,0 +1,32 @@
+{
+  "name": "Gemini 接口",
+  "hint": "调用 Gemini 原生 generateContent 图像接口。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys"
+    },
+    "available_models": {
+      "use": "available_models"
+    },
+    "capability_options": {
+      "use": "capability_options"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    }
+  }
+}

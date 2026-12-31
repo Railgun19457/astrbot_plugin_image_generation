@@ -2,7 +2,7 @@ import { checkRoutes } from "../components/config/routeGraph.mjs";
 import { BUILTIN_COMMANDS } from "../constants/options.mjs";
 
 export function validateConfig(draft) {
-  for (const provider of draft.api_providers) {
+  for (const provider of draft.providers) {
     for (const [model, row] of Object.entries(provider.model_profiles || {})) {
       if (typeof row.parameters === "string") {
         throw Error(model + " 的扩展参数应为 JSON 对象");

@@ -1,6 +1,20 @@
 <template>
   <section class="stat-card panel-card">
     <h3 class="section-title mb-3">连接与调度</h3>
+    <p v-if="!policy.retry" class="mb-2">
+      该协议限制每张图只提交一次，禁止自动重试。
+    </p>
+    <div class="advanced-grid">
+      <v-switch
+        v-for="(title, key) in permissions"
+        :key="key"
+        :label="title"
+        hide-details
+        :disabled="!policy[key]"
+        :model-value="policy[key] && form.execution?.[key] !== false"
+        @update:model-value="setPermission(key, $event)"
+      />
+    </div>
     <div class="advanced-grid">
       <ConfigField
         v-for="item in schedule"
@@ -26,40 +40,27 @@
       class="mt-4"
     />
   </section>
-  <section
-    class="stat-card panel-card"
-    v-if="form.__template_key === 'custom_http'"
-  >
-    <h3 class="section-title">请求配置</h3>
-
-    <FormField
-      kind="select"
-      v-model="form.request_mode"
-      class="mt-5"
-      label="HTTP 请求模式"
-      :items="['sync', 'async']"
-    />
-    <p class="text-body-2 my-3">
-      提交沿用下方适配器请求配置。阶段 JSON 仅填写覆盖项；密钥请使用 {api_key}
-      占位符。
-    </p>
-    <FormField
-      kind="textarea"
-      v-for="(label, k) in stages"
-      :key="k"
-      :label="label"
-      class="mt-4"
-      v-model="form[k]"
-      rows="5"
-    />
-  </section>
 </template>
 
 <script setup>
 import { computed } from "vue";
 import ConfigField from "./ConfigField.vue";
 
-const props = defineProps({ form: Object });
+const props = defineProps({ form: Object, policy: Object });
+const permissions = {
+  retry: "原地重试",
+  cross_channel: "跨渠道重试",
+  fallback: "备用模型回退",
+  target: "作为回退目标",
+  resume: "重载后重新提交",
+};
+function setPermission(key, enabled) {
+  const next = { ...props.form.execution };
+  if (enabled) delete next[key];
+  else next[key] = false;
+  if (Object.keys(next).length) props.form.execution = next;
+  else delete props.form.execution;
+}
 function parseDiscovery(raw) {
   try {
     const parsed = JSON.parse(raw || "{}");
@@ -87,55 +88,44 @@ const endpoint = computed({
   },
 });
 
-const schedule = computed(() => [
-  {
-    key: "min_interval_ms",
-    label: "最短提交间隔（毫秒）",
-    desc: "同一供应商两次请求之间的最小间隔，0 表示不限。",
-    placeholder: "0 表示不限",
-  },
-  {
-    key: "max_requests",
-    label: "并发请求数",
-    desc: "同一供应商允许同时进行的 HTTP 请求数，0 表示不限。",
-    placeholder: "0 表示不限",
-  },
-  {
-    key: "retry_backoff_ms",
-    label: "重试间隔覆盖（毫秒）",
-    desc: "覆盖全局原地重试间隔；填 0 或留空表示继承全局设置。",
-    placeholder: "0 表示继承全局",
-  },
-  ...(props.form.request_mode === "async"
-    ? [
-        {
-          key: "max_inflight",
-          label: "远端在途数",
-          desc: "异步模式下允许同时在远端排队/生成的任务上限，0 表示不限。",
-          placeholder: "0 表示不限",
-        },
-        {
-          key: "task_timeout",
-          label: "任务总超时（秒）",
-          desc: "异步任务轮询总超时时间，留空或填 0 默认 600 秒。",
-          placeholder: "默认 600",
-        },
-      ]
-    : []),
-]);
-
-const stages = computed(() => ({
-  submit_json: "提交覆盖 · 任务 ID 与业务判断",
-  ...(props.form.request_mode === "async"
-    ? {
-        poll_json: "状态查询与映射",
-        result_json: "独立结果接口（可选）",
-        cancel_json: "远端取消（可选）",
-      }
-    : {}),
-  edit_json: "携带参考图时的请求覆盖",
-  download_headers_json: "同源下载请求头",
-}));
+const schedule = computed(() =>
+  [
+    {
+      key: "min_interval_ms",
+      label: "最短提交间隔（毫秒）",
+      desc: "同一供应商两次请求之间的最小间隔，0 表示不限。",
+      placeholder: "0 表示不限",
+    },
+    {
+      key: "max_requests",
+      label: "并发请求数",
+      desc: "同一供应商允许同时进行的 HTTP 请求数，0 表示不限。",
+      placeholder: "0 表示不限",
+    },
+    {
+      key: "retry_backoff_ms",
+      label: "重试间隔覆盖（毫秒）",
+      desc: "覆盖全局原地重试间隔；填 0 或留空表示继承全局设置。",
+      placeholder: "0 表示继承全局",
+    },
+    ...(props.form.request_mode === "async"
+      ? [
+          {
+            key: "max_inflight",
+            label: "远端在途数",
+            desc: "异步模式下允许同时在远端排队/生成的任务上限，0 表示不限。",
+            placeholder: "0 表示不限",
+          },
+          {
+            key: "task_timeout",
+            label: "任务总超时（秒）",
+            desc: "异步任务轮询总超时时间，留空或填 0 默认 600 秒。",
+            placeholder: "默认 600",
+          },
+        ]
+      : []),
+  ].filter((item) => item.key !== "retry_backoff_ms" || props.policy.retry),
+);
 </script>
 <style scoped>
 .advanced-grid {

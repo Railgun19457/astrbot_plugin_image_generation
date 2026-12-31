@@ -71,10 +71,9 @@ from .store import (
     PAGE_CONFIG_KEYS,
     PageSettingsStore,
     default_page_settings,
-    load_provider_templates,
 )
 from .templates import ConfigTemplateStoreMixin
-from .validator import ConfigValidator, normalize_settings, validate_settings
+from .validator import normalize_settings, validate_settings
 
 __all__ = (
     "LLM_TOOL_IMAGE_GENERATION",
@@ -129,27 +128,6 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         self._page_settings: dict[str, Any] = (
             self._page_store.load() if self._page_store is not None else config
         )
-        task_history_defaults = default_page_settings()["history"]
-        self._page_validator = ConfigValidator(
-            {
-                "api_providers": {
-                    "type": "template_list",
-                    "templates": load_provider_templates(),
-                    "default": [],
-                },
-                "history": {
-                    "type": "object",
-                    "default": task_history_defaults,
-                    "items": {
-                        key: {
-                            "type": "bool" if isinstance(value, bool) else "int",
-                            "default": value,
-                        }
-                        for key, value in task_history_defaults.items()
-                    },
-                },
-            }
-        )
         self._plugin_config: PluginConfig = PluginConfig()
         self._all_provider_configs: list[
             AdapterConfig
@@ -169,7 +147,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         prompt_templates_cfg = self._get_config_section("prompt_templates")
         generation_task_history_cfg = self._get_config_section("history")
         model_routing_cfg = self._get_config_section("routing")
-        api_providers_raw = self._page_settings.get("api_providers", [])
+        provider_rows = self._page_settings.get("providers", [])
 
         retry = self._get_config_section("retry")
         runtime = {
@@ -178,7 +156,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
             "max_retry_attempts": retry.get("max_attempts", DEFAULT_MAX_RETRY_ATTEMPTS),
         }
         inputs = (
-            api_providers_raw,
+            provider_rows,
             runtime,
             self._page_settings.get("models", {}),
         )
@@ -550,13 +528,13 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
         page_changed = self._validate_page_settings(self._page_settings)
         if self._oauth_store is not None:
             page_changed |= self._oauth_store.prepare_providers(
-                self._page_settings.get("api_providers")
+                self._page_settings.get("providers")
             )
         if page_changed:
             self._save_page_settings()
 
     def _validate_page_settings(self, settings: dict[str, Any]) -> bool:
-        changed = self._page_validator.validate(settings)
+        changed = False
         enabled_tools = self._parse_enabled_llm_tools(
             settings.get("enable_llm_tool", list(DEFAULT_ENABLED_LLM_TOOLS))
         )
@@ -701,13 +679,10 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     def prepare_config(self, incoming, sessions, previous_sessions):
         """Parse an isolated candidate without publishing it or touching the stores."""
         from .bindings import invalid_bindings
-        from .http_settings import validate_http
 
         current = self.export_full_config()
         page = normalize_settings({**current, **incoming})
         self._validate_page_settings(page)
-        for item in page["api_providers"]:
-            validate_http(item)
         candidate = copy.copy(self)
         candidate._page_settings = page
         candidate._parse_settings(check_host=True)
@@ -726,9 +701,7 @@ class ConfigManager(ConfigProviderParserMixin, ConfigTemplateStoreMixin):
     def publish_config(self, candidate):
         """Persist first, then publish the parsed state to existing manager users."""
         page = candidate._page_settings
-        if self._oauth_store and self._oauth_store.prepare_providers(
-            page["api_providers"]
-        ):
+        if self._oauth_store and self._oauth_store.prepare_providers(page["providers"]):
             candidate._parse_settings(check_host=True)
         if self._page_store is not None:
             self._page_store.save(page)

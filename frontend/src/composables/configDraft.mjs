@@ -4,7 +4,7 @@ export const copy = deepClone;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const section = {
-  api_providers: "providers",
+  providers: "providers",
   models: "models",
   routing: "routing",
   retry: "retry",
@@ -22,7 +22,7 @@ export function draftSections(base, draft) {
   const result = new Set();
   for (const [key, name] of Object.entries(section)) {
     if (same(base[key], draft[key])) continue;
-    if (key === "api_providers") {
+    if (key === "providers") {
       const withoutProfiles = (list) =>
         list.map(({ model_profiles, ...rest }) => rest);
       if (!same(withoutProfiles(base[key]), withoutProfiles(draft[key]))) {

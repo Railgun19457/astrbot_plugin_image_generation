@@ -30,7 +30,16 @@
           />
         </ConfigField>
 
-        <v-switch v-model="form.gif" label="生成 GIF 动图" hide-details />
+        <ParameterFields v-model="overrides" :negative="options.negative_prompt" />
+        <details v-if="Object.keys(options.parameters).length">
+          <summary>高级参数</summary>
+          <ParameterFields v-model="overrides" :specs="options.parameters" />
+        </details>
+        <p v-if="options.max_refs">已上传 {{uploads.length}} 张参考图，最多 {{options.max_refs}} 张（含模板）</p>
+        <p v-if="options.native && options.limits">宽高步进 {{options.limits.step_x}} × {{options.limits.step_y}}，最大 {{options.limits.max_width}} × {{options.limits.max_height}}，最多 {{options.limits.max_pixels}} 像素</p>
+        <FormField v-if="options.native" kind="text-field" v-model="form.pixels" label="原生尺寸（可选，例如 1024x1024）" hint="填写后优先使用像素尺寸" />
+        <v-switch v-if="options.edit" v-model="form.strictEdit" label="严格编辑底图" hide-details />
+        <v-switch v-if="options.gif" v-model="form.gif" label="生成 GIF 动图" hide-details />
         <div class="params-grid">
           <ConfigField
             label=""
@@ -338,6 +347,7 @@ import {
   watch,
 } from "vue";
 import { apiGet, apiPost, downloadFile, uploadFile } from "../api";
+import ParameterFields from "../components/schema/ParameterFields.vue";
 import ConfigField from "../components/config/ConfigField.vue";
 import { t } from "../i18n";
 import {
@@ -362,7 +372,7 @@ const notify = inject("notify", () => {});
 const { cache, loadPreview } = usePreview();
 
 const form = reactive({
-  prompt: "",
+  prompt: "",pixels:"",strictEdit:false,
   gif: false,
   model: "",
   imageCount: 1,
@@ -449,6 +459,20 @@ const supportsImageToImage = computed(
   () => selectedModelCapabilities.value?.supports_image_to_image !== false,
 );
 
+const overrides=ref({});
+import { requestOptions } from "../composables/requestOptions.mjs";
+const options = computed(() => requestOptions(props.pluginState || {}, form.model || inheritedModel.value));
+watch(()=>form.model||inheritedModel.value,()=>{
+ const removed=[];
+ for(const key of Object.keys(overrides.value)){
+   if(key==="negative_prompt"?options.value.negative_prompt:Object.hasOwn(options.value.parameters,key))continue;
+   removed.push(key);delete overrides.value[key];
+ }
+ if(form.strictEdit&&!options.value.edit){form.strictEdit=false;removed.push("严格编辑")}
+ if(form.gif&&!options.value.gif){form.gif=false;removed.push("GIF")}
+ if(form.pixels&&!options.value.native){form.pixels="";removed.push("原生尺寸")}
+ if(removed.length)notify("当前模型不支持，已取消覆盖："+removed.join("、"));
+},{flush:"sync"});
 const modelOptions = computed(() => {
   const state = props.pluginState || {};
   const channels =
@@ -586,7 +610,9 @@ async function submit() {
   }
   submitting.value = true;
   try {
+    const {negative_prompt,...parameters}=overrides.value;
     const result = await apiPost("page/generate", {
+      negative_prompt,parameters,pixels:form.pixels.trim(),strict_edit:form.strictEdit,
       prompt: form.prompt.trim(),
       gif: form.gif,
       model: form.model || "",
@@ -610,7 +636,7 @@ async function submit() {
     }
     notify(t("message.taskSubmitted", "任务已提交"));
     form.prompt = "";
-    form.gif = false;
+    form.gif = false;overrides.value={};form.pixels="";form.strictEdit=false;
     releaseUploadPreviews(uploads.value);
     uploads.value = [];
     selectedPresets.value = [];
@@ -730,6 +756,20 @@ watch(
       return;
     }
     formInitialized = true;
+    const history=props.initialTemplate?.task;
+    if(history){
+      form.model=history.model;
+      form.prompt=history.prompt;
+      form.gif=!!history.gif;
+      form.strictEdit=!!history.strict_edit;
+      form.pixels=history.pixels||"";
+      form.aspectRatio=history.aspect_ratio||"";
+      form.resolution=history.resolution||"";
+      form.imageCount=history.requested_count||1;
+      overrides.value={...history.parameters,...(history.negative_prompt!=null?{negative_prompt:history.negative_prompt}:{})};
+      if(history.reference_image_count) notify("请重新添加参考图后提交");
+      return;
+    }
     form.model = "";
     form.imageCount = Math.min(
       Math.max(1, state.default_image_count || 1),

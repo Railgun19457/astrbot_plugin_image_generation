@@ -4,7 +4,7 @@ import { FAILURE_LABELS } from "../../constants/options.mjs";
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const identity = {
-  api_providers: (r) => r.name,
+  providers: (r) => r.name,
   preset_templates: (r) => r.name,
   personas: (r) => r.name,
 };
@@ -12,7 +12,7 @@ const identity = {
 function describe(path, v) {
   if (v === undefined) return "未设置";
   if (
-    path[0] === "api_providers" ||
+    path[0] === "providers" ||
     /key|token|secret|password|header|proxy|url|(?:^|[._])images?$|credential/i.test(
       path.join("."),
     )
@@ -136,13 +136,13 @@ export function summarize(base, draft) {
       return;
     }
     if (
-      path[0] === "api_providers" &&
+      path[0] === "providers" &&
       path.length === 3 &&
       key === "discovered_ids"
     )
       return;
     if (
-      path[0] === "api_providers" &&
+      path[0] === "providers" &&
       path.length === 3 &&
       key === "cache_time"
     ) {
@@ -153,7 +153,7 @@ export function summarize(base, draft) {
       });
       return;
     }
-    const provider = path[0] === "api_providers";
+    const provider = path[0] === "providers";
     if (
       provider &&
       key === "available_models" &&
@@ -244,7 +244,7 @@ export function summarize(base, draft) {
     const title =
       path.join(".") === "routing.default_model"
         ? "路由与回退 / 默认模型"
-        : labelFor(path).replace(/^api_providers/, "供应商");
+        : labelFor(path).replace(/^providers/, "供应商");
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
