@@ -47,6 +47,7 @@ ADAPTER_EXTRA_DEFAULTS: dict[AdapterType, dict[str, Any]] = {
     },
     AdapterType.AGNES_AI: {"response_format": "base64"},
     AdapterType.CODEX_RESPONSES: {"endpoint": "/codex/responses"},
+    AdapterType.NOVELAI: {"negative_prompt": "", "quality_preset": "standard"},
     AdapterType.CODEX_OAUTH: {
         "controller_model": "",
         "output_format": "",
@@ -94,12 +95,16 @@ class ConfigProviderParserMixin:
         from ..adapters.scheduling import validate_schedule
 
         validate_schedule(provider_item)
-        attempts = self._get_provider_int_override(
-            provider_item,
-            gen_cfg,
-            "max_retry_attempts",
-            DEFAULT_MAX_RETRY_ATTEMPTS,
-            min_value=0,
+        attempts = (
+            1
+            if adapter_type == AdapterType.NOVELAI
+            else self._get_provider_int_override(
+                provider_item,
+                gen_cfg,
+                "max_retry_attempts",
+                DEFAULT_MAX_RETRY_ATTEMPTS,
+                min_value=0,
+            )
         )
         return AdapterConfig(
             type=adapter_type,
@@ -111,6 +116,7 @@ class ConfigProviderParserMixin:
                     AdapterType.CUSTOM_HTTP,
                     AdapterType.CODEX_RESPONSES,
                     AdapterType.COMFYUI,
+                    AdapterType.NOVELAI,
                 },
             ),
             api_keys=self._parse_string_list(provider_item.get("api_keys", [])),

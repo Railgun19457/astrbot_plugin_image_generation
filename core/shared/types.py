@@ -21,6 +21,7 @@ class AdapterType(str, enum.Enum):
     MODELSCOPE = "modelscope"
     CUSTOM_HTTP = "custom_http"
     COMFYUI = "comfyui"
+    NOVELAI = "novelai"
 
 
 class ImageCapability(enum.Flag):
@@ -77,6 +78,13 @@ class AdapterRequest:
     batch_count: int = 1
     gif_requested: bool = False
     native_size: str = ""
+    # Optional adapter-level fields; preserve existing positional arguments.
+    negative_prompt: str | None = None
+    reference_mode: str = ""
+    outfit_reference_count: int = 0
+    outfit_reference_strength: float = 1.0
+    target_canvas: dict[str, Any] | None = None
+    size_sources: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass

@@ -21,6 +21,7 @@ from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
     AdapterRequest,
+    AdapterType,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -662,6 +663,8 @@ class GenerationExecutor:
             else ""
         )
         primary_result = await self._run_generator_request(active_generator, request)
+        if getattr(active_generator.adapter_config, "type", None) == AdapterType.NOVELAI:
+            return primary_result, primary_key
         if primary_result and primary_result.stop_failover:
             return primary_result, primary_key
         if primary_result and primary_result.images:
@@ -727,6 +730,8 @@ class GenerationExecutor:
                     profile, request.aspect_ratio, request.resolution, pixels
                 )
             cand_cfg = cand_gen.adapter_config
+            if getattr(cand_cfg, "type", None) == AdapterType.NOVELAI:
+                continue
             if not cand_gen.adapter:
                 continue
             if (

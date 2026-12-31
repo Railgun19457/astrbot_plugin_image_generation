@@ -22,6 +22,7 @@ from ..routing.catalog import (
 from ..shared.logging import (
     log_prefix,
 )
+from ..shared.types import AdapterType
 from ..tasks.models import (
     GenerationTask,
     GenerationTaskCreationError,
@@ -60,6 +61,12 @@ class GenerationRecovery:
                 else:
                     generator, resolved_model = self.router.prepare_generation_model(
                         record.unified_msg_origin or None, requested_model=model
+                    )
+                if generator.adapter_config.type == AdapterType.NOVELAI:
+                    # A recovered synchronous paid request cannot prove that an
+                    # upstream image was not already billed before interruption.
+                    raise GenerationTaskCreationError(
+                        "rejected", "NovelAI 重载任务需人工确认，未重新付费提交"
                     )
                 if record.remote_status():
                     from ..adapters.providers.custom_http_adapter import (
