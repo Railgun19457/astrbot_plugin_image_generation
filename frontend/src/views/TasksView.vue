@@ -254,6 +254,10 @@
                   : t("detail.expandPrompt", "展开完整提示词")
               }}
             </v-btn>
+            <template v-if="detail?.optimized_prompt">
+              <div class="prompt-label mt-3">NovelAI 优化后提示词</div>
+              <div class="prompt-text">{{ detail.optimized_prompt }}</div>
+            </template>
             <template v-if="taskNegative != null">
               <div class="prompt-label mt-3">负面提示词</div>
               <div class="prompt-text">{{ taskNegative || "已清空" }}</div>

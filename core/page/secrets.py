@@ -53,6 +53,10 @@ def restore(config, current, *, discovery=False):
                     (uid, name), previous.get(name)
                 ):
                     raise ValueError(f"{name} 已变化，请重新填写")
+                if name == "prompt_optimizer_api_key" and (
+                    values.get("prompt_optimizer_base_url") or ""
+                ) != (previous.get("prompt_optimizer_base_url") or ""):
+                    raise ValueError("优化器地址已改变，请重新填写优化器密钥")
                 values[name] = previous[name]
         restored = []
         for key in values.get("api_keys", []):

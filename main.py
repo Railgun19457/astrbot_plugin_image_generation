@@ -55,6 +55,7 @@ from .core.shared.logging import (
     mask_sensitive,
     safe_log_text,
 )
+from .core.shared.nai_artist_store import ArtistCatalogStore
 from .core.shared.types import ImageCapability, ImageData
 from .core.tasks.manager import TaskManager
 from .core.tasks.usage import UsageManager
@@ -72,6 +73,7 @@ class ImageGenerationPlugin(Star):
 
         # Store persistent data in the plugin directory and images in AstrBot temp.
         self.data_dir = StarTools.get_data_dir()
+        self.artist_catalog = ArtistCatalogStore(self.data_dir)
         self.session_model_store = SessionModelStore(
             self.data_dir / "session_models.json"
         )
@@ -140,6 +142,7 @@ class ImageGenerationPlugin(Star):
             usage_manager=self.usage_manager,
             safety_auditor=self.safety_auditor,
             generator_pool=self.generator_pool,
+            artist_catalog=self.artist_catalog,
         )
 
         self.router = SessionRouter(

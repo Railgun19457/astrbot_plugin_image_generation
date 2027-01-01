@@ -59,6 +59,7 @@ SENSITIVE_LOG_FIELD_NAMES = {
     "api-key",
     "apikey",
     "api_key",
+    "prompt_optimizer_api_key",
     "access-token",
     "accesstoken",
     "access_token",

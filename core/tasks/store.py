@@ -181,6 +181,8 @@ class GenerationTaskStore:
             "conversation_id": record.conversation_id,
             "prompt_summary": record.prompt_summary,
             "prompt": record.prompt or "",
+            "optimized_prompt": record.optimized_prompt,
+            "prompt_optimization_status": record.prompt_optimization_status,
             "user_prompt": record.user_prompt or "",
             "reference_image_count": record.reference_image_count,
             "requested_count": record.requested_count,
@@ -320,6 +322,10 @@ class GenerationTaskStore:
             conversation_id=str(raw_record.get("conversation_id") or "").strip(),
             prompt_summary=safe_log_text(raw_record.get("prompt_summary") or "", 80),
             prompt=str(raw_record.get("prompt") or ""),
+            optimized_prompt=str(raw_record.get("optimized_prompt") or ""),
+            prompt_optimization_status=str(
+                raw_record.get("prompt_optimization_status") or ""
+            ),
             user_prompt=str(raw_record.get("user_prompt") or ""),
             reference_image_count=self._safe_int(
                 raw_record.get("reference_image_count"),

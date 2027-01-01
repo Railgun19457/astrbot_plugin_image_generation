@@ -20,6 +20,7 @@ from astrbot.api.web import (
 from ..api.submission import submit_image_generation
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS, ensure_image_dir
 from ..shared.logging import safe_log_text
+from ..shared.nai_artist_store import CatalogConflict
 from ..shared.types import ImageCapability
 from ..tasks.models import GenerationTask
 from .config_api import PageConfigMixin
@@ -40,6 +41,18 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
         """Register backend APIs used by the plugin Dashboard Page."""
         page_routes = [
             ("/page/state", self.page_state, ["GET"], "Image generation Page state"),
+            (
+                "/page/nai/artist-catalog",
+                self.page_get_nai_artist_catalog,
+                ["GET"],
+                "Get optional NovelAI artist catalog",
+            ),
+            (
+                "/page/nai/artist-catalog/save",
+                self.page_save_nai_artist_catalog,
+                ["POST"],
+                "Save optional NovelAI artist catalog",
+            ),
             (
                 "/page/stats",
                 self.page_stats,
@@ -163,6 +176,30 @@ class ImageGenerationPageAPI(PageConfigMixin, PagePayloadMixin, PageStatsMixin):
                 methods,
                 description,
             )
+
+    async def page_get_nai_artist_catalog(self):
+        """Return the optional catalog via the authenticated Dashboard bridge."""
+        try:
+            return json_response(self.plugin.artist_catalog.read())
+        except (ValueError, OSError):
+            return error_response("NAI 画师库读取失败，请检查本地数据文件", status_code=500)
+
+    async def page_save_nai_artist_catalog(self):
+        """Validate and atomically replace the catalog, preserving revisions."""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        try:
+            result = self.plugin.artist_catalog.save(
+                payload.get("revision"), payload.get("tags")
+            )
+        except CatalogConflict as exc:
+            return error_response(str(exc), status_code=409)
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except OSError:
+            return error_response("NAI 画师库保存失败，原数据未被覆盖", status_code=500)
+        return json_response(result)
 
     async def page_state(self):
         """Return plugin state used to initialize the Dashboard Page.

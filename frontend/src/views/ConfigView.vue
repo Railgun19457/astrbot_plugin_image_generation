@@ -175,6 +175,7 @@
         <div v-show="!library" class="cfg-stack">
           <ProvidersPanel
             ref="providerPanel"
+            :refresh-key="refreshKey"
             :active="workspace === 'config' && activeSection === 'providers'"
             :references="references(draft, draftSessions)"
             @jump="jump"
@@ -572,7 +573,7 @@ function discardChanges() {
     ).prompt_templates[key];
     return;
   }
-  providerPanel.value?.closeEditor();
+  if (providerPanel.value?.closeEditor() === false) return;
   discardConfig();
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }

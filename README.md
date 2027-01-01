@@ -57,7 +57,7 @@
 | `codex_oauth`         | [Codex OAuth](docs/codex-oauth.md)               | 在控制台登录授权，区分主控模型与图像模型。                                                  |
 | `modelscope`          | [ModelScope API-Inference](docs/modelscope.md)   | 异步提交并轮询，按模型配置尺寸映射。                                                        |
 | `custom_http`         | [自定义 HTTP](docs/custom-http.md)               | 自行定义同步响应、异步轮询、参考图上传和结果提取。                                          |
-| `novelai`             | [NovelAI V5 Full](docs/configuration.md#novelai) | 支持精准参考和单图编辑，每张图最多提交一次。                                                |
+| `novelai`             | [NovelAI V5 Full](docs/configuration.md#novelai) | 支持精准参考和单图编辑，每张图最多提交一次；可选 [NAI 专用提示词优化](docs/novelai-optimizer.md)。                                                |
 | `comfyui`             | [ComfyUI](docs/comfyui.md)                       | 上传 API 格式工作流，映射提示词、参考图和尺寸节点。                                         |
 
 ## 文档
