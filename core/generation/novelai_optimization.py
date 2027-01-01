@@ -5,15 +5,17 @@ from __future__ import annotations
 import asyncio
 import re
 
-from ..shared.nai_artist_pool import make_artist_plan
+from ..shared.nai_artist_pool import load_catalog, make_artist_plan
 from ..shared.nai_clean_context import build_reference_metadata
 from ..shared.nai_v5_tokenizer import NAI_V5_FULL_TOKEN_LIMIT, get_nai_v5_token_counter
 from .nai_prompt_cleaner import NAIPromptCleaner, NAIPromptCleanResult
 
 
 async def optimize_novelai_task(
-    record, generator, images, *, recent=None
+    record, generator, images, *, recent=None, artist_catalog=None
 ) -> NAIPromptCleanResult:
+    # Sample and validate against a single immutable task-local catalog snapshot.
+    catalog = load_catalog() if artist_catalog is None else artist_catalog
     extra = generator.adapter_config.extra
     request = record.primary
     width, height = map(int, request.native_size.split("x"))
@@ -50,7 +52,10 @@ async def optimize_novelai_task(
             img2img_strength=extra.get("img2img_strength", 0.55),
         ),
         target_canvas={"width": width, "height": height},
-        artist_plan=make_artist_plan(explicit_prompt=record.prompt, recent=recent),
+        artist_plan=make_artist_plan(
+            explicit_prompt=record.prompt, recent=recent, catalog=catalog
+        ),
+        artist_catalog=catalog,
     )
     if result is None:
         return NAIPromptCleanResult(error="优化器已启用但未返回有效结果")

@@ -22,6 +22,7 @@ from ..routing.policy import failover
 from ..routing.requirements import RequestRequirements
 from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
+from ..shared.nai_artist_store import ArtistCatalogStore
 from ..shared.types import (
     AdapterRequest,
     AdapterType,
@@ -67,6 +68,7 @@ class GenerationExecutor:
         usage_manager: UsageManager,
         safety_auditor: SafetyAuditor,
         generator_pool: ImageGeneratorPool | None = None,
+        artist_catalog: ArtistCatalogStore | None = None,
     ):
         """Initialize the generation executor.
 
@@ -79,6 +81,7 @@ class GenerationExecutor:
             safety_auditor: Prompt and generated image auditor.
             generator_pool: Optional pooled generator registry used for
                 cross-channel retry and fallback model failover.
+            artist_catalog: Optional persistent NovelAI artist catalog.
         """
         self.sender = ResultSender(context, config_manager, task_manager.receipts)
         self.config_manager = config_manager
@@ -87,6 +90,7 @@ class GenerationExecutor:
         self.usage_manager = usage_manager
         self.safety_auditor = safety_auditor
         self.generator_pool = generator_pool
+        self.artist_catalog = artist_catalog
         self.groups: dict[str, Group] = {}
         self.request_semaphore = RequestLimit(
             self.config_manager.generation.max_concurrent_tasks
@@ -421,11 +425,13 @@ class GenerationExecutor:
         record.prompt_optimization_status = "optimizing"
         try:
             self.task_manager.checkpoint_remote(record)
+            store = getattr(self, "artist_catalog", None)
             optimized = await optimize_novelai_task(
                 record,
                 generator,
                 images,
                 recent=recent_artists(self.task_manager, record),
+                artist_catalog=store.snapshot() if store is not None else None,
             )
         except Exception:  # noqa: BLE001
             return await fail("NovelAI 提示词优化失败，未发出付费生图请求")

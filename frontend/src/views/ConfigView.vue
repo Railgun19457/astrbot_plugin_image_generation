@@ -81,7 +81,7 @@
             >预设 · {{ draft.prompt_templates.preset_templates.length }}</v-tab
           ><v-tab value="persona" prepend-icon="$users"
             >人设 · {{ draft.prompt_templates.personas.length }}</v-tab
-          ></v-tabs
+          ><v-tab value="nai-artists">NAI 画师库</v-tab></v-tabs
         >
         <SaveBar
           :scope="scope"

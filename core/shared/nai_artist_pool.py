@@ -246,11 +246,13 @@ def make_artist_plan(
     }
 
 
-def validate_artist_plan(plan: Any) -> dict[str, Any]:
+def validate_artist_plan(
+    plan: Any, *, catalog: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Normalize persisted trusted plan; malformed state must not silently expand pool."""
     if not isinstance(plan, dict):
         raise ValueError("NAI artist plan missing")  # noqa: TRY004
-    catalog = load_catalog()
+    catalog = load_catalog() if catalog is None else catalog
     groups = plan.get("categories")
     raw = plan.get("candidates")
     explicit = plan.get("explicit_artists")

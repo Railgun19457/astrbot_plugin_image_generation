@@ -365,6 +365,7 @@ class NAIPromptCleaner:
         sources: list[dict[str, Any]] | None = None,
         target_canvas: dict[str, Any] | None = None,
         artist_plan: dict[str, Any] | None = None,
+        artist_catalog: dict[str, dict[str, Any]] | None = None,
     ) -> NAIPromptCleanResult | None:
         """Clean a prompt for NAI V5.
 
@@ -433,7 +434,7 @@ class NAIPromptCleaner:
 
         try:
             if artist_plan is not None:
-                artist_plan = validate_artist_plan(artist_plan)
+                artist_plan = validate_artist_plan(artist_plan, catalog=artist_catalog)
             system_prompt = render_candidate_prompt(
                 system_prompt, has_plan=artist_plan is not None
             )
