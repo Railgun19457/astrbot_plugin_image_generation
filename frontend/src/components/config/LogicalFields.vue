@@ -102,7 +102,7 @@
 
         <ConfigField
           label="模型别名"
-          description="用于在 /生图 指令中快速指定该模型，例如设置别名 gpt 后可输入 /生图 [gpt] 一只猫。输入后按回车添加。"
+          description="用于在 /生图 指令中快速指定该模型，例如设置别名 gpt 后可输入 /生图 [gpt] 一只猫。输入后按回车添加。开启模型自动指令后，别名也可直接用作 /gpt 一只猫。"
         >
           <FormField
             kind="combobox"

@@ -90,6 +90,7 @@ const labels = {
   count: "数量",
   prompt: "提示词",
   models: "模型",
+  auto_shortcuts: "自动快捷指令",
   shortcuts: "快捷指令",
   enable_llm_tool: "LLM 工具",
   user_limits: "使用限制",

@@ -1,7 +1,7 @@
 {
   "console_config_notice": {
     "description": "配置管理入口",
-    "hint": "",
+    "hint": "自动快捷指令请在通用生图控制台 → 配置 → 指令与 LLM 工具 → 快捷指令中开启或管理。模型自动指令会同步模型别名。",
     "obvious_hint": true,
     "type": "string",
     "readonly": true,

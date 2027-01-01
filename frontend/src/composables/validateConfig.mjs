@@ -19,7 +19,7 @@ export function validateConfig(draft) {
     if (!row.aliases.length) {
       throw Error("第 " + (index + 1) + " 条快捷指令缺少别名");
     }
-    for (const alias of row.aliases) {
+    for (const alias of row.enabled === false ? [] : row.aliases) {
       if (used.has(alias.toLowerCase())) {
         throw Error("快捷指令名称重复或占用已有命令 · " + alias);
       }
