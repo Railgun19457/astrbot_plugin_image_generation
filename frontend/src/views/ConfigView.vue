@@ -81,7 +81,7 @@
             >预设 · {{ draft.prompt_templates.preset_templates.length }}</v-tab
           ><v-tab value="persona" prepend-icon="$users"
             >人设 · {{ draft.prompt_templates.personas.length }}</v-tab
-          ><v-tab value="nai-artists">NAI 画师库</v-tab></v-tabs
+          ></v-tabs
         >
         <SaveBar
           :scope="scope"
@@ -175,6 +175,7 @@
         <div v-show="!library" class="cfg-stack">
           <ProvidersPanel
             ref="providerPanel"
+            :refresh-key="refreshKey"
             :active="workspace === 'config' && activeSection === 'providers'"
             :references="references(draft, draftSessions)"
             @jump="jump"
@@ -572,7 +573,7 @@ function discardChanges() {
     ).prompt_templates[key];
     return;
   }
-  providerPanel.value?.closeEditor();
+  if (providerPanel.value?.closeEditor() === false) return;
   discardConfig();
   notify(t("config.discarded", "已还原未保存的修改"), "info");
 }

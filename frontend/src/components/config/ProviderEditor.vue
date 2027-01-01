@@ -25,7 +25,10 @@
   <div class="d-flex align-center flex-wrap ga-2">
     <v-tabs v-model="page" color="primary"
       ><v-tab value="basic">基础配置</v-tab
-      ><v-tab value="advanced">高级配置</v-tab></v-tabs
+      ><v-tab value="advanced">高级配置</v-tab>
+      <v-tab v-if="editor.form.type === 'novelai'" value="nai-artists"
+        >NAI 画师库</v-tab
+      ></v-tabs
     ><v-spacer /><RefMenu
       v-if="providers[editor.index]"
       :items="references"
@@ -133,9 +136,15 @@
     </details>
     <ProviderAdvanced :form="editor.form.config" :policy="template.policy" />
   </div>
+  <NAIArtistCatalogView
+    v-if="editor.form.type === 'novelai' && catalogOpened"
+    v-show="page === 'nai-artists'"
+    ref="catalog"
+    :refresh-key="refreshKey"
+  />
 </template>
 <script setup>
-import { provide, computed, inject, reactive, ref } from "vue";
+import { provide, computed, inject, reactive, ref, watch } from "vue";
 import { useProviderDiscovery } from "../../composables/useProviderDiscovery";
 import DetailHeader from "../common/DetailHeader.vue";
 import ParameterFields from "../schema/ParameterFields.vue";
@@ -148,9 +157,11 @@ import ProviderModels from "./ProviderModels.vue";
 import ProviderOAuth from "./ProviderOAuth.vue";
 import ProviderWorkflow from "./ProviderWorkflow.vue";
 import RefMenu from "./RefMenu.vue";
+import NAIArtistCatalogView from "../../views/NAIArtistCatalogView.vue";
 
 const props = defineProps({
   active: Boolean,
+  refreshKey: { type: Number, default: 0 },
   editor: Object,
   template: Object,
   providers: Array,
@@ -163,6 +174,17 @@ const invalidFields = reactive(new Set());
 provide("invalidSchemaFields", invalidFields);
 const notify = inject("notify", () => {});
 const page = ref("basic");
+const catalogOpened = ref(false);
+const catalog = ref(null);
+watch(page, (value) => {
+  if (value === "nai-artists") catalogOpened.value = true;
+});
+function canCloseCatalog() {
+  if (!catalog.value?.dirty && !catalog.value?.busy) return true;
+  page.value = "nai-artists";
+  notify("请等待画师库操作完成，或先保存/放弃画师库修改", "warning");
+  return false;
+}
 const original = JSON.stringify(editor.form);
 const dirty = computed(
   () =>
@@ -304,6 +326,7 @@ if (cached?.length) {
   remote.fetched = true;
 }
 function saveEditor() {
+  if (!canCloseCatalog()) return false;
   if (!canSaveEditor.value || invalidFields.size) {
     notify("请检查供应商名称、必填项和 JSON 格式，或等待加载结束", "error");
     return false;
@@ -346,7 +369,7 @@ function saveEditor() {
   emit("save", cleaned);
   return true;
 }
-defineExpose({ dirty, saveEditor });
+defineExpose({ dirty, saveEditor, canCloseCatalog });
 </script>
 <style scoped>
 .editor-stack {

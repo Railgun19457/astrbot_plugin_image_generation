@@ -121,6 +121,7 @@
       :template="templates[editor.form.type]"
       :providers="providers"
       :active="active"
+      :refresh-key="refreshKey"
       :references="
         editor.index < 0 ? [] : providerRefs(providers[editor.index])
       "
@@ -189,6 +190,7 @@ import ManageCard from "../common/ManageCard.vue";
 import DeleteButton from "../common/DeleteButton.vue";
 const props = defineProps({
   active: Boolean,
+  refreshKey: { type: Number, default: 0 },
   references: { type: Array, default: () => [] },
   modelValue: { type: Array, default: () => [] },
   schema: { type: Object, default: () => ({}) },
@@ -251,7 +253,9 @@ function openEdit(index) {
   };
 }
 function closeEditor() {
+  if (editorView.value?.canCloseCatalog() === false) return false;
   editor.value = null;
+  return true;
 }
 function applyEditor(cleaned) {
   const next = [...providers.value];

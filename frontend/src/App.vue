@@ -11,8 +11,8 @@
                 type="button"
                 role="tab"
                 class="plugin-tab"
-                :class="{ 'plugin-tab--active': (['persona', 'nai-artists'].includes(tab) ? 'preset' : tab) === item.value }"
-                :aria-selected="(['persona', 'nai-artists'].includes(tab) ? 'preset' : tab) === item.value"
+                :class="{ 'plugin-tab--active': (tab === 'persona' ? 'preset' : tab) === item.value }"
+                :aria-selected="(tab === 'persona' ? 'preset' : tab) === item.value"
                 @click="tab = item.value"
               >
                 <v-icon :icon="item.icon" size="18" />
@@ -79,12 +79,6 @@
           :refresh-key="refreshKey"
           @open-task="openTask"
         />
-        <NAIArtistCatalogView
-          v-if="artistCatalogOpened"
-          v-show="tab === 'nai-artists'"
-          :refresh-key="refreshKey"
-          @configure="tab = $event || 'preset'"
-        />
         <ConfigView
           :plugin-state="pluginState"
           ref="settings" v-if="settingsOpened"
@@ -115,16 +109,13 @@ import GenerateView from "./views/GenerateView.vue";
 import TasksView from "./views/TasksView.vue";
 import GalleryView from "./views/GalleryView.vue";
 import ConfigView from "./views/ConfigView.vue";
-import NAIArtistCatalogView from "./views/NAIArtistCatalogView.vue";
 
 const tab = ref("overview");
 const initialTemplate = ref(null);
 watch(tab, value => { if (value !== "generate") initialTemplate.value = null; });
 const settingsOpened = ref(false);
-const artistCatalogOpened = ref(false);
 watch(tab, value => {
   if (["config", "preset", "persona"].includes(value)) settingsOpened.value = true;
-  if (value === "nai-artists") artistCatalogOpened.value = true;
 });
 const pluginState = ref(null);
 const loadingState = ref(false);

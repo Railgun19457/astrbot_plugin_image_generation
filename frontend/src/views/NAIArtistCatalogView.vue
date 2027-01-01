@@ -1,14 +1,9 @@
 <template>
   <div class="stat-card artist-catalog">
-    <v-tabs model-value="nai-artists" color="primary" @update:model-value="emit('configure', $event)">
-      <v-tab value="preset" prepend-icon="$layers">预设</v-tab>
-      <v-tab value="persona" prepend-icon="$users">人设</v-tab>
-      <v-tab value="nai-artists">NAI 画师库</v-tab>
-    </v-tabs>
     <div class="catalog-heading">
       <div>
         <h2 class="text-h6">NovelAI V5 可选画师库</h2>
-        <p class="text-medium-emphasis">A–O 分类；仅为已启用的 NovelAI 提示词优化器提供候选，可全部留空。</p>
+        <p class="text-medium-emphasis">A–O 分类；由全部 NovelAI 供应商共享，仅为已启用的 NovelAI 提示词优化器提供候选，可全部留空。画师库单独保存，无需保存供应商配置。</p>
       </div>
       <div class="d-flex flex-wrap align-center ga-2">
         <v-btn variant="text" :disabled="busy || dirty" @click="load">重新加载</v-btn>
@@ -52,7 +47,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { apiGet, apiPost } from "../api";
 
 const props = defineProps({ refreshKey: { type: Number, default: 0 } });
-const emit = defineEmits(["configure"]);
 const groups = ref({});
 const selected = ref("A");
 const revision = ref("");
@@ -129,6 +123,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => window.removeEventListener("beforeunload", guardUnload));
 watch(() => props.refreshKey, load);
+defineExpose({ dirty, busy });
 </script>
 
 <style scoped>
