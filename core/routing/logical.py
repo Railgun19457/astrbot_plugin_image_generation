@@ -1,5 +1,7 @@
 """Common model settings keyed by logical ID."""
 
+from .catalog import ModelConfigError
+
 SHARED_FIELDS = frozenset(
     {
         "display_name",
@@ -25,7 +27,7 @@ SHARED_FIELDS = frozenset(
 
 def model_defaults(models):
     if not isinstance(models, dict):
-        raise ValueError("逻辑模型应为对象")
+        raise ModelConfigError("逻辑模型应为对象")
     result = {}
     for name, values in models.items():
         if (
@@ -35,9 +37,13 @@ def model_defaults(models):
             or name.casefold() in result
         ):
             raise ValueError("逻辑模型 ID 无效或重复")
-        if not isinstance(values, dict) or values.keys() - SHARED_FIELDS:
+        if not isinstance(values, dict) or values.keys() - SHARED_FIELDS - {
+            "auto_shortcut"
+        }:
             raise ValueError(f"{name} 的逻辑模型属性无效")
-        if not isinstance(values.get("parameters", {}), dict):
+        if "parameters" in values and not isinstance(values["parameters"], dict):
             raise ValueError(f"{name} 的参数应为对象")
-        result[name.casefold()] = values
+        result[name.casefold()] = {
+            k: v for k, v in values.items() if k != "auto_shortcut"
+        }
     return result

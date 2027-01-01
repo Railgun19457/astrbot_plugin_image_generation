@@ -73,12 +73,19 @@ class ConfigTemplateStoreMixin:
 
     def _save_presets_config(self, presets, prompt_templates_cfg) -> None:
         """Validate a draft, then publish it only after persistence succeeds."""
-        index, commands = self._compile_commands(
-            self._page_settings, self.catalog, presets, self.personas
-        )
+        options = {
+            row["name"]: row["auto_shortcut"]
+            for row in prompt_templates_cfg.get("preset_templates", [])
+            if row.get("name") and "auto_shortcut" in row
+        }
         prompt_templates_cfg["preset_templates"] = [
             {
                 "name": preset.name,
+                **(
+                    {"auto_shortcut": options[preset.name]}
+                    if preset.name in options
+                    else {}
+                ),
                 "model": preset.model,
                 "prompt": preset.prompt,
                 "negative_prompt": preset.negative_prompt,
@@ -92,6 +99,12 @@ class ConfigTemplateStoreMixin:
             }
             for preset in presets.values()
         ]
+        index, commands, warnings = self._compile_commands(
+            {**self._page_settings, "prompt_templates": prompt_templates_cfg},
+            self.catalog,
+            presets,
+            self.personas,
+        )
         previous = self._get_writable_prompt_templates_config()
         target = getattr(self, "_page_settings", self._config)
         target["prompt_templates"] = prompt_templates_cfg
@@ -101,7 +114,11 @@ class ConfigTemplateStoreMixin:
             target["prompt_templates"] = previous
             raise
         self._plugin_config.presets = presets
-        self.command_index, self.shortcuts = index, commands
+        self.command_index, self.shortcuts, self.shortcut_warnings = (
+            index,
+            commands,
+            warnings,
+        )
 
     def _load_personas(self, personas_config: Any) -> dict[str, PersonaTemplate]:
         """Load configured persona templates."""

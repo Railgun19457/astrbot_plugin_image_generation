@@ -116,6 +116,7 @@ def default_page_settings() -> dict[str, Any]:
             "resume_tasks_on_reload": DEFAULT_RESUME_TASKS_ON_RELOAD,
             "resume_task_max_age_minutes": DEFAULT_RESUME_TASK_MAX_AGE_MINUTES,
         },
+        "auto_shortcuts": {"presets": False, "personas": False, "models": False},
         "shortcuts": [],
         "routing": {"default_model": "", "routes": {}},
         "failover": {
