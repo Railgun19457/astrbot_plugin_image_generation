@@ -1,0 +1,59 @@
+{
+  "name": "Agnes AI 接口",
+  "hint": "调用 Agnes AI 图像接口 /v1/images/generations。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "可选。留空时按接口区域使用默认地址；填写后优先使用此处地址。"
+    },
+    "api_region": {
+      "description": "接口区域",
+      "hint": "international 使用 https://apihub.agnes-ai.com；china 使用 https://api.agnes-ai.cn。API Key 按区域区分。",
+      "type": "string",
+      "options": [
+        "international",
+        "china"
+      ],
+      "default": "international"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys"
+    },
+    "available_models": {
+      "use": "available_models",
+      "default": [
+        "agnes-image-2.0-flash",
+        "agnes-image-2.1-flash",
+        "agnes-image-2.5-flash"
+      ]
+    },
+    "response_format": {
+      "description": "响应格式",
+      "hint": "base64 直接返回图片；url 返回远端链接。",
+      "type": "string",
+      "default": "base64",
+      "options": [
+        "base64",
+        "url"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "hint": "按模型实际能力勾选。2.1/2.5 使用 size 档位 + ratio；2.0 将宽高比映射为像素 size。"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    }
+  }
+}

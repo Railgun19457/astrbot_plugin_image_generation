@@ -113,7 +113,8 @@ class ImageTaskTool(FunctionTool[AstrAgentContext]):
         "管理当前用户在本对话内的生图任务，返回 JSON（inspect 额外附带视觉预览）。"
         "list 列出任务摘要；detail 查看状态、耗时、错误及产物本地绝对路径；"
         "inspect 按编号查看最多 4 张候选图预览（需当前对话模型支持视觉）；"
-        "deliver 仅用于 AI 投递任务按编号发送图片；cancel 取消进行中任务。"
+        "deliver 仅用于 agent 模式，按编号发送原图。按 sent、already_sent 等列表判断送达情况，ok 仅表示调用成功。"
+        "cancel 取消进行中任务。"
         "推荐使用 task_id 指定任务，已结束任务必须使用 task_id。"
     )
     parameters: dict = Field(

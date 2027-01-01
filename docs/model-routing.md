@@ -44,27 +44,23 @@
 <details>
 <summary>查看这两个渠道在 settings.json 中的配置片段</summary>
 
-下面只展示相关配置字段，省略协议、地址和认证信息。请通过控制台编辑，避免用这个片段覆盖完整文件。
+下面只展示相关配置字段，省略地址和认证信息。请通过控制台编辑，避免用这个片段覆盖完整文件。
 
 ```json
 {
   "models": {
     "illustration": {"display_name": "插画", "aliases": ["动漫"]}
   },
-  "api_providers": [
+  "providers": [
     {
-      "name": "主站",
-      "available_models": ["art-v1"],
-      "model_profiles": {
-        "art-v1": {"logical_id": "illustration", "priority": 2, "references": "none"}
-      }
+      "id": "primary", "type": "openai", "name": "主站", "enabled": true,
+      "config": {}, "defaults": {},
+      "models": [{"id": "art-v1", "capabilities": {"logical_id": "illustration", "priority": 2, "references": "none"}, "parameters": {}}]
     },
     {
-      "name": "备用站",
-      "available_models": ["art-edit"],
-      "model_profiles": {
-        "art-edit": {"logical_id": "illustration", "priority": 1, "references": "optional", "max_refs": 2}
-      }
+      "id": "secondary", "type": "openai", "name": "备用站", "enabled": true,
+      "config": {}, "defaults": {},
+      "models": [{"id": "art-edit", "capabilities": {"logical_id": "illustration", "priority": 1, "references": "optional", "max_refs": 2}, "parameters": {}}]
     }
   ],
   "routing": {"default_model": "illustration", "routes": {}}
@@ -74,6 +70,8 @@
 </details>
 
 ### 能力和覆盖
+
+生成页按所选逻辑模型或路由的候选渠道展示参数。已停用或缺少必需 API 密钥的渠道不参与能力汇总。可选范围可能不连续。例如，两个渠道分别支持 1–10 步和 20–30 步，填写 15 步时两者都无法接单。逻辑模型的共享默认值需要所有关联渠道都支持，单个渠道特有的默认值请在该渠道中设置。
 
 - 供应商给出基础能力。模型发现可能补充远端限制，逻辑模型提供共享属性，渠道可以单独覆盖。清空覆盖后恢复继承。卡片与对照表按草稿显示，保存后才影响实际调用。
 - `enabled` 决定渠道能否参与选择。`references` 可为 `none`、`optional` 或 `required`，即不能带图、可带图或必须带图。`min_refs`、`max_refs` 控制数量，最大值 0 表示不额外限制。
@@ -101,7 +99,7 @@
 
 | 选择来源 | 允许的范围 |
 | --- | --- |
-| 本次明确指定或模板绑定精确渠道 | 固定渠道，可按策略原地重试 |
+| 本次明确指定或模板绑定精确渠道 | 固定渠道，大小写差异不会解除锁定。可按策略原地重试 |
 | 本次明确指定或模板绑定逻辑模型 | 可切换同一逻辑模型内的兼容渠道 |
 | 自动路由 | 按已选渠道的回退策略继续，不重新抽取或执行路由图 |
 | 会话或全局默认 | 可按配置跨渠道、跨模型回退。明确指定像素时固定当前渠道 |

@@ -75,8 +75,8 @@ class CommandHelpers:
     def format_task_detail(self, record: GenerationTask) -> str:
         """Format one task record for command output."""
         details = [render_task_detail(record)]
-        if record.native_size:
-            details.append("请求尺寸：" + record.native_size)
+        if size := record.effective.native_size:
+            details.append("请求尺寸：" + size)
         for index, status in record.remote_status().items():
             parts = [f"远端 #{index}: {status.get('stage', 'unknown')}"]
             for k, label in (
@@ -126,7 +126,9 @@ class CommandHelpers:
         record = self.task_manager.get_generation_task(task_ref)
         if (
             record
-            and (allow_other_sessions or record.unified_msg_origin == unified_msg_origin)
+            and (
+                allow_other_sessions or record.unified_msg_origin == unified_msg_origin
+            )
             and (include_finished or record.is_active)
         ):
             return record

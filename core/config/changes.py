@@ -78,8 +78,8 @@ def merge_changes(base, draft, current):
 
 def migrate_bindings(current, patch, renames, sessions):
     """Only move exact, surviving model IDs on an unambiguous provider rename."""
-    previous = {p["name"]: p for p in current["api_providers"]}
-    providers = {p["name"]: p for p in patch.get("api_providers", [])}
+    previous = {p["name"]: p for p in current["providers"]}
+    providers = {p["name"]: p for p in patch.get("providers", [])}
     if (
         not isinstance(renames, dict)
         or not all(isinstance(v, str) for v in renames.values())
@@ -95,8 +95,10 @@ def migrate_bindings(current, patch, renames, sessions):
             or new in previous
         ):
             raise ValueError("供应商名称复用或已变更，请分次保存")
-        for model in previous[old].get("available_models", []):
-            if model in providers[new].get("available_models", []):
+        if previous[old]["id"] != providers[new]["id"]:
+            raise ValueError("改名不能更换供应商 ID")
+        for model in (m["id"] for m in previous[old]["models"]):
+            if any(m["id"] == model for m in providers[new]["models"]):
                 keys[f"{old}/{model}".casefold()] = f"{new}/{model}"
 
     merged = deepcopy({**current, **patch})
@@ -146,7 +148,7 @@ def rename_logical_bindings(manager, current, patch, renames):
     if not isinstance(renames, dict):
         raise ValueError("模型改名映射无效")
     merged = deepcopy({**current, **patch})
-    catalog = manager.draft_catalog(merged["api_providers"], merged.get("models", {}))
+    catalog = manager.draft_catalog(merged["providers"], merged.get("models", {}))
 
     def names(config, rows):
         return {v.casefold() for v in config.get("models", {})} | {
@@ -172,7 +174,7 @@ def rename_logical_bindings(manager, current, patch, renames):
         ):
             raise ValueError("逻辑模型改名冲突，请核对模型和渠道归属")
         mapping[src] = new
-    if len(set(v.casefold() for v in mapping.values())) != len(mapping):
+    if len({v.casefold() for v in mapping.values()}) != len(mapping):
         raise ValueError("不能通过改名合并逻辑模型")
     remap_references(merged, mapping)
     return merged, mapping
@@ -222,6 +224,16 @@ def save_changes(
             else:
                 sessions[umo] = new
     moved = {}
+    if "providers" in patch:
+        previous = {p["id"]: p for p in current["providers"]}
+        inferred = {
+            previous[p["id"]]["name"]: p["name"]
+            for p in patch["providers"]
+            if p["id"] in previous and previous[p["id"]]["name"] != p["name"]
+        }
+        if renames and renames != inferred:
+            raise ValueError("供应商改名映射与稳定 ID 不一致")
+        renames = inferred
     if renames:
         patch, moved, sessions = migrate_bindings(current, patch, renames, sessions)
     if model_renames:
@@ -268,7 +280,7 @@ def save_changes(
             if published:
                 manager.publish_config(previous)
             elif manager._oauth_store:
-                manager._oauth_store.prepare_providers(current["api_providers"])
+                manager._oauth_store.prepare_providers(current["providers"])
             if changed_sessions and store.all() != before:
                 store.replace_all(before)
             if journal:

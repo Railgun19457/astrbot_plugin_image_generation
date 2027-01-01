@@ -59,6 +59,10 @@ class ImageGenerationTaskSnapshot(TypedDict):
 
     remote_jobs: NotRequired[dict[str, dict[str, object]]]
     native_size: NotRequired[str]
+    negative_prompt: NotRequired[str | None]
+    parameters: NotRequired[dict]
+    effective_negative_prompt: NotRequired[str | None]
+    effective_parameters: NotRequired[dict]
     model: NotRequired[str]
     task_id: str
     status: str
@@ -102,6 +106,10 @@ class ImageGenerationService(Protocol):
         self,
         *,
         prompt: str = "",
+        pixels: str = "",
+        strict_edit: bool = False,
+        negative_prompt: str | None = None,
+        parameters: dict | None = None,
         gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
@@ -176,6 +184,10 @@ class ImageGenerationService(Protocol):
         self,
         *,
         prompt: str = "",
+        pixels: str = "",
+        strict_edit: bool = False,
+        negative_prompt: str | None = None,
+        parameters: dict | None = None,
         gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,

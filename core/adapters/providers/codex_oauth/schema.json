@@ -1,0 +1,72 @@
+{
+  "name": "Codex OAuth",
+  "hint": "使用 OpenAI 账号登录，支持 GPT Image 生图和参考图编辑。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name",
+      "default": "Codex OAuth"
+    },
+    "proxy": {
+      "use": "proxy",
+      "hint": "可选，示例：http://127.0.0.1:7890。留空时自动沿用容器/系统环境变量代理。"
+    },
+    "controller_model": {
+      "description": "主控聊天模型覆盖（可选）",
+      "hint": "在可用模型列表中拉取模型后，可从这里选择聊天模型。留空时自动选择。",
+      "type": "string",
+      "default": "",
+      "component": "controller_model"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "授权完成后可点击“自动拉取模型”获取 GPT Image 及账号可用模型，默认支持 gpt-image-2.6-sunburst 等。",
+      "default": [
+        "gpt-image-2.6-sunburst",
+        "gpt-image-2.6-flare",
+        "gpt-image-2.5-sunburst",
+        "gpt-image-2.5-flare",
+        "gpt-image-2"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "hint": "支持文生图、多参考图编辑与宽高比映射（映射为 1024x1024 / 1536x1024 / 1024x1536）。",
+      "options": [
+        "文生图",
+        "图生图",
+        "宽高比"
+      ],
+      "default": [
+        "文生图",
+        "图生图",
+        "宽高比"
+      ]
+    },
+    "output_format": {
+      "description": "输出格式",
+      "hint": "留空使用后端默认格式；当前 Codex OAuth 后端不支持 GIF 输出。",
+      "type": "string",
+      "options": [
+        "",
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "labels": [
+        "默认（由后端决定）",
+        "PNG",
+        "JPEG",
+        "WebP"
+      ],
+      "default": ""
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    }
+  }
+}

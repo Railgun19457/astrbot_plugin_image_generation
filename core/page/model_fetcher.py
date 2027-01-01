@@ -354,7 +354,7 @@ async def fetch_provider_models(
     """Fetch remote selectable models for one draft or saved provider config.
 
     Args:
-        provider: Provider dictionary containing `__template_key`, `base_url`,
+        provider: Provider dictionary containing `type`, `base_url`,
             `api_keys`, optional `proxy`, and optional `timeout`.
         oauth_store: Optional standalone Codex OAuth credential store.
 
@@ -364,7 +364,7 @@ async def fetch_provider_models(
     Raises:
         ValueError: When required connection info is missing or remote fetch fails.
     """
-    template_key = str(provider.get("__template_key") or "").strip().lower()
+    template_key = str(provider.get("type") or "").strip().lower()
     if not template_key:
         raise ValueError("缺少供应商类型")
 

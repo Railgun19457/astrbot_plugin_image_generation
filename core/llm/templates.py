@@ -243,9 +243,11 @@ class PresetEditTool(FunctionTool[AstrAgentContext]):
                 plugin.config_manager.save_preset_template(
                     name=name,
                     prompt=prompt,
-                    aspect_ratio=ratio,
-                    resolution=size,
-                    image=str(kwargs.get("reference_image", "") or "").strip(),
+                    aspect_ratio=ratio if "aspect_ratio" in kwargs else None,
+                    resolution=size if "resolution" in kwargs else None,
+                    image=str(kwargs["reference_image"] or "")
+                    if "reference_image" in kwargs
+                    else None,
                 )
             except ValueError as exc:
                 return tool_error("preset_save_failed", str(exc))

@@ -58,13 +58,18 @@ def test_collision_and_manual_priority(manager, monkeypatch):
 
 def test_model_and_runtime_filter(manager, monkeypatch):
     cfg = manager.export_full_config()
-    cfg["api_providers"] = [
+    cfg["providers"] = [
         {
-            "__template_key": "custom_http",
+            "type": "custom_http",
+            "id": name,
             "name": name,
-            "base_url": "https://example.com",
-            "available_models": ["anime"],
-            "capability_options": ["文生图"],
+            "enabled": True,
+            "config": {"base_url": "https://example.com"},
+            "defaults": {},
+            "models": [
+                {"id": model, "capabilities": {"text_to_image": True}, "parameters": {}}
+                for model in ["anime"]
+            ],
         }
         for name in ["one", "two"]
     ]
@@ -146,13 +151,18 @@ def test_custom_aliases_survive_toggle_and_rename(manager):
 
 def test_manual_model_handoff(manager):
     cfg = manager.export_full_config()
-    cfg["api_providers"] = [
+    cfg["providers"] = [
         {
-            "__template_key": "custom_http",
+            "type": "custom_http",
+            "id": "demo",
             "name": "demo",
-            "base_url": "https://example.com",
-            "available_models": ["anime", "photo"],
-            "capability_options": ["文生图"],
+            "enabled": True,
+            "config": {"base_url": "https://example.com"},
+            "defaults": {},
+            "models": [
+                {"id": model, "capabilities": {"text_to_image": True}, "parameters": {}}
+                for model in ["anime", "photo"]
+            ],
         }
     ]
     cfg["auto_shortcuts"]["models"] = True

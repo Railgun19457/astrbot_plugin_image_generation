@@ -92,7 +92,7 @@ export function useConfigWorkspace(loaded, library) {
     const original =
       [...renames.value].find(([, name]) => name === from)?.[0] ?? from;
     if (
-      !JSON.parse(savedSnapshot.value).api_providers.some(
+      !JSON.parse(savedSnapshot.value).providers.some(
         (p) => p.name === original,
       )
     )
@@ -167,7 +167,7 @@ export function useConfigWorkspace(loaded, library) {
       model_renames: Object.fromEntries(logicalRenames.value),
       provider_renames: Object.fromEntries(
         [...renames.value].filter(([, name]) =>
-          draft.value.api_providers.some((p) => p.name === name),
+          draft.value.providers.some((p) => p.name === name),
         ),
       ),
     });

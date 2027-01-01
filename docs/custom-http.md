@@ -379,6 +379,6 @@ data.*.url
 
 ## 模型扩展参数
 
-在模型页声明额外参数及默认值，再在请求模板中显式引用，例如 `{seed}`、`{steps}`。支持 `int`、`number`、`string`、`bool`，可声明数值范围或枚举。参数名可用 `seed`、`negative_prompt`、`steps`、`cfg_scale`、`sampler`、`quality`、`output_format` 和以 `extra_` 开头的扩展名。使用管理员配置的默认值，不会把聊天中的任意字段直接转发给上游。
+在模型页声明额外参数及默认值，再在请求模板中显式引用，例如 `{seed}`、`{steps}`。支持 `int`、`float`、`string`、`bool`，可声明数值范围或用 `options` 指定枚举。旧声明中的 `number` 和 `enum` 在启动时自动迁移。参数名可用 `seed`、`negative_prompt`、`steps`、`cfg_scale`、`sampler`、`quality`、`output_format` 和以 `extra_` 开头的扩展名。使用管理员配置的默认值，不会把聊天中的任意字段直接转发给上游。
 
 若要拉取自定义模型目录，参见[模型列表端点示例](model-routing.md#刷新模型)。

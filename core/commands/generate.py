@@ -76,6 +76,8 @@ async def generate_image_command(self, event: AstrMessageEvent):
                 presets=list(parsed.presets),
                 personas=list(parsed.personas),
                 source_event=event,
+                negative_prompt=parsed.negative_prompt,
+                parameters=parsed.parameters,
                 gif_requested=parsed.gif,
                 requested_model=parsed.model,
                 strict_edit=parsed.edit,

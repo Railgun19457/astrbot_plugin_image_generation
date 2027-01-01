@@ -1,4 +1,4 @@
-"""Standalone type stub for the AstrBot image-generation service."""
+"""AstrBot service contract for the image generation plugin."""
 
 from typing import NotRequired, Protocol, TypedDict
 
@@ -48,8 +48,12 @@ class ImageGenerationTaskItem(TypedDict):
 class ImageGenerationTaskSnapshot(TypedDict):
     """Snapshot of one task with timestamps encoded as ISO 8601 strings."""
 
-    remote_jobs: NotRequired[dict[str,dict[str,object]]]
+    remote_jobs: NotRequired[dict[str, dict[str, object]]]
     native_size: NotRequired[str]
+    negative_prompt: NotRequired[str | None]
+    parameters: NotRequired[dict]
+    effective_negative_prompt: NotRequired[str | None]
+    effective_parameters: NotRequired[dict]
     model: NotRequired[str]
     task_id: str
     status: str
@@ -90,6 +94,10 @@ class ImageGenerationService(Protocol):
         self,
         *,
         prompt: str = "",
+        pixels: str = "",
+        strict_edit: bool = False,
+        negative_prompt: str | None = None,
+        parameters: dict | None = None,
         gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
@@ -130,11 +138,13 @@ class ImageGenerationService(Protocol):
             Submission status and a task ID when accepted. The task stores files
             locally for the caller to use.
         """
+        ...
 
     async def get_generation_task(
-        self, task_id: str, *, unified_msg_origin: str | None=None
+        self, task_id: str, *, unified_msg_origin: str | None = None
     ) -> ImageGenerationTaskSnapshot | None:
         """Read a task snapshot by ID. Return None when it is absent or expired."""
+        ...
 
     async def cancel_generation_task(
         self, task_id: str, *, unified_msg_origin: str | None = None
@@ -143,6 +153,7 @@ class ImageGenerationService(Protocol):
 
         The result reports whether cancellation was requested or is in progress.
         """
+        ...
 
     async def wait_generation_result(
         self,
@@ -155,11 +166,16 @@ class ImageGenerationService(Protocol):
 
         timeout_seconds ends the wait while the task continues in the background.
         """
+        ...
 
     async def generate_image_files(
         self,
         *,
         prompt: str = "",
+        pixels: str = "",
+        strict_edit: bool = False,
+        negative_prompt: str | None = None,
+        parameters: dict | None = None,
         gif_requested: bool = False,
         unified_msg_origin: str | None = None,
         source: str = DEFAULT_SOURCE,
@@ -182,6 +198,7 @@ class ImageGenerationService(Protocol):
         The wait uses timeout_seconds and returns local paths. An expired wait
         leaves the task running.
         """
+        ...
 
     async def list_models(
         self, unified_msg_origin: str | None = None
@@ -191,3 +208,4 @@ class ImageGenerationService(Protocol):
         Pass a session UMO to resolve its current model. Without a UMO,
         current_model is the global default. Unconfigured model keys are empty strings.
         """
+        ...

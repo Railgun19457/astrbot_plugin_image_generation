@@ -9,7 +9,6 @@ from ..shared.logging import format_cn_log_fields, log_prefix, safe_log_text
 from ..shared.types import (
     AdapterConfig,
     AdapterRequest,
-    AdapterType,
     GenerationResult,
     ImageData,
 )
@@ -29,44 +28,9 @@ def create_adapter(config: AdapterConfig, *, oauth_store: Any = None):
     Raises:
         ValueError: If the configured adapter type is not supported.
     """
-    from .providers import (
-        AgnesAIAdapter,
-        CodexOAuthAdapter,
-        CodexResponsesAdapter,
-        ComfyUIAdapter,
-        CustomHTTPAdapter,
-        GeminiAdapter,
-        GiteeAIAdapter,
-        GrokAdapter,
-        ModelScopeAdapter,
-        OpenAIAdapter,
-        OpenAIChatAdapter,
-        SiliconFlowAdapter,
-        VolcengineArkAdapter,
-    )
+    from .registry import REGISTRY
 
-    adapter_map: dict[AdapterType, type] = {
-        AdapterType.GEMINI: GeminiAdapter,
-        AdapterType.OPENAI_CHAT: OpenAIChatAdapter,
-        AdapterType.OPENAI: OpenAIAdapter,
-        AdapterType.SILICONFLOW: SiliconFlowAdapter,
-        AdapterType.VOLCENGINE_ARK: VolcengineArkAdapter,
-        AdapterType.GITEE_AI: GiteeAIAdapter,
-        AdapterType.AGNES_AI: AgnesAIAdapter,
-        AdapterType.GROK: GrokAdapter,
-        AdapterType.CODEX_RESPONSES: CodexResponsesAdapter,
-        AdapterType.CODEX_OAUTH: CodexOAuthAdapter,
-        AdapterType.MODELSCOPE: ModelScopeAdapter,
-        AdapterType.CUSTOM_HTTP: CustomHTTPAdapter,
-        AdapterType.COMFYUI: ComfyUIAdapter,
-    }
-
-    adapter_cls = adapter_map.get(config.type)
-    if not adapter_cls:
-        raise ValueError(f"不支持的适配器类型: {config.type}")
-    if getattr(adapter_cls, "requires_oauth_store", False):
-        return adapter_cls(config, oauth_store=oauth_store)
-    return adapter_cls(config)
+    return REGISTRY[config.type].create(config, oauth_store=oauth_store)
 
 
 class ImageGenerator:
@@ -131,7 +95,7 @@ class ImageGenerator:
             return await self.adapter.generate(patched_request, runtime=runtime)
         except Exception as exc:
             logger.exception(f"{log_prefix('Generator', request.task_id)} 生成失败")
-            return GenerationResult.terminal(str(exc),"submission_unknown")
+            return GenerationResult.terminal(str(exc), "submission_unknown")
 
     async def close(self) -> None:
         """Close the active adapter."""

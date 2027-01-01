@@ -68,7 +68,7 @@
           :refresh-key="refreshKey"
           @open-task="openTask"
         />
-        <TasksView
+        <TasksView @generate="initialTemplate={task:$event};tab='generate'"
           v-else-if="tab === 'tasks'"
           :refresh-key="refreshKey"
           :pending-task-id="pendingTaskId"
@@ -80,6 +80,7 @@
           @open-task="openTask"
         />
         <ConfigView
+          :plugin-state="pluginState"
           ref="settings" v-if="settingsOpened"
           v-show="['config','preset','persona'].includes(tab)"
           :workspace="tab"

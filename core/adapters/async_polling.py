@@ -69,7 +69,7 @@ class AsyncPollResult:
 class AsyncPollingImageAdapter(BaseImageAdapter):
     """Base adapter for providers that submit, poll, and download images."""
 
-    async def _generate_once(self, request: AdapterRequest) -> GenerationResult:
+    async def generate_once(self, request: AdapterRequest, runtime) -> GenerationResult:
         """Submit and resolve one provider-side asynchronous generation task.
 
         Args:

@@ -1,0 +1,66 @@
+{
+  "name": "OpenAI Chat 兼容接口",
+  "hint": "调用 OpenAI 兼容 Chat Completions 图像接口 /v1/chat/completions。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "填写 OpenAI Chat Completions 兼容接口地址。"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "用于 /生图模型 切换。",
+      "default": [
+        "gpt-4o-image",
+        "gemini-3-pro-image",
+        "gemini-2.5-flash-image"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "default": [
+        "文生图",
+        "图生图"
+      ]
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    },
+    "prompt_prefix": {
+      "description": "提示词前缀",
+      "hint": "发送到 Chat Completions 的文本前缀；留空则直接发送用户提示词。",
+      "type": "string",
+      "default": "Generate an image: "
+    },
+    "modalities": {
+      "description": "输出模态",
+      "hint": "发送到请求体的 modalities 字段；部分兼容接口需要 image、text，留空则不发送。",
+      "type": "list",
+      "default": [
+        "image",
+        "text"
+      ]
+    },
+    "extra_body_json": {
+      "description": "额外请求体 JSON",
+      "hint": "可选。填写 JSON 对象，会合并到 Chat Completions 请求体顶层。",
+      "type": "string",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": ""
+    }
+  }
+}

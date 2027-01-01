@@ -12,6 +12,8 @@ SHARED_FIELDS = frozenset(
         "text_to_image",
         "edit",
         "gif",
+        "negative_prompt",
+        "parameters",
         "aspect_ratios",
         "resolutions",
         "sizes",
@@ -39,6 +41,8 @@ def model_defaults(models):
             "auto_shortcut"
         }:
             raise ValueError(f"{name} 的逻辑模型属性无效")
+        if "parameters" in values and not isinstance(values["parameters"], dict):
+            raise ValueError(f"{name} 的参数应为对象")
         result[name.casefold()] = {
             k: v for k, v in values.items() if k != "auto_shortcut"
         }

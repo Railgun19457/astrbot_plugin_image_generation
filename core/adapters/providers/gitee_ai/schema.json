@@ -1,0 +1,72 @@
+{
+  "name": "Gitee AI 接口",
+  "hint": "调用 Gitee AI 图像接口 /v1/images/generations、/v1/images/edits。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "默认使用 https://ai.gitee.com；也可填写兼容接口地址。",
+      "default": "https://ai.gitee.com"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys",
+      "hint": "填写 Gitee AI Access Token；请求时会按 Bearer Token 发送。"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "用于 /生图模型 切换；请按账号实际可用模型维护。自动接口模式会按模型与参考图选择生成或编辑接口。",
+      "default": [
+        "FLUX.1-dev",
+        "FLUX.2-klein-4B",
+        "Kolors",
+        "DreamO",
+        "LongCat-Image-Edit",
+        "Qwen-Image-Edit",
+        "FLUX.2-dev",
+        "AnimeSharp",
+        "FLUX.2-klein-9B",
+        "FLUX.1-Kontext-dev",
+        "GLM-Image",
+        "z-image-turbo",
+        "stable-diffusion-3.5-large-turbo",
+        "LongCat-Image",
+        "flux-1-schnell",
+        "Qwen-Image-2512",
+        "stable-diffusion-xl-base-1.0",
+        "Qwen-Image",
+        "HiDream-I1-Full",
+        "CogView4_6B",
+        "stable-diffusion-3-medium",
+        "Z-Image",
+        "FLUX_1-Krea-dev"
+      ]
+    },
+    "image_endpoint": {
+      "description": "图像接口模式",
+      "hint": "auto 自动选择生成或编辑接口；generations、edits 可手动固定接口。",
+      "type": "string",
+      "options": [
+        "auto",
+        "generations",
+        "edits"
+      ],
+      "default": "auto"
+    },
+    "capability_options": {
+      "use": "capability_options"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    }
+  }
+}

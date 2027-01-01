@@ -590,9 +590,9 @@ class CodexOAuthStore:
         if not isinstance(providers, list):
             return False
         items = [
-            item
+            item["config"]
             for item in providers
-            if isinstance(item, dict) and item.get("__template_key") == "codex_oauth"
+            if isinstance(item, dict) and item.get("type") == "codex_oauth"
         ]
         occupied = {
             item[PROVIDER_ID_FIELD]

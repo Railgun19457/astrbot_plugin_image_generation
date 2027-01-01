@@ -56,6 +56,10 @@ def classify(result: GenerationResult, blocked_statuses, blocked_keywords):
     ):
         result.http_status = int(match[1])
     status = result.http_status
+    if status in (408, 504) or result.error_code in ("submission_unknown", "timeout"):
+        result.error_code = "submission_unknown"
+        result.stop_failover = True
+        result.retryable = False
     if status in (401, 403):
         result.error_code = "authentication"
         result.stop_failover = True
@@ -78,8 +82,6 @@ def retry_delay(extra, attempt, key_count):
     """Return whether to rotate credentials and how long to wait in seconds."""
     if extra.get("retry_backoff_ms"):
         return True, extra["retry_backoff_ms"] / 1000
-    if extra.get("_retry_interval"):
-        return True, extra["_retry_interval"] / 1000
     keys = max(1, key_count)
     return True, (min(2 ** min(attempt // keys, 4), 10) if attempt % keys == 0 else 0)
 

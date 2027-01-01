@@ -8,7 +8,9 @@
         <v-btn
           variant="text"
           :prepend-icon="show ? '$eyeOff' : '$eye'"
-          @click="show = !show"
+          :loading="loading"
+          :disabled="!keys.length"
+          @click="toggle"
           >{{ show ? "隐藏" : "显示" }}</v-btn
         >
         <v-btn
@@ -24,7 +26,21 @@
     <div class="keys-list">
       <div v-for="(_, index) in keys" :key="index" class="key-row">
         <span class="key-index">{{ index + 1 }}</span>
-        <FormField kind="text-field"
+        <div v-if="saved(keys[index])" class="saved-key">
+          <FormField
+            kind="text-field"
+            readonly
+            autocomplete="off"
+            hide-details
+            :aria-label="'已保存密钥 ' + (index + 1)"
+            :model-value="show ? revealed[keys[index]] : '••••••••••••••••'"
+            :type="show ? 'text' : 'password'"
+          />
+          <v-btn variant="text" @click="keys[index] = ''">替换</v-btn>
+        </div>
+        <FormField
+          v-else
+          kind="text-field"
           v-model="keys[index]"
           :aria-label="'密钥 ' + (index + 1)"
           :type="show ? 'text' : 'password'"
@@ -38,11 +54,47 @@
   </section>
 </template>
 <script setup>
-import { ref } from "vue";
+import { inject, ref, onBeforeUnmount } from "vue";
+import { apiPost } from "../../api";
 import HelpTip from "../common/HelpTip.vue";
 import DeleteButton from "../common/DeleteButton.vue";
-defineProps({ keys: { type: Array, required: true } });
+const props = defineProps({
+  keys: { type: Array, required: true },
+  providerId: String,
+});
 const show = ref(false);
+const loading = ref(false);
+const revealed = ref({});
+const notify = inject("notify", () => {});
+const saved = (key) => key.startsWith("••••:");
+let disposed = false;
+onBeforeUnmount(() => {
+  disposed = true;
+  revealed.value = {};
+});
+async function toggle() {
+  if (show.value) {
+    show.value = false;
+    revealed.value = {};
+    return;
+  }
+  const refs = props.keys.filter(saved);
+  loading.value = true;
+  try {
+    const data = refs.length
+      ? await apiPost("page/config/reveal-keys", { id: props.providerId, refs })
+      : { keys: {} };
+    if (disposed) return;
+    if (!refs.every((ref) => typeof data.keys?.[ref] === "string"))
+      throw Error("请刷新页面后重试");
+    revealed.value = data.keys;
+    show.value = true;
+  } catch (error) {
+    if (!disposed) notify(error.message || "无法显示密钥", "error");
+  } finally {
+    loading.value = false;
+  }
+}
 </script>
 <style scoped>
 .keys-list {
@@ -57,6 +109,17 @@ const show = ref(false);
   gap: 10px;
 }
 
+.saved-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.saved-key > :first-child {
+  flex: 1;
+  min-width: 0;
+}
 .key-index {
   min-width: 30px;
   font-size: 13px;

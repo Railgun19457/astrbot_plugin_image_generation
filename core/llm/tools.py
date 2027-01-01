@@ -185,6 +185,10 @@ async def _start_generation_task(
     allow_send: bool = True,
     agent_delivery_enabled: bool = False,
     requested_delivery_mode: Any = None,
+    pixels: str = "",
+    strict_edit: bool = False,
+    negative_prompt: str | None = None,
+    parameters: dict | None = None,
     gif_requested: bool = False,
     prompt: str,
     aspect_ratio: str,
@@ -284,9 +288,12 @@ async def _start_generation_task(
                 presets=presets,
                 personas=personas,
                 source_event=event,
+                pixels=pixels,
+                strict_edit=strict_edit,
+                negative_prompt=negative_prompt,
+                parameters={} if parameters is None else parameters,
                 gif_requested=gif_requested,
                 requested_model=model,
-                strict_edit=has_explicit_refs,
                 agent_delivery=delivery_mode == "agent",
                 auto_send=auto_send,
                 allow_send=allow_send and delivery_mode != "silent",
@@ -346,12 +353,29 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
     name: str = "generate_image"
     description: str = (
         "提交异步生图任务并立即返回包含 task_id 的 JSON。"
-        "可用功能见参数说明。投递方式由配置决定。"
+        "提交成功不代表已出图。delivery_mode 为 direct 时插件自动发图。"
+        "notification 为 on_completion 时会在任务结束后唤醒你，无需轮询。"
     )
     parameters: dict = Field(
         default_factory=lambda: {
             "type": "object",
             "properties": {
+                "pixels": {
+                    "type": "string",
+                    "description": "原生像素尺寸，例如 1024x1024",
+                },
+                "strict_edit": {
+                    "type": "boolean",
+                    "description": "需要修改底图时设为真，仅参考风格时关闭",
+                },
+                "negative_prompt": {
+                    "type": "string",
+                    "description": "负面提示词。仅支持此能力的模型可用，空文本清除默认值",
+                },
+                "parameters": {
+                    "type": "object",
+                    "description": "模型声明允许的单次参数，如 steps、cfg_scale",
+                },
                 "gif": {
                     "type": "boolean",
                     "description": "用户明确要求 GIF 动图时开启。",
@@ -370,7 +394,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 },
                 "persona": {
                     "type": "string",
-                    "description": "可选。一个或多个已配置人设名称，空格分隔。用户要求自拍、头像或指定角色出镜时优先填写。",
+                    "description": "可选。一个或多个已配置人设名称，空格分隔。用于角色出镜或自拍。引用真实账号头像请用 avatar_references。",
                 },
                 "aspect_ratio": {
                     "type": "string",
@@ -414,7 +438,7 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
                 },
                 "use_context_images": {
                     "type": "boolean",
-                    "description": "修改当前消息、引用消息或近期聊天图片时设为 true；纯文生图设为 false。",
+                    "description": "需要当前消息、引用消息或近期聊天中的图片时设为 true。仅使用头像、模板或显式指定的参考图时无需开启。",
                 },
                 "delivery_mode": {
                     "type": "string",
@@ -437,6 +461,10 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
             return tool_error("plugin_not_initialized", "插件未正确初始化")
 
         prompt = str(kwargs.get("prompt", "") or "").strip()
+        pixels = kwargs.get("pixels", "")
+        strict_edit = kwargs.get("strict_edit") is True
+        negative_prompt = kwargs.get("negative_prompt")
+        parameters = kwargs.get("parameters")
         gif_requested = kwargs.get("gif") is True
         event = extract_event(context)
         if not event:
@@ -497,6 +525,10 @@ class ImageGenerationTool(FunctionTool[AstrAgentContext]):
             agent_delivery_enabled=self.agent_delivery,
             requested_delivery_mode=kwargs.get("delivery_mode"),
             prompt=prompt,
+            pixels=pixels,
+            strict_edit=strict_edit,
+            negative_prompt=negative_prompt,
+            parameters={} if parameters is None else parameters,
             gif_requested=gif_requested,
             aspect_ratio=kwargs.get("aspect_ratio") or "",
             resolution=kwargs.get("resolution") or "",
@@ -520,11 +552,23 @@ def _safe_channel_capabilities(profile: dict[str, Any]) -> dict[str, Any]:
         "text_to_image": bool(profile.get("text_to_image", True)),
         "references": str(profile.get("references", "none")),
         "edit": bool(profile.get("edit", False)),
+        "negative_prompt": bool(profile.get("negative_prompt")),
         "gif": bool(profile.get("gif", False)),
         "supports_ratio": bool(profile.get("supports_ratio", False)),
         "supports_resolution": bool(profile.get("supports_resolution", False)),
         "supports_pixels": bool(profile["native"]),
     }
+    specs = {
+        k: {
+            name: val
+            for name, val in spec.items()
+            if name in ("type", "min", "max", "options", "description")
+        }
+        for k, spec in profile.get("parameter_schema", {}).items()
+        if spec.get("expose_to_llm") and spec.get("allow_override")
+    }
+    if specs:
+        caps["parameters"] = specs
     if profile.get("min_refs"):
         caps["min_refs"] = int(profile["min_refs"])
     if profile.get("max_refs"):
@@ -541,6 +585,7 @@ def _aggregate_capabilities(channels: list[dict[str, Any]]) -> dict[str, Any]:
     flags = (
         "text_to_image",
         "edit",
+        "negative_prompt",
         "gif",
         "supports_ratio",
         "supports_resolution",
