@@ -5,7 +5,12 @@
     <section class="stat-card panel-card">
       <div class="card-head">
         <div>
-          <h2 class="section-title">{{ activeKind === "preset" ? "预设" : "人设" }} · {{ activeKind === "preset" ? presetList.length : personaList.length }}</h2>
+          <h2 class="section-title">
+            {{ activeKind === "preset" ? "预设" : "人设" }} ·
+            {{
+              activeKind === "preset" ? presetList.length : personaList.length
+            }}
+          </h2>
         </div>
 
         <v-btn
@@ -25,7 +30,8 @@
 
       <!-- Search + Filter + Page Size Toolbar -->
       <div class="tpl-toolbar">
-        <FormField kind="text-field"
+        <FormField
+          kind="text-field"
           v-model="keyword"
           :placeholder="
             activeKind === 'preset'
@@ -54,7 +60,8 @@
             </button>
           </div>
 
-          <FormField kind="select"
+          <FormField
+            kind="select"
             v-model="pageSize"
             :items="PAGE_SIZE_OPTIONS"
             item-title="title"
@@ -83,7 +90,8 @@
               已选择 <strong>{{ selectedIndices.length }}</strong> 项
             </template>
             <template v-else>
-              共 {{ filteredItems.length }} 项（当前第 {{ currentPage }} / {{ totalPages }} 页），勾选卡片可批量管理
+              共 {{ filteredItems.length }} 项（当前第 {{ currentPage }} /
+              {{ totalPages }} 页），勾选卡片可批量管理
             </template>
           </span>
           <v-btn
@@ -114,7 +122,8 @@
         <template v-if="activeKind === 'preset'">
           <div class="batch-bar__group">
             <span class="batch-bar__label">批量尺寸覆盖</span>
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="batchAspectRatio"
               :items="batchAspectRatioItems"
               item-title="title"
@@ -124,7 +133,8 @@
               hide-details
               class="batch-bar__select"
             />
-            <FormField kind="select"
+            <FormField
+              kind="select"
               v-model="batchResolution"
               :items="batchResolutionItems"
               item-title="title"
@@ -139,7 +149,10 @@
               variant="flat"
               size="small"
               rounded="lg"
-              :disabled="batchAspectRatio === '__keep__' && batchResolution === '__keep__'"
+              :disabled="
+                batchAspectRatio === '__keep__' &&
+                batchResolution === '__keep__'
+              "
               @click="applyBatchPresetSize"
             >
               应用尺寸
@@ -163,8 +176,11 @@
       </div>
 
       <!-- Empty State -->
-      <EmptyState v-if="!pagedItems.length" :filtered="!!currentList.length"
-        :text="activeKind==='preset'?'暂无预设模板':'暂无人设模板'" />
+      <EmptyState
+        v-if="!pagedItems.length"
+        :filtered="!!currentList.length"
+        :text="activeKind === 'preset' ? '暂无预设模板' : '暂无人设模板'"
+      />
 
       <!-- Paginated Template Grid -->
       <div v-else class="tpl-grid">
@@ -226,7 +242,11 @@
                   {{ entry.resolution }}
                 </span>
                 <span v-if="entry.image" class="tpl-badge tpl-badge--primary">
-                  {{ entry.imageCount ? entry.imageCount + " 张参考图" : "有参考图" }}
+                  {{
+                    entry.imageCount
+                      ? entry.imageCount + " 张参考图"
+                      : "有参考图"
+                  }}
                 </span>
               </div>
               <div
@@ -239,11 +259,32 @@
                 >{{ modelLabel(config, entry.model) }}
               </div>
               <div class="tpl-card__prompt prompt-clamp" :title="entry.prompt">
-                {{ entry.prompt || (entry.image ? "（仅参考图）" : "（无提示词）") }}
+                {{
+                  entry.prompt ||
+                  (entry.image ? "（仅参考图）" : "（无提示词）")
+                }}
               </div>
-              <v-btn class="mt-2" variant="tonal" color="primary" size="small" :disabled="!entry.name || (!!entry.model && !hasModel(entry.model))"
-                @click="emit('generate', { kind: activeKind, name: entry.name })">带入生成</v-btn>
-              <v-btn size="small" class="mt-2" variant="text" :disabled="!entry.name" @click="emit('shortcut',{[activeKind+'s']:[entry.name]})">创建快捷指令</v-btn>
+              <v-btn
+                class="mt-2"
+                variant="tonal"
+                color="primary"
+                size="small"
+                :disabled="
+                  !entry.name || (!!entry.model && !hasModel(entry.model))
+                "
+                @click="
+                  emit('generate', { kind: activeKind, name: entry.name })
+                "
+                >带入生成</v-btn
+              >
+              <v-btn
+                size="small"
+                class="mt-2"
+                variant="text"
+                :disabled="!entry.name"
+                @click="emit('shortcut', { [activeKind + 's']: [entry.name] })"
+                >创建快捷指令</v-btn
+              >
             </div>
           </div>
         </div>
@@ -283,7 +324,12 @@
     </section>
 
     <!-- Template Editor Dialog -->
-    <v-dialog :persistent="busy" v-model="editor.open" max-width="680" scrollable>
+    <v-dialog
+      :persistent="busy"
+      v-model="editor.open"
+      max-width="680"
+      scrollable
+    >
       <v-card :inert="busy" :loading="busy" class="ig-dialog-card">
         <div class="ig-dialog-head">
           <div>
@@ -320,7 +366,8 @@
               :label="editor.kind === 'preset' ? '预设名称' : '人设名称'"
               required
             >
-              <FormField kind="text-field"
+              <FormField
+                kind="text-field"
                 v-model="editor.name"
                 :placeholder="
                   editor.kind === 'preset'
@@ -335,8 +382,20 @@
 
             <AutoShortcut v-model="editor.autoShortcut" :name="editor.name.trim()"
               :enabled="config.auto_shortcuts?.[editor.kind + 's']" />
-            <ConfigField label="绑定生图模型"  :description="'本次指定优先，其次为预设、人设。留空继承。绑定后' + bindingPolicy + '。'">
-              <ModelSelector v-model="editor.model" :config="config" label="模型或指定供应商" placeholder="跟随会话或默认模型" />
+            <ConfigField
+              label="绑定生图模型"
+              :description="
+                '本次指定优先，其次为预设、人设。留空继承。绑定后' +
+                bindingPolicy +
+                '。'
+              "
+            >
+              <ModelSelector
+                v-model="editor.model"
+                :config="config"
+                label="模型或指定供应商"
+                placeholder="跟随会话或默认模型"
+              />
             </ConfigField>
             <ConfigField
               :label="editor.kind === 'preset' ? '预设提示词' : '人设描述'"
@@ -346,7 +405,8 @@
                   : '命中该人设时自动拼接进提示词。'
               "
             >
-              <FormField kind="textarea"
+              <FormField
+                kind="textarea"
                 v-model="editor.prompt"
                 placeholder="输入详细的风格或人物描述"
                 rows="5"
@@ -356,9 +416,31 @@
               />
             </ConfigField>
 
+            <NegativePromptField v-model="editor.negative" />
+            <ConfigField
+              label="高级参数"
+              v-if="
+                Object.keys(templateSpecs).length ||
+                Object.keys(editor.parameters || {}).length
+              "
+            >
+              <ParameterFields
+                v-model="editor.parameters"
+                :specs="templateSpecs"
+              />
+              <template v-for="(_, key) in editor.parameters" :key="key">
+                <v-btn
+                  v-if="!templateSpecs[key]"
+                  variant="text"
+                  @click="delete editor.parameters[key]"
+                  >移除未匹配参数 {{ key }}</v-btn
+                >
+              </template>
+            </ConfigField>
             <div v-if="editor.kind === 'preset'" class="editor-grid">
               <ConfigField label="默认宽高比">
-                <FormField kind="select"
+                <FormField
+                  kind="select"
                   v-model="editor.aspectRatio"
                   :items="aspectRatioItems"
                   item-title="title"
@@ -369,7 +451,8 @@
                 />
               </ConfigField>
               <ConfigField label="默认分辨率">
-                <FormField kind="select"
+                <FormField
+                  kind="select"
                   v-model="editor.resolution"
                   :items="resolutionItems"
                   item-title="title"
@@ -381,32 +464,96 @@
               </ConfigField>
             </div>
 
-            <ConfigField label="参考图（可选）"
-              :description="editor.kind === 'persona' ? '可多选上传或逐条添加链接，按列表顺序使用。请留意模型的参考图数量限制。' : '上传一张图片或填写图片链接。'">
-              <div v-for="(src, i) in editor.images" :key="i" class="ref-box__row mb-3">
+            <ConfigField
+              label="参考图（可选）"
+              :description="
+                editor.kind === 'persona'
+                  ? '可多选上传或逐条添加链接，按列表顺序使用。请留意模型的参考图数量限制。'
+                  : '上传一张图片或填写图片链接。'
+              "
+            >
+              <div
+                v-for="(src, i) in editor.images"
+                :key="i"
+                class="ref-box__row mb-3"
+              >
                 <div class="tpl-thumb">
-                  <img v-if="previews[src]" :src="previews[src]" :alt="'参考图 ' + (i+1)" />
+                  <img
+                    v-if="previews[src]"
+                    :src="previews[src]"
+                    :alt="'参考图 ' + (i + 1)"
+                  />
                   <v-icon v-else icon="$image" size="22" />
                 </div>
                 <div class="ref-box__controls">
-                  <FormField kind="text-field" v-model="editor.images[i]" :label="'参考图 ' + (i+1)" placeholder="https://…"
-                    density="compact" variant="outlined" hide-details :disabled="uploading" @blur="ensurePreview(src.trim())" />
+                  <FormField
+                    kind="text-field"
+                    v-model="editor.images[i]"
+                    :label="'参考图 ' + (i + 1)"
+                    placeholder="https://…"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    :disabled="uploading"
+                    @blur="ensurePreview(src.trim())"
+                  />
                   <div class="ref-box__btns">
                     <template v-if="editor.kind === 'persona'">
-                      <v-btn size="small" variant="text" :disabled="uploading || i===0" @click="moveImage(i,-1)">上移</v-btn>
-                      <v-btn size="small" variant="text" :disabled="uploading || i===editor.images.length-1" @click="moveImage(i,1)">下移</v-btn>
+                      <v-btn
+                        size="small"
+                        variant="text"
+                        :disabled="uploading || i === 0"
+                        @click="moveImage(i, -1)"
+                        >上移</v-btn
+                      >
+                      <v-btn
+                        size="small"
+                        variant="text"
+                        :disabled="uploading || i === editor.images.length - 1"
+                        @click="moveImage(i, 1)"
+                        >下移</v-btn
+                      >
                     </template>
-                    <v-btn size="small" variant="text" color="error" :disabled="uploading" @click="removeImage(i)">移除</v-btn>
+                    <v-btn
+                      size="small"
+                      variant="text"
+                      color="error"
+                      :disabled="uploading"
+                      @click="removeImage(i)"
+                      >移除</v-btn
+                    >
                   </div>
                 </div>
               </div>
               <div class="ref-box__btns">
-                <v-btn variant="tonal" color="primary" prepend-icon="$upload" :loading="uploading" @click="triggerUpload">
-                  {{ editor.kind === "persona" ? "上传图片（可多选）" : "上传图片" }}
+                <v-btn
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="$upload"
+                  :loading="uploading"
+                  @click="triggerUpload"
+                >
+                  {{
+                    editor.kind === "persona"
+                      ? "上传图片（可多选）"
+                      : "上传图片"
+                  }}
                 </v-btn>
-                <v-btn v-if="editor.kind==='persona'" variant="text" :disabled="uploading" @click="editor.images.push('')">添加链接</v-btn>
-                <input ref="fileInput" type="file" :multiple="editor.kind==='persona'" accept="image/png,image/jpeg,image/webp"
-                  style="display:none" @change="handleFileUpload" />
+                <v-btn
+                  v-if="editor.kind === 'persona'"
+                  variant="text"
+                  :disabled="uploading"
+                  @click="editor.images.push('')"
+                  >添加链接</v-btn
+                >
+                <input
+                  ref="fileInput"
+                  type="file"
+                  :multiple="editor.kind === 'persona'"
+                  accept="image/png,image/jpeg,image/webp"
+                  style="display: none"
+                  @change="handleFileUpload"
+                />
               </div>
             </ConfigField>
           </div>
@@ -469,12 +616,18 @@ import ConfigField from "./ConfigField.vue";
 
 const ASPECT_RATIO_OPTIONS = [
   { value: "", title: "不覆盖" },
-  ...ASPECT_RATIOS.filter((v) => v !== "不指定").map((v) => ({ value: v, title: v })),
+  ...ASPECT_RATIOS.filter((v) => v !== "不指定").map((v) => ({
+    value: v,
+    title: v,
+  })),
 ];
 
 const RESOLUTION_OPTIONS = [
   { value: "", title: "不覆盖" },
-  ...RESOLUTIONS.filter((v) => v !== "不指定").map((v) => ({ value: v, title: v })),
+  ...RESOLUTIONS.filter((v) => v !== "不指定").map((v) => ({
+    value: v,
+    title: v,
+  })),
 ];
 
 const PAGE_SIZE_OPTIONS = [
@@ -483,7 +636,14 @@ const PAGE_SIZE_OPTIONS = [
   { value: 48, title: "48 项 / 页" },
 ];
 
+import NegativePromptField from "../common/NegativePromptField.vue";
+import ParameterFields from "../schema/ParameterFields.vue";
+import {
+  requestOptions,
+  parameterError,
+} from "../../composables/requestOptions.mjs";
 const props = defineProps({
+  pluginState: Object,
   persist: { type: Function, required: true },
   busy: Boolean,
   kind: { type: String, required: true },
@@ -492,19 +652,32 @@ const props = defineProps({
   modelValue: { type: Object, default: () => ({}) },
 });
 
-defineExpose({ editing: computed(() => editor.open || confirmBatchDelete.value) });
+defineExpose({
+  editing: computed(() => editor.open || confirmBatchDelete.value),
+});
 const notify = inject("notify", () => {});
 
-const emit = defineEmits(["generate","shortcut"]);
+const emit = defineEmits(["generate", "shortcut"]);
+const templateSpecs = computed(
+  () => requestOptions(props.pluginState || {}, editor.model).parameters,
+);
 const bindingPolicy = "使用逻辑模型可按策略切换供应商，供应商/模型固定供应商";
 const activeKind = ref(props.kind);
-watch(() => props.kind, kind => switchKind(kind));
+watch(
+  () => props.kind,
+  (kind) => switchKind(kind),
+);
 const keyword = ref("");
 const imageFilter = ref("all");
 const pageSize = ref(12);
 const currentPage = ref(1);
 const selectedIndices = ref([]);
-watch(() => props.modelValue, () => { selectedIndices.value = []; });
+watch(
+  () => props.modelValue,
+  () => {
+    selectedIndices.value = [];
+  },
+);
 const confirmBatchDelete = ref(false);
 const batchAspectRatio = ref("__keep__");
 const batchResolution = ref("__keep__");
@@ -547,9 +720,23 @@ const selectedIndexSet = computed(() => new Set(selectedIndices.value));
 
 function imageList(raw) {
   const values = Array.isArray(raw) ? raw : [raw];
-  return [...new Set(values.map(v => String(typeof v === "string" ? v : v?.path || v?.file || v?.url || v?.name || "").trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      values
+        .map((v) =>
+          String(
+            typeof v === "string"
+              ? v
+              : v?.path || v?.file || v?.url || v?.name || "",
+          ).trim(),
+        )
+        .filter(Boolean),
+    ),
+  ];
 }
-function firstImage(raw) { return imageList(raw)[0] || ""; }
+function firstImage(raw) {
+  return imageList(raw)[0] || "";
+}
 function moveImage(i, delta) {
   const items = editor.images;
   items.splice(i + delta, 0, items.splice(i, 1)[0]);
@@ -733,7 +920,8 @@ async function applyBatchPresetSize() {
           : batchResolution.value,
     };
   });
-  if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
+  if (!(await props.persist({ ...props.modelValue, preset_templates: next })))
+    return;
   notify(`已批量更新 ${targets.size} 个预设的尺寸设置`);
   batchAspectRatio.value = "__keep__";
   batchResolution.value = "__keep__";
@@ -743,10 +931,11 @@ async function executeBatchDelete() {
   const toDelete = selectedIndexSet.value;
   if (activeKind.value === "preset") {
     const next = presetList.value.filter((_, idx) => !toDelete.has(idx));
-    if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
+    if (!(await props.persist({ ...props.modelValue, preset_templates: next })))
+      return;
   } else {
     const next = personaList.value.filter((_, idx) => !toDelete.has(idx));
-    if (!await props.persist({ ...props.modelValue, personas: next })) return;
+    if (!(await props.persist({ ...props.modelValue, personas: next }))) return;
   }
   const removedCount = toDelete.size;
   selectedIndices.value = [];
@@ -756,11 +945,14 @@ async function executeBatchDelete() {
 
 const canSaveEditor = computed(
   () =>
-    !uploading.value && editor.name.trim().length > 0 &&
-    (Boolean(editor.model) || editor.prompt.trim().length > 0 ||
-      editor.images.some(src => src.trim()) ||
-      (editor.kind === "preset" &&
-        (editor.aspectRatio || editor.resolution))),
+    !uploading.value &&
+    editor.name.trim().length > 0 &&
+    (Object.keys(editor.parameters || {}).length > 0 ||
+      editor.negative != null ||
+      Boolean(editor.model) ||
+      editor.prompt.trim().length > 0 ||
+      editor.images.some((src) => src.trim()) ||
+      (editor.kind === "preset" && (editor.aspectRatio || editor.resolution))),
 );
 
 async function ensurePreview(path) {
@@ -797,6 +989,8 @@ function openEditor(kind, index) {
     editor.model = item.model || "";
     editor.name = item.name || "";
     editor.prompt = item.prompt || "";
+    editor.negative = item.negative_prompt ?? null;
+    editor.parameters = { ...item.parameters };
     editor.aspectRatio = item.aspect_ratio || "";
     editor.resolution = item.resolution || "";
     editor.images = [firstImage(item.image)];
@@ -805,6 +999,8 @@ function openEditor(kind, index) {
     editor.model = item.model || "";
     editor.name = item.name || "";
     editor.prompt = item.prompt || "";
+    editor.negative = item.negative_prompt ?? null;
+    editor.parameters = { ...item.parameters };
     editor.aspectRatio = "";
     editor.resolution = "";
     editor.images = imageList(item.image);
@@ -812,12 +1008,14 @@ function openEditor(kind, index) {
     editor.model = "";
     editor.name = "";
     editor.prompt = "";
+    editor.negative = null;
+    editor.parameters = {};
     editor.aspectRatio = "";
     editor.resolution = "";
     editor.images = [""];
   }
   if (!editor.images.length) editor.images.push("");
-  editor.images.filter(Boolean).forEach(src => ensurePreview(src));
+  editor.images.filter(Boolean).forEach((src) => ensurePreview(src));
   editor.open = true;
 }
 
@@ -836,7 +1034,8 @@ async function handleFileUpload(event) {
       const res = await uploadFile("page/config/files/upload/" + kind, file);
       if (target !== editor.images || !editor.open) return;
       if (!res.path) throw Error("未取得参考图路径");
-      if (kind === "preset" || (target.length === 1 && !target[0].trim())) target[0] = res.path;
+      if (kind === "preset" || (target.length === 1 && !target[0].trim()))
+        target[0] = res.path;
       else target.push(res.path);
       if (res.data_url) previews[res.path] = res.data_url;
     }
@@ -852,7 +1051,22 @@ async function handleFileUpload(event) {
 }
 
 async function saveEditor() {
-  if (currentList.value.some((row,i) => i !== editor.index && row.name === editor.name.trim())) {
+  if (editor.model) {
+    const error = parameterError(
+      props.pluginState,
+      requestOptions(props.pluginState, editor.model),
+      { ...editor.parameters, negative_prompt: editor.negative },
+    );
+    if (error) {
+      notify(error, "error");
+      return;
+    }
+  }
+  if (
+    currentList.value.some(
+      (row, i) => i !== editor.index && row.name === editor.name.trim(),
+    )
+  ) {
     notify("同类模板名称重复，请更换名称", "error");
     return;
   }
@@ -863,6 +1077,8 @@ async function saveEditor() {
       name: editor.name.trim(),
       ...(Object.keys(editor.autoShortcut).length ? { auto_shortcut: editor.autoShortcut } : {}),
       prompt: editor.prompt.trim(),
+      negative_prompt: editor.negative,
+      parameters: editor.parameters,
       aspect_ratio: editor.aspectRatio || "",
       resolution: editor.resolution || "",
       image: images.slice(0, 1),
@@ -873,13 +1089,16 @@ async function saveEditor() {
     } else {
       next.push(entry);
     }
-    if (!await props.persist({ ...props.modelValue, preset_templates: next })) return;
+    if (!(await props.persist({ ...props.modelValue, preset_templates: next })))
+      return;
   } else {
     const entry = {
       model: editor.model || "",
       name: editor.name.trim(),
       ...(Object.keys(editor.autoShortcut).length ? { auto_shortcut: editor.autoShortcut } : {}),
       prompt: editor.prompt.trim(),
+      negative_prompt: editor.negative,
+      parameters: editor.parameters,
       image: images,
     };
     const next = [...personaList.value];
@@ -888,7 +1107,7 @@ async function saveEditor() {
     } else {
       next.push(entry);
     }
-    if (!await props.persist({ ...props.modelValue, personas: next })) return;
+    if (!(await props.persist({ ...props.modelValue, personas: next }))) return;
   }
   editor.open = false;
   notify("已更新草稿");
@@ -897,14 +1116,15 @@ async function saveEditor() {
 async function duplicateItem(kind, index) {
   const next = [...currentList.value];
   const copy = JSON.parse(JSON.stringify(next[index]));
-  const names = new Set(next.map(row => row.name));
+  const names = new Set(next.map((row) => row.name));
   const base = (copy.name || "模板") + "_copy";
   delete copy.auto_shortcut;
   copy.name = base;
   for (let n = 2; names.has(copy.name); n++) copy.name = base + "_" + n;
   next.splice(index + 1, 0, copy);
   const key = kind === "preset" ? "preset_templates" : "personas";
-  if (await props.persist({ ...props.modelValue, [key]: next })) selectedIndices.value = [];
+  if (await props.persist({ ...props.modelValue, [key]: next }))
+    selectedIndices.value = [];
 }
 
 function removeItem(index) {
@@ -920,8 +1140,6 @@ function removeItem(index) {
   gap: 10px;
   flex-wrap: wrap;
 }
-
-
 
 .tpl-tab-row {
   margin-top: 4px;

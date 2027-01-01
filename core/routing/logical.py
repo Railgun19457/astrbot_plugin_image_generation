@@ -10,6 +10,8 @@ SHARED_FIELDS = frozenset(
         "text_to_image",
         "edit",
         "gif",
+        "negative_prompt",
+        "parameters",
         "aspect_ratios",
         "resolutions",
         "sizes",
@@ -35,5 +37,7 @@ def model_defaults(models):
             raise ValueError("逻辑模型 ID 无效或重复")
         if not isinstance(values, dict) or values.keys() - SHARED_FIELDS:
             raise ValueError(f"{name} 的逻辑模型属性无效")
+        if not isinstance(values.get("parameters", {}), dict):
+            raise ValueError(f"{name} 的参数应为对象")
         result[name.casefold()] = values
     return result

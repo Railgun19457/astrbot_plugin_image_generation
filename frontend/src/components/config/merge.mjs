@@ -4,7 +4,8 @@ import { FAILURE_LABELS } from "../../constants/options.mjs";
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const identity = {
-  api_providers: (r) => r.name,
+  providers: (r) => r.name,
+  models: (r) => r.id,
   preset_templates: (r) => r.name,
   personas: (r) => r.name,
 };
@@ -12,7 +13,7 @@ const identity = {
 function describe(path, v) {
   if (v === undefined) return "未设置";
   if (
-    path[0] === "api_providers" ||
+    path[0] === "providers" ||
     /key|token|secret|password|header|proxy|url|(?:^|[._])images?$|credential/i.test(
       path.join("."),
     )
@@ -62,14 +63,14 @@ const labels = {
   enable_streaming: "流式请求",
   api_keys: "API 密钥",
   workflow_file: "工作流文件",
-  available_models: "接入模型",
-  model_profiles: "模型配置",
+  config: "配置",
+  capabilities: "能力",
+  parameters: "生成参数",
   model_cache: "模型候选",
   cache_time: "模型列表刷新时间",
   base_url: "接口地址",
   timeout: "超时",
   model: "模型",
-  parameters: "参数",
   aliases: "模型别名",
   enabled: "启用",
   priority: "优先级",
@@ -137,14 +138,14 @@ export function summarize(base, draft) {
       return;
     }
     if (
-      path[0] === "api_providers" &&
-      path.length === 3 &&
+      path[0] === "providers" &&
+      path[2] === "config" &&
       key === "discovered_ids"
     )
       return;
     if (
-      path[0] === "api_providers" &&
-      path.length === 3 &&
+      path[0] === "providers" &&
+      path[2] === "config" &&
       key === "cache_time"
     ) {
       rows.push({
@@ -154,24 +155,7 @@ export function summarize(base, draft) {
       });
       return;
     }
-    const provider = path[0] === "api_providers";
-    if (
-      provider &&
-      key === "available_models" &&
-      Array.isArray(a) &&
-      Array.isArray(b)
-    ) {
-      const removed = a.filter((v) => !b.includes(v)),
-        added = b.filter((v) => !a.includes(v));
-      if (removed.length || added.length) {
-        const label = "供应商 / " + path[1] + " / 接入模型";
-        if (removed.length)
-          rows.push({ label, before: removed.join("、"), after: "未设置" });
-        if (added.length)
-          rows.push({ label, before: "未设置", after: added.join("、") });
-        return;
-      }
-    }
+    const provider = path[0] === "providers";
     const name =
       key === "shortcuts"
         ? (r) => (r.aliases?.length ? "/" + r.aliases.join("、/") : "")
@@ -199,7 +183,11 @@ export function summarize(base, draft) {
       provider &&
       path.length > 2 &&
       ![
-        "available_models",
+        "models",
+        "config",
+        "capabilities",
+        "parameters",
+        "defaults",
         "max_requests",
         "max_retry_attempts",
         "retry_backoff_ms",
@@ -207,7 +195,7 @@ export function summarize(base, draft) {
         "auto_gif",
         "enable_streaming",
         "timeout",
-        "model_profiles",
+
         "priority",
         "enabled",
         "logical_id",
@@ -224,17 +212,8 @@ export function summarize(base, draft) {
         "size_policy",
         "max_inflight",
         "min_interval_ms",
-      ].includes(
-        path[2] === "model_profiles" && path.length === 4
-          ? "model_profiles"
-          : key,
-      );
-    if (
-      !hidden &&
-      ((object(a) && object(b)) ||
-        ((key === "model_profiles" || path.at(-2) === "model_profiles") &&
-          (object(a) || object(b))))
-    ) {
+      ].includes(key);
+    if (!hidden && object(a) && object(b)) {
       for (const k of new Set([
         ...Object.keys(a || {}),
         ...Object.keys(b || {}),
@@ -245,14 +224,11 @@ export function summarize(base, draft) {
     const title =
       path.join(".") === "routing.default_model"
         ? "路由与回退 / 默认模型"
-        : labelFor(path).replace(/^api_providers/, "供应商");
+        : labelFor(path).replace(/^providers/, "供应商");
     function value(v) {
       if (v === undefined) return "未设置";
       if (hidden) return "已配置";
-      if (
-        key === "failures" &&
-        Array.isArray(v)
-      ) {
+      if (key === "failures" && Array.isArray(v)) {
         return v.map((k) => FAILURE_LABELS[k] || k).join("、") || "无";
       }
       if (object(v))
@@ -307,7 +283,7 @@ export function review(base, local, latest, choices = {}) {
     }
     const key = path.at(-1);
     if (values.every(Array.isArray) && Object.hasOwn(identity, key)) {
-      const id = identity[key];
+      const id = key === "providers" ? (p) => p.id : identity[key];
       const names = values.map((a) => a.map(id));
       if (
         names.every(
@@ -317,7 +293,9 @@ export function review(base, local, latest, choices = {}) {
             equal(a, names[0]),
         )
       )
-        return mine.map((r, i) => visit(old[i], r, live[i], [...path, id(r)]));
+        return mine.map((r, i) =>
+          visit(old[i], r, live[i], [...path, identity[key](r)]),
+        );
     }
     const code = JSON.stringify(path);
     const [before, draft, current] = values.map((v) => describe(path, v));

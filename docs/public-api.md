@@ -108,6 +108,10 @@ for key in choices:
 
 | 参数 | 说明 |
 | :--- | :--- |
+| `negative_prompt` | 省略或传 `None` 继承默认值，传 `""` 清除。非空文本要求渠道支持负面提示词。 |
+| `parameters` | 高级参数字典，例如 `{"steps": 24, "cfg_scale": 6}`。只接受渠道允许覆盖的字段，显式传入的 `0` 和 `False` 会保留。 |
+| `pixels` | 精确尺寸，例如 `"1216x832"`。与宽高比和分辨率互斥，需符合渠道尺寸限制。 |
+| `strict_edit` | 传 `True` 要求使用支持编辑的渠道，并提供底图。 |
 | `gif_requested` | 默认 `False`。传 `True` 请求动图，需所选渠道支持。 |
 | `prompt` | 额外提示词。正文按原文处理。若 `presets` 或 `personas` 能生成有效提示词，可为空。 |
 | `unified_msg_origin` | 用户请求必填会话标识。系统请求可省略，详见身份规则。 |
@@ -201,7 +205,7 @@ yield event.plain_result(operation["message"])
 
 ### `ImageGenerationTaskSnapshot`
 
-可选字段 `model`、`native_size` 和 `remote_jobs` 分别记录模型、实际指定的像素尺寸及远端进度。`remote_jobs` 按子请求序号字符串索引，包含阶段、时间及上游可提供的 `progress`、`position`、`eta`。调用方不需要远端任务 ID。
+可选字段 `model` 记录任务首选渠道，回退后仍保留原值。`native_size` 与 `effective_parameters` 取自同一请求，表示向渠道指定的像素尺寸，未指定时为空字符串。`remote_jobs` 按子请求序号字符串索引，包含阶段、时间及上游可提供的 `progress`、`position`、`eta`。调用方不需要远端任务 ID。
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
@@ -212,6 +216,8 @@ yield event.plain_result(operation["message"])
 | `requested_count` | `int` | 请求图片数量与最大保存数量；部分失败时结果数会减少。 |
 | `result_count` | `int` | 实际保存的主图数量。 |
 | `reference_image_count` | `int` | 实际参考图数量。 |
+| `negative_prompt`、`parameters` | `str 或 None`、`dict` | 请求中的负面提示词和高级参数。 |
+| `effective_negative_prompt`、`effective_parameters` | `str 或 None`、`dict` | 按图片序号取首个成功请求的实际参数，包含回退渠道默认值。尚无成功记录时返回首选渠道快照。 |
 | `aspect_ratio` | `str` | 任务记录中的宽高比参数。 |
 | `resolution` | `str` | 任务记录中的分辨率参数。 |
 | `result_paths` | `list[str]` | 生成结果的文件路径，可包含 GIF 分镜。 |

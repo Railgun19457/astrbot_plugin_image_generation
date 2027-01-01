@@ -63,14 +63,17 @@ def retry_after(value):
         return 0
 
 
+SCHEDULE_FIELDS = {
+    "max_requests",
+    "max_inflight",
+    "min_interval_ms",
+    "retry_backoff_ms",
+    "task_timeout",
+}
+
+
 def validate_schedule(item):
-    for key in (
-        "max_requests",
-        "max_inflight",
-        "min_interval_ms",
-        "retry_backoff_ms",
-        "task_timeout",
-    ):
+    for key in SCHEDULE_FIELDS:
         v = item.get(key, 0)
         if type(v) is not int or not 0 <= v <= 86400000:
             raise ValueError(f"调度配置 {key} 超出范围")

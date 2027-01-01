@@ -1,0 +1,81 @@
+{
+  "name": "火山方舟接口",
+  "hint": "调用火山方舟图像接口，可选择标准 API 或 Agent Plan。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name",
+      "default": "火山方舟"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "默认 https://ark.cn-beijing.volces.com；插件会按接口模式自动补全路径。",
+      "default": "https://ark.cn-beijing.volces.com"
+    },
+    "api_mode": {
+      "description": "接口模式",
+      "hint": "api 为标准 API；agent_plan 为 Agent Plan 专属接口，需专属 API Key 和套餐支持的模型。",
+      "type": "string",
+      "options": [
+        "api",
+        "agent_plan"
+      ],
+      "default": "api"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys",
+      "hint": "填写火山方舟 API Key；请求时会按 Bearer Token 发送。"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "用于 /生图模型 切换；Agent Plan 请填写套餐支持的模型，如 doubao-seedream-5.0-pro。",
+      "default": [
+        "doubao-seedream-5-0-pro-260628",
+        "doubao-seedream-5-0-flash-260915",
+        "doubao-seedream-5.0-pro"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "hint": "按当前模型实际能力勾选；Seedream 系列通常支持文生图、图生图、宽高比和分辨率。"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    },
+    "watermark": {
+      "description": "添加水印",
+      "hint": "开启后在图片右下角添加“AI 生成”水印。",
+      "type": "bool",
+      "default": false
+    },
+    "output_format": {
+      "description": "输出格式",
+      "hint": "留空由接口默认使用 jpeg。",
+      "type": "string",
+      "options": [
+        "",
+        "png",
+        "jpeg"
+      ],
+      "default": ""
+    },
+    "optimize_prompt_mode": {
+      "description": "提示词优化模式",
+      "hint": "standard 质量更高；fast 更快，仅 Pro 支持，Flash 会按 standard 发送；留空不发送。",
+      "type": "string",
+      "options": [
+        "",
+        "standard",
+        "fast"
+      ],
+      "default": ""
+    }
+  }
+}

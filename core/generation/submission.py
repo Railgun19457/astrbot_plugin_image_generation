@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from ..audit.safety import SafetyAuditor
 from ..routing.policy import route_id, select_auto
-from .options import is_explicit_size
+from ..routing.size import is_explicit_size, normalize_size
 from .preparation import check_admission, prepare_prompt
 
 if TYPE_CHECKING:
@@ -27,11 +27,8 @@ from astrbot.api.event import AstrMessageEvent
 from ..references.collector import (
     ensure_image_data,
 )
-from ..routing.catalog import (
-    incompatible,
-    select_size,
-)
 from ..routing.policy import scope_for
+from ..routing.requirements import RequestRequirements
 from ..shared.logging import safe_log_text
 from ..shared.types import ImageCapability, ImageData
 from ..tasks.models import (
@@ -69,6 +66,8 @@ class GenerationRequest:
     allow_send: bool = True
     delivery_mode: str = ""
     user_prompt: str = ""
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
     gif_requested: bool = False
     model: str | None = None
     pixels: str = ""
@@ -128,6 +127,24 @@ class GenerationService:
         )
         if error:
             raise GenerationTaskCreationError("template_not_found", error)
+        negative = None
+        values = {}
+        for names, templates in ((presets, cfg.presets), (personas, cfg.personas)):
+            for name in names:
+                template = templates[name]
+                if template.negative_prompt is not None:
+                    negative = template.negative_prompt
+                values.update(template.parameters)
+        if request.negative_prompt is not None:
+            negative = request.negative_prompt
+        if not isinstance(request.parameters, dict) or (
+            negative is not None and not isinstance(negative, str)
+        ):
+            raise GenerationTaskCreationError(
+                "rejected", "负面提示词或高级参数类型错误"
+            )
+        values.update(request.parameters)
+        request = replace(request, negative_prompt=negative, parameters=values)
         if request.quoted_text:
             prompt = f"{request.quoted_text}\n{prompt}".strip()
         if not prompt:
@@ -135,6 +152,15 @@ class GenerationService:
                 "empty_prompt", "请提供图片生成提示词、预设或人设"
             )
         if request.pixels:
+            try:
+                request = replace(
+                    request,
+                    pixels=normalize_size(
+                        request.pixels, request.aspect_ratio, request.resolution
+                    ),
+                )
+            except ValueError as exc:
+                raise GenerationTaskCreationError("rejected", str(exc)) from exc
             ratio = resolution = ""
         choice, source = self.router.select_binding(
             scope, request.requested_model, cfg.template_model(presets, personas)
@@ -146,6 +172,8 @@ class GenerationService:
                 generator, key = self.router.prepare_generation_model(
                     scope, requested_model=choice
                 )
+                if choice and key.casefold() == choice.casefold():
+                    choice = key
             except GenerationTaskCreationError as exc:
                 if source in ("template", "session") or (
                     source == "default" and choice
@@ -162,7 +190,7 @@ class GenerationService:
         await check_admission(
             self,
             scope,
-            prompt,
+            prompt + ("\n负面提示词：" + negative if negative else ""),
             count,
             is_admin=request.is_usage_limit_admin,
             event=event,
@@ -172,34 +200,40 @@ class GenerationService:
         images = await collect(
             refs, generator if not choice or choice in cfg.catalog else None
         )
+        requirements = RequestRequirements(
+            references=len(images),
+            gif=request.gif_requested,
+            ratio=ratio,
+            resolution=resolution,
+            edit=request.strict_edit,
+            pixels=request.pixels,
+            negative_prompt=negative,
+            parameters=values,
+            llm=request.source == "LLM工具",
+        )
         path = ()
         if auto:
             key, path = select_auto(
                 cfg,
                 auto,
-                dict(
-                    prompt=request.prompt or "",
-                    merged=prompt,
-                    references=len(images),
-                    count=count,
-                    gif=request.gif_requested,
-                    ratio=ratio,
-                    requested_ratio=request.aspect_ratio,
-                    resolution=resolution,
-                    requested_resolution=request.resolution,
-                    edit=request.strict_edit,
-                    pixels=request.pixels,
-                    presets=presets,
-                    personas=personas,
-                    source={"指令": "指令", "LLM工具": "LLM", "Page": "WebUI"}.get(
+                requirements,
+                {
+                    "prompt": request.prompt or "",
+                    "merged": prompt,
+                    "count": count,
+                    "requested_ratio": request.aspect_ratio,
+                    "requested_resolution": request.resolution,
+                    "presets": presets,
+                    "personas": personas,
+                    "source": {"指令": "指令", "LLM工具": "LLM", "Page": "WebUI"}.get(
                         request.source, "API"
                     ),
-                    session=scope,
-                    user=sender,
-                    session_type="群聊"
+                    "session": scope,
+                    "user": sender,
+                    "session_type": "群聊"
                     if (event.get_group_id() if event else request.group_id)
                     else "私聊",
-                ),
+                },
             )
             choice = key
             source = "auto"
@@ -207,14 +241,7 @@ class GenerationService:
             _, key = self.router.prepare_generation_model(
                 scope,
                 requested_model=choice,
-                requirements=dict(
-                    count=len(images),
-                    gif=request.gif_requested,
-                    ratio=ratio,
-                    resolution=resolution,
-                    edit=request.strict_edit,
-                    pixels=request.pixels,
-                ),
+                requirements=requirements,
             )
             choice = key
         raw_user_prompt = str(request.user_prompt or request.prompt or "").strip()
@@ -236,9 +263,11 @@ class GenerationService:
             sender_id=sender,
             caller_type=caller,
         )
-        return self._enqueue(prepared)
+        return self._enqueue(prepared, requirements)
 
-    def _enqueue(self, intent: GenerationRequest) -> GenerationTask:
+    def _enqueue(
+        self, intent: GenerationRequest, requirements: RequestRequirements
+    ) -> GenerationTask:
         task_id = intent.task_id
         unified_msg_origin = intent.unified_msg_origin
         image_count = intent.image_count
@@ -296,16 +325,7 @@ class GenerationService:
             resolved_generator, current_model = self.router.prepare_generation_model(
                 unified_msg_origin or None,
                 requested_model=intent.requested_model,
-                requirements=dict(
-                    count=len(intent.images_data or []),
-                    gif=intent.gif_requested,
-                    ratio=intent.aspect_ratio,
-                    resolution=intent.resolution,
-                    edit=intent.strict_edit,
-                    pixels=intent.pixels,
-                )
-                if route_scope == "same_model"
-                else None,
+                requirements=requirements if route_scope == "same_model" else None,
             )
         else:
             resolved_generator, current_model = self.router.prepare_generation_model(
@@ -327,38 +347,12 @@ class GenerationService:
                 "invalid_reference_image", "当前模型不支持参考图"
             )
         profile = self.config_manager.catalog.get(current_model)
-        native_size = ""
-        if profile:
-            if not profile["enabled"]:
-                raise GenerationTaskCreationError("rejected", "模型已停用")
-            cfg = resolved_generator.adapter_config
-            if (
-                intent.requested_model
-                or intent.pixels
-                or intent.strict_edit
-                or any(
-                    m.get("id") == cfg.model and m.get("capabilities")
-                    for m in cfg.extra.get("model_cache", [])
-                )
-                or cfg.extra.get("model_profiles", {}).get(cfg.model)
-                or cfg.extra.get("_logical_defaults", {}).get(
-                    profile["logical_id"].casefold()
-                )
-            ):
-                reason = incompatible(
-                    profile,
-                    len(intent.images_data or []),
-                    intent.gif_requested,
-                    intent.aspect_ratio,
-                    intent.resolution,
-                    edit=intent.strict_edit,
-                    pixels=intent.pixels,
-                )
-                if reason:
-                    raise GenerationTaskCreationError("rejected", reason)
-                native_size = select_size(
-                    profile, intent.aspect_ratio, intent.resolution, intent.pixels
-                )
+        if not profile:
+            raise GenerationTaskCreationError("model_not_found", "当前渠道不可用")
+        try:
+            primary = requirements.resolve(profile)
+        except ValueError as exc:
+            raise GenerationTaskCreationError("rejected", str(exc)) from exc
         images = [ensure_image_data(item) for item in intent.images_data or []]
         quota_date, quota_scopes, quota_exempt = self.usage_manager.reserve_task(
             task_id,
@@ -388,7 +382,8 @@ class GenerationService:
                 aspect_ratio=intent.aspect_ratio,
                 resolution=intent.resolution,
                 model=current_model,
-                native_size=native_size,
+                provider_id=profile["provider_id"],
+                primary=primary,
                 model_locked=route_scope == "pinned",
                 route_scope=route_scope,
                 route_id=intent.route_id,
@@ -407,6 +402,8 @@ class GenerationService:
                 quota_date=quota_date,
                 is_usage_limit_admin=intent.is_usage_limit_admin,
                 auto_send=intent.auto_send,
+                negative_prompt=intent.negative_prompt,
+                parameters=intent.parameters,
                 gif_requested=intent.gif_requested,
                 reference_image_paths=staged_ref_paths,
                 wakeup_meta=wakeup_meta,

@@ -94,6 +94,8 @@ class PresetTemplate:
 
     name: str
     prompt: str
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
     aspect_ratio: str = ""
     resolution: str = ""
     image: str = ""
@@ -106,6 +108,8 @@ class PersonaTemplate:
 
     name: str
     prompt: str
+    negative_prompt: str | None = None
+    parameters: dict = field(default_factory=dict)
     image: str = ""
     model: str = ""
     images: list[str] = field(default_factory=list)

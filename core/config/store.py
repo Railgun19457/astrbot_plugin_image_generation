@@ -4,42 +4,28 @@ from __future__ import annotations
 
 import copy
 import json
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from astrbot.api import logger
-
 from ..shared.atomic import write_atomic
-from ..shared.logging import log_prefix
 from .schema import PAGE_CONFIG_KEYS, SETTINGS_VERSION, default_page_settings
 from .validator import normalize_settings, validate_settings
 
-LOG = log_prefix("Config")
-
-PROVIDER_TEMPLATES_PATH = Path(__file__).with_name("provider_templates.json")
-
-
-@lru_cache(maxsize=1)
-def _load_provider_templates_cached() -> dict[str, Any]:
-    """Read provider template metadata from disk once."""
-    try:
-        raw = json.loads(PROVIDER_TEMPLATES_PATH.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            return raw
-    except (OSError, json.JSONDecodeError):
-        logger.exception(f"{LOG} 读取供应商模板元数据失败")
-    return {}
-
 
 def load_provider_templates() -> dict[str, Any]:
-    """Return a deep copy of all provider template definitions.
+    """Return editable copies of the compiled provider schemas."""
+    from ..adapters.registry import REGISTRY
 
-    Returns:
-        Mapping of template key (e.g. ``gemini``, ``openai``) to template
-        metadata used by the Dashboard Page editor and config validator.
-    """
-    return copy.deepcopy(_load_provider_templates_cached())
+    return {
+        key.value: dict(
+            copy.deepcopy(item.schema),
+            oauth=item.oauth,
+            policy=vars(item.policy).copy(),
+            dynamic_parameters=item.dynamic_parameters,
+            limits=vars(item.sizes).copy(),
+        )
+        for key, item in REGISTRY.items()
+    }
 
 
 class PageSettingsStore:

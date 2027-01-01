@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from astrbot.api import logger
@@ -31,11 +32,19 @@ class ConfigTemplateStoreMixin:
                 resolution = str(item.get("resolution") or "").strip()
                 image = self._parse_file_value(item.get("image"))
                 if name and (
-                    prompt or image or aspect_ratio or resolution or item.get("model")
+                    prompt
+                    or image
+                    or aspect_ratio
+                    or resolution
+                    or item.get("model")
+                    or item.get("negative_prompt") is not None
+                    or item.get("parameters")
                 ):
                     presets[name] = PresetTemplate(
                         name=name,
                         prompt=prompt,
+                        negative_prompt=item.get("negative_prompt"),
+                        parameters=item.get("parameters", {}),
                         aspect_ratio=normalize_preset_size(aspect_ratio),
                         resolution=normalize_preset_size(resolution),
                         model=str(item.get("model") or "").strip(),
@@ -72,6 +81,8 @@ class ConfigTemplateStoreMixin:
                 "name": preset.name,
                 "model": preset.model,
                 "prompt": preset.prompt,
+                "negative_prompt": preset.negative_prompt,
+                "parameters": preset.parameters,
                 # Empty means "do not override", which the dashboard select
                 # shows as no selection.
                 "aspect_ratio": preset.aspect_ratio,
@@ -112,11 +123,19 @@ class ConfigTemplateStoreMixin:
                 )
             )
             image = images[0] if images else ""
-            if name and (prompt or image or item.get("model")):
+            if name and (
+                prompt
+                or image
+                or item.get("model")
+                or item.get("negative_prompt") is not None
+                or item.get("parameters")
+            ):
                 personas[name] = PersonaTemplate(
                     images=images,
                     name=name,
                     prompt=prompt,
+                    negative_prompt=item.get("negative_prompt"),
+                    parameters=item.get("parameters", {}),
                     image=image,
                     model=str(item.get("model") or "").strip(),
                 )
@@ -142,20 +161,23 @@ class ConfigTemplateStoreMixin:
         *,
         name: str,
         prompt: str,
-        aspect_ratio: str = "",
-        resolution: str = "",
-        image: str = "",
+        aspect_ratio: str | None = None,
+        resolution: str | None = None,
+        image: str | None = None,
     ) -> None:
         """Save a structured preset template and return nothing."""
-        previous = self._plugin_config.presets.get(name)
         presets = self._plugin_config.presets.copy()
-        presets[name] = PresetTemplate(
-            model=previous.model if previous else "",
-            name=name,
-            prompt=str(prompt or "").strip(),
-            aspect_ratio=normalize_preset_size(aspect_ratio),
-            resolution=normalize_preset_size(resolution),
-            image=str(image or "").strip(),
+        previous = presets.get(name) or PresetTemplate(name=name, prompt="")
+        presets[name] = replace(
+            previous,
+            prompt=prompt.strip(),
+            aspect_ratio=previous.aspect_ratio
+            if aspect_ratio is None
+            else normalize_preset_size(aspect_ratio),
+            resolution=previous.resolution
+            if resolution is None
+            else normalize_preset_size(resolution),
+            image=previous.image if image is None else image.strip(),
         )
         self._save_presets_config(
             presets, self._get_writable_prompt_templates_config().copy()

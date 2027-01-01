@@ -12,12 +12,12 @@ from typing import Any
 from astrbot.api import logger
 from astrbot.api.web import PluginUploadFile, error_response, json_response, request
 
-from ..adapters.providers.comfyui_adapter import parse_comfyui_workflow_json
 from ..config.store import SETTINGS_VERSION, load_provider_templates
 from ..generation.image_processor import GENERATED_IMAGE_EXTENSIONS
 from ..oauth.codex_oauth import validate_provider_id
 from ..shared.logging import log_prefix, safe_log_text
 from .model_fetcher import fetch_provider_models
+from .secrets import mask, restore, token
 
 LOG = log_prefix("PageConfig")
 CONFIG_PREVIEW_MAX_BYTES = 12 * 1024 * 1024
@@ -68,12 +68,12 @@ class PageConfigMixin:
 
     def _raw_plugin_config(self) -> dict[str, Any]:
         """Return a JSON-safe deep copy of the current plugin configuration."""
-        return self.plugin.config_manager.export_full_config()
+        return mask(self.plugin.config_manager.export_full_config())
 
     def _plugin_config_schema(self) -> dict[str, Any]:
         """Return provider template metadata used by the Dashboard Page editor."""
         return {
-            "api_providers": {
+            "providers": {
                 "templates": load_provider_templates(),
             }
         }
@@ -255,8 +255,12 @@ class PageConfigMixin:
 
     async def _build_config_payload(self) -> dict[str, Any]:
         """Build the unified response payload for `GET/POST /page/config`."""
-        current_model = self.plugin.router.resolve_session_model()[0]
+        current_model = (
+            self.plugin.config_manager.default_choice
+            or self.plugin.router.resolve_session_model()[0]
+        )
         return {
+            "schema_version": SETTINGS_VERSION,
             "config": self._raw_plugin_config(),
             "schema": self._plugin_config_schema(),
             "current_model": current_model,
@@ -269,6 +273,31 @@ class PageConfigMixin:
     async def page_get_config(self):
         """Return full plugin configuration, schema, sessions, and providers."""
         return json_response(await self._build_config_payload())
+
+    async def page_reveal_keys(self):
+        """Resolve only the masked keys displayed by this provider editor."""
+        body = await request.json(default={})
+        refs = body.get("refs") if isinstance(body, dict) else None
+        if (
+            not isinstance(refs, list)
+            or not refs
+            or not all(isinstance(r, str) for r in refs)
+        ):
+            return error_response("密钥引用无效", status_code=400)
+        for provider in self.plugin.config_manager.export_full_config()["providers"]:
+            if provider["id"] != body.get("id"):
+                continue
+            keys = {
+                token(provider["id"], key): key
+                for key in provider["config"].get("api_keys", [])
+            }
+            if all(ref in keys for ref in refs):
+                return json_response(
+                    {"keys": {ref: keys[ref] for ref in refs}},
+                    headers={"Cache-Control": "no-store"},
+                )
+            break
+        return error_response("密钥已变化，请刷新页面", status_code=409)
 
     async def page_save_config(self):
         """Validate, save, and hot-apply plugin configuration from Page."""
@@ -284,6 +313,10 @@ class PageConfigMixin:
         try:
             from ..config.changes import ConfigConflict, save_changes
 
+            current = self.plugin.config_manager.export_full_config()
+            restore(incoming, current)
+            if isinstance(payload.get("base"), dict):
+                restore(payload["base"], current)
             moved = save_changes(
                 self.plugin.config_manager,
                 self.plugin.session_model_store,
@@ -362,8 +395,13 @@ class PageConfigMixin:
         if not isinstance(provider, dict):
             return error_response("供应商配置格式无效", status_code=400)
         try:
+            restore(
+                {"providers": [provider]},
+                self.plugin.config_manager.export_full_config(),
+                discovery=True,
+            )
             result = await fetch_provider_models(
-                provider,
+                dict(provider["config"], type=provider["type"]),
                 oauth_store=self.plugin.codex_oauth_store,
             )
         except ValueError as exc:
@@ -429,6 +467,8 @@ class PageConfigMixin:
                 return error_response(
                     "工作流文件必须是 UTF-8 编码的 JSON", status_code=400
                 )
+            from ..adapters.providers.comfyui.adapter import parse_comfyui_workflow_json
+
             workflow, parse_error = parse_comfyui_workflow_json(text)
             if parse_error or workflow is None:
                 return error_response(

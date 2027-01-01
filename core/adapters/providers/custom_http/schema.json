@@ -1,0 +1,192 @@
+{
+  "name": "自定义 HTTP 接口(Beta)",
+  "hint": "自定义 HTTP JSON 图像接口。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name",
+      "default": "自定义HTTP"
+    },
+    "base_url": {
+      "use": "base_url",
+      "hint": "接口基础地址。自定义 HTTP 不会自动移除 /v1 路径。"
+    },
+    "endpoint": {
+      "description": "接口路径",
+      "hint": "可选。与接口地址拼接，例如 /v1/images/generations；如果填写完整 http(s) 地址则直接使用。",
+      "type": "string",
+      "default": "/v1/images/generations"
+    },
+    "request_method": {
+      "description": "请求方法",
+      "hint": "推荐使用 POST；仅在目标接口明确要求时选择其他方法。",
+      "type": "string",
+      "options": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ],
+      "default": "POST"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys",
+      "hint": "可选；可在 JSON 模板中用 {api_key} 引用，多个 Key 会自动轮换。"
+    },
+    "available_models": {
+      "use": "available_models",
+      "hint": "用于 /生图模型 切换；可在 JSON 模板中用 {model} 引用。",
+      "default": [
+        "custom-image-model"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options",
+      "hint": "按接口实际能力勾选；未勾选的能力不会在请求中使用。"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    },
+    "headers_json": {
+      "description": "请求头 JSON",
+      "hint": "JSON 对象，支持占位符：{api_key}、{model}、{prompt}、{task_id} 等。Authorization 为 Bearer 空值时会自动忽略。",
+      "type": "string",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "{\n  \"Authorization\": \"Bearer {api_key}\",\n  \"Content-Type\": \"application/json\"\n}"
+    },
+    "query_params_json": {
+      "description": "查询参数 JSON",
+      "hint": "JSON 对象，会作为 URL 查询参数发送；支持占位符：{api_key}、{model}、{prompt}、{task_id} 等。",
+      "type": "string",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "{}"
+    },
+    "payload_json": {
+      "description": "请求体 JSON",
+      "hint": "JSON 对象，支持占位符：{prompt}、{model}、{aspect_ratio}、{resolution}、{reference_images_data_url}、{reference_images_base64}、{reference_image_0}、{task_id}。如果字段值完全等于某个数组占位符，会作为数组写入而不是字符串。",
+      "type": "string",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "{\n  \"model\": \"{model}\",\n  \"prompt\": \"{prompt}\",\n  \"response_format\": \"b64_json\"\n}"
+    },
+    "image_result_path": {
+      "description": "图片结果路径",
+      "hint": "从 JSON 响应中提取图片数据的路径，支持点号和 * 通配，例如 data.*.b64_json、data.*.url；多个路径可用换行或逗号分隔。",
+      "type": "text",
+      "default": "data.*.b64_json"
+    },
+    "image_result_type": {
+      "description": "图片结果类型",
+      "hint": "auto 会按内容自动识别 base64、data URL 和 HTTP 图片 URL。",
+      "type": "string",
+      "options": [
+        "auto",
+        "base64",
+        "data_url",
+        "url"
+      ],
+      "default": "auto"
+    },
+    "error_result_path": {
+      "description": "错误信息路径",
+      "hint": "可选。从 JSON 响应中提取错误信息的路径；留空时会尝试 error.message 和 error。",
+      "type": "string",
+      "default": "error.message"
+    },
+    "success_status_codes": {
+      "description": "成功 HTTP 状态码",
+      "hint": "接口返回这些状态码时视为成功。",
+      "type": "list",
+      "items_type": "int",
+      "default": [
+        200
+      ]
+    },
+    "request_mode": {
+      "type": "string",
+      "options": [
+        "sync",
+        "async"
+      ],
+      "default": "sync",
+      "description": "HTTP 请求模式"
+    },
+    "submit_json": {
+      "type": "text",
+      "description": "提交覆盖",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": ""
+    },
+    "edit_json": {
+      "type": "text",
+      "description": "参考图请求覆盖",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": ""
+    },
+    "poll_json": {
+      "type": "text",
+      "description": "状态查询与映射",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "",
+      "condition": {
+        "request_mode": "async"
+      }
+    },
+    "result_json": {
+      "type": "text",
+      "description": "独立结果接口",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "",
+      "condition": {
+        "request_mode": "async"
+      }
+    },
+    "cancel_json": {
+      "type": "text",
+      "description": "远端取消",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": "",
+      "condition": {
+        "request_mode": "async"
+      }
+    },
+    "download_headers_json": {
+      "type": "text",
+      "description": "同源下载请求头",
+      "editor_mode": true,
+      "editor_language": "json",
+      "default": ""
+    }
+  },
+  "sections": [
+    {
+      "id": "stages",
+      "title": "请求配置",
+      "fields": [
+        "request_mode",
+        "submit_json",
+        "edit_json",
+        "poll_json",
+        "result_json",
+        "cancel_json",
+        "download_headers_json"
+      ],
+      "collapsed": true
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 
 在 AstrBot 中用指令、自然语言或控制台生成和编辑图片。可以为不同会话选择模型，把常用画风和角色保存为模板，也可以让插件根据参考图、尺寸等条件自动选模。
 
-> 需要 AstrBot ≥ 4.30.4 · [更新日志](CHANGELOG.md) · [升级须知](CHANGELOG.md#升级前必读)
+> 需要 AstrBot ≥ 4.30.4 · [更新日志](CHANGELOG.md) · [v2.5.0 升级须知](CHANGELOG.md#升级须知)
 
 ## 快速开始
 
@@ -30,46 +30,44 @@
 
 ## 命令
 
-| 命令 | 作用 |
-| --- | --- |
-| `/生图`、`/生图 [参数] 提示词` | 查看帮助或提交任务。可省略参数块，也可使用引用或转发文字。 |
-| `/生图模型` | 列出自动路由、逻辑模型、指定供应商渠道和当前选择。 |
-| `/生图模型 <序号>`、`/生图模型 重置` | 为当前会话选择模型，或恢复跟随全局默认。 |
-| `/生图模型 全局 <序号>` | 管理员修改全局默认。 |
-| `/生图任务`、`/生图任务 <编号或任务ID>` | 查看进行中的任务或指定任务详情。已结束的任务使用完整 ID。 |
-| `/生图取消 <编号或任务ID>` | 请求取消当前会话中排队或运行的任务。 |
-| `/预设` | 列出预设、人设和关联的快捷指令。 |
-| `/预设 添加 名称:内容`、`/预设 删除 名称` | 新建、覆盖或删除文字预设。 |
+| 命令                                      | 作用                                                       |
+| ----------------------------------------- | ---------------------------------------------------------- |
+| `/生图`、`/生图 [参数] 提示词`            | 查看帮助或提交任务。可省略参数块，也可使用引用或转发文字。 |
+| `/生图模型`                               | 列出自动路由、逻辑模型、指定供应商渠道和当前选择。         |
+| `/生图模型 <序号>`、`/生图模型 重置`      | 为当前会话选择模型，或恢复跟随全局默认。                   |
+| `/生图模型 全局 <序号>`                   | 管理员修改全局默认。                                       |
+| `/生图任务`、`/生图任务 <编号或任务ID>`   | 查看进行中的任务或指定任务详情。已结束的任务使用完整 ID。  |
+| `/生图取消 <编号或任务ID>`                | 请求取消当前会话中排队或运行的任务。                       |
+| `/预设`                                   | 列出预设、人设和关联的快捷指令。                           |
+| `/预设 添加 名称:内容`、`/预设 删除 名称` | 新建、覆盖或删除文字预设。                                 |
 
 ## 适配器
 
-先看供应商给出的请求路径和认证方式，再选择适配器。同一个模型可能通过不同协议提供，勾选能力之前请确认所用接口和账号实际支持。
-
-| 适配器 | 适用接口 | 配置要点 |
-| --- | --- | --- |
-| `gemini` | Gemini 原生 `generateContent` | 选择支持图片输出的模型，按需开启参考图和尺寸。 |
-| `openai_chat` | OpenAI 兼容 `chat/completions` | 可设置提示词前缀、输出模态和额外请求体。 |
-| `openai` | OpenAI Images | GPT Image 系列，支持静态尺寸与参考图编辑。[GIF 配置](docs/configuration.md#openai-gif-动图) |
-| `volcengine_ark` | 火山方舟 Seedream | 区分标准接口和 Agent Plan 的路径与凭据。 |
-| `gitee_ai` | Gitee AI Images | 按参考图自动选择生成或编辑，也可手动指定接口模式。 |
-| `siliconflow_adapter` | SiliconFlow Images | 按模型配置反向提示词、推理步数和提示词遵循强度。 |
-| `agnes_ai` | Agnes AI Images | 选择与账号匹配的国际版或中国版地址。 |
-| `grok` | xAI Images | 区分单图与多图编辑请求。 |
-| `codex_responses` | [Codex Responses](docs/codex-responses.md) | 使用 API Key，要求服务能返回同步图像结果。 |
-| `codex_oauth` | [Codex OAuth](docs/codex-oauth.md) | 在控制台登录授权，区分主控模型与图像模型。 |
-| `modelscope` | [ModelScope API-Inference](docs/modelscope.md) | 异步提交并轮询，按模型配置尺寸映射。 |
-| `custom_http` | [自定义 HTTP](docs/custom-http.md) | 自行定义同步响应、异步轮询、参考图上传和结果提取。 |
-| `comfyui` | [ComfyUI](docs/comfyui.md) | 上传 API 格式工作流，映射提示词、参考图和尺寸节点。 |
+| 适配器                | 适用接口                                         | 配置要点                                                                                    |
+| --------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `gemini`              | Gemini 原生 `generateContent`                    | 选择支持图片输出的模型，按需开启参考图和尺寸。                                              |
+| `openai_chat`         | OpenAI 兼容 `chat/completions`                   | 可设置提示词前缀、输出模态和额外请求体。                                                    |
+| `openai`              | OpenAI Images                                    | GPT Image 系列，支持静态尺寸与参考图编辑。[GIF 配置](docs/configuration.md#openai-gif-动图) |
+| `volcengine_ark`      | 火山方舟 Seedream                                | 区分标准接口和 Agent Plan 的路径与凭据。                                                    |
+| `gitee_ai`            | Gitee AI Images                                  | 按参考图自动选择生成或编辑，也可手动指定接口模式。                                          |
+| `siliconflow_adapter` | SiliconFlow Images                               | 按模型配置反向提示词、推理步数和提示词遵循强度。                                            |
+| `agnes_ai`            | Agnes AI Images                                  | 选择与账号匹配的国际版或中国版地址。                                                        |
+| `grok`                | xAI Images                                       | 区分单图与多图编辑请求。                                                                    |
+| `codex_responses`     | [Codex Responses](docs/codex-responses.md)       | 使用 API Key，要求服务能返回同步图像结果。                                                  |
+| `codex_oauth`         | [Codex OAuth](docs/codex-oauth.md)               | 在控制台登录授权，区分主控模型与图像模型。                                                  |
+| `modelscope`          | [ModelScope API-Inference](docs/modelscope.md)   | 异步提交并轮询，按模型配置尺寸映射。                                                        |
+| `custom_http`         | [自定义 HTTP](docs/custom-http.md)               | 自行定义同步响应、异步轮询、参考图上传和结果提取。                                          |
+| `novelai`             | [NovelAI V5 Full](docs/configuration.md#novelai) | 支持精准参考和单图编辑，每张图最多提交一次。                                                |
+| `comfyui`             | [ComfyUI](docs/comfyui.md)                       | 上传 API 格式工作流，映射提示词、参考图和尺寸节点。                                         |
 
 ## 文档
 
-| 想完成的事 | 阅读 |
-| --- | --- |
-| 写生图命令、引用图片、查询和取消任务 | [使用说明](docs/usage.md) |
-| 接入供应商、设置额度与审核、配置工具和投递 | [控制台与配置](docs/configuration.md) |
-| 比较渠道、配置自动路由、排查重试与回退 | [模型选择与故障回退](docs/model-routing.md) |
-| 从其他插件调用并取得本地图片 | [公共 API](docs/public-api.md) |
-
+| 想完成的事                                 | 阅读                                        |
+| ------------------------------------------ | ------------------------------------------- |
+| 写生图命令、引用图片、查询和取消任务       | [使用说明](docs/usage.md)                   |
+| 接入供应商、设置额度与审核、配置工具和投递 | [控制台与配置](docs/configuration.md)       |
+| 比较渠道、配置自动路由、排查重试与回退     | [模型选择与故障回退](docs/model-routing.md) |
+| 从其他插件调用并取得本地图片               | [公共 API](docs/public-api.md)              |
 
 ## 插件间公共 API
 
@@ -77,22 +75,4 @@
 
 ## 开发
 
-PR 请提交到 `dev` 分支，不要直接提交到主分支。
-
-### 页面构建
-
-WebUI 页面使用 Vue 3 + Vuetify 3，源码位于 `frontend/`，构建产物位于 `views/dashboard/`。
-
-修改 `frontend/` 后必须重新构建并提交产物，插件安装流程不会执行构建：
-
-```bash
-cd frontend
-npm install
-npm run build
-```
-
-页面运行在 sandbox iframe 中，所有请求都必须经 `window.AstrBotPluginView`（见 `frontend/src/bridge.js`）；
-
-主题色从 `frontend/src/theme/index.js` 复制自 AstrBot 主站，主站主题变更后需要同步。
-
-图标使用 `@mdi/js`，模板中必须写成 `$alias` 形式（如 `icon="$refresh"`），可用别名见 `frontend/src/theme/index.js`。
+PR 请提交到 `dev` 分支。环境准备、模块分工、适配器接入、控制台构建和提交检查见[开发指南](docs/development.md)。

@@ -1,0 +1,36 @@
+{
+  "name": "Grok (xAI) 接口",
+  "hint": "调用 xAI Images API：/v1/images/generations、/v1/images/edits。",
+  "display_item": "name",
+  "hide_hint_in_list": true,
+  "fields": {
+    "name": {
+      "use": "name"
+    },
+    "base_url": {
+      "use": "base_url"
+    },
+    "proxy": {
+      "use": "proxy"
+    },
+    "api_keys": {
+      "use": "api_keys"
+    },
+    "available_models": {
+      "use": "available_models",
+      "default": [
+        "grok-imagine-image",
+        "grok-imagine-image-quality"
+      ]
+    },
+    "capability_options": {
+      "use": "capability_options"
+    },
+    "timeout": {
+      "use": "timeout"
+    },
+    "max_retry_attempts": {
+      "use": "max_retry_attempts"
+    }
+  }
+}

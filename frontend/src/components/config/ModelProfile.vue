@@ -26,6 +26,21 @@
             <v-btn variant="text" @click="resetOverrides">清除全部覆盖</v-btn>
           </div>
 
+          <p v-if="defaults.limits && defaults.supports_pixels">
+            尺寸上限 {{ defaults.limits.max_width }} ×
+            {{ defaults.limits.max_height }}，步进
+            {{ defaults.limits.step_x }} × {{ defaults.limits.step_y }}，最多
+            {{ defaults.limits.max_pixels }} 像素
+          </p>
+          <p v-if="defaults.policy?.retry === false">每张图只提交一次</p>
+          <p v-for="(value, key) in defaults.defaults" :key="key">
+            继承 · {{ key }} {{ value }}
+          </p>
+          <ParameterFields
+            :specs="defaults.parameter_schema"
+            :negative="defaults.negative_prompt"
+            v-model="entry.parameters"
+          />
           <LogicalFields
             style="width: 100%"
             :key="reset"
@@ -33,14 +48,12 @@
             :defaults="defaults"
             override
             :row="row"
-            @update="
-              form.model_profiles = { ...form.model_profiles, [model]: $event }
-            "
+            @update="entry.capabilities = $event"
           />
 
           <FormField
             kind="textarea"
-            v-if="form.__template_key === 'custom_http'"
+            v-if="defaults.dynamic_parameters"
             label="扩展参数定义 JSON"
             :model-value="parameterText"
             @update:model-value="setParameters"
@@ -56,13 +69,13 @@
 
 <script setup>
 import { computed, ref } from "vue";
+import ParameterFields from "../schema/ParameterFields.vue";
 import LogicalFields from "./LogicalFields.vue";
 
 const move = ref(false);
 const reset = ref(0);
 const props = defineProps({
-  form: Object,
-  id: String,
+  entry: Object,
   groups: Array,
   defaults: Object,
 });
@@ -73,28 +86,19 @@ const field = {
   hideDetails: "auto",
 };
 
-const model = computed(() => props.id);
-const row = computed(() =>
-  Object.hasOwn(props.form.model_profiles || {}, model.value)
-    ? props.form.model_profiles[model.value]
-    : {},
-);
-
+const model = computed(() => props.entry.id);
+const row = computed(() => props.entry.capabilities);
 function set(key, value) {
-  props.form.model_profiles = {
-    ...props.form.model_profiles,
-    [model.value]: { ...row.value, [key]: value },
-  };
+  row.value[key] = value;
 }
-
 const parameterText = computed(() =>
-  typeof row.value?.parameters === "string"
-    ? row.value.parameters
-    : JSON.stringify(row.value?.parameters || {}, null, 2),
+  typeof props.entry.specs === "string"
+    ? props.entry.specs
+    : JSON.stringify(props.entry.specs || {}, null, 2),
 );
 
 const parameterError = computed(() =>
-  typeof row.value?.parameters === "string" ? "请填写合法 JSON 对象" : "",
+  typeof props.entry.specs === "string" ? "请填写合法 JSON 对象" : "",
 );
 
 function setParameters(text) {
@@ -103,19 +107,18 @@ function setParameters(text) {
     if (!value || Array.isArray(value) || typeof value !== "object") {
       throw Error();
     }
-    set("parameters", value);
+    props.entry.specs = value;
   } catch {
-    set("parameters", text);
+    props.entry.specs = text;
   }
 }
 
 function resetOverrides() {
   reset.value += 1;
-  const { logical_id, priority, enabled } = row.value;
-  props.form.model_profiles = {
-    ...props.form.model_profiles,
-    [model.value]: { logical_id, priority, enabled },
-  };
+  const { logical_id, priority } = row.value;
+  props.entry.capabilities = { logical_id, priority };
+  props.entry.parameters = {};
+  delete props.entry.specs;
 }
 </script>
 

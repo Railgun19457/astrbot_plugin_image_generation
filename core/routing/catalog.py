@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import replace
 
-from ..shared.constants import RESOLUTION_1K_MAP, RESOLUTION_2K_MAP, UNSPECIFIED_OPTION
-from ..shared.types import AdapterType
+from ..adapters.registry import REGISTRY
+from .parameters import parameters_for
 
 
 class ModelConfigError(ValueError):
@@ -23,63 +22,20 @@ SWITCHES = (
     "enabled",
     "text_to_image",
     "edit",
+    "negative_prompt",
     "gif",
 )
 
 
-def image_size(ratio, resolution):
-    ratio = ratio if ratio and ratio != UNSPECIFIED_OPTION else "1:1"
-    table = RESOLUTION_2K_MAP if resolution == "2K" else RESOLUTION_1K_MAP
-    if ratio in table:
-        width, height = map(int, table[ratio].split("x"))
-    else:
-        a, b = map(int, ratio.split(":"))
-        edge = 2048 if resolution == "2K" else 1024
-        width, height = (max(1, round(edge * i / max(a, b))) for i in (a, b))
-    scale = {"4K": 4, "1.5K": 1.5}.get(resolution, 1)
-    return int(width * scale), int(height * scale)
-
-
-def extension_defaults(row):
-    result = {}
-    specs = row.get("parameters", {})
-    if not isinstance(specs, dict):
-        raise ModelConfigError("模型 parameters 应为对象")
-    for key, spec in specs.items():
-        if not re.fullmatch(
-            r"seed|negative_prompt|steps|cfg_scale|sampler|quality|output_format|extra_[a-z0-9_]+",
-            key,
-        ) or not isinstance(spec, dict):
-            raise ModelConfigError("非法模型扩展参数")
-        kind = spec.get("type")
-        value = spec.get("default")
-        if type(value) not in {
-            "int": (int,),
-            "number": (int, float),
-            "string": (str,),
-            "bool": (bool,),
-        }.get(kind, ()):
-            raise ModelConfigError(f"{key} 默认值类型错误")
-        if "enum" in spec and (
-            not isinstance(spec["enum"], list) or value not in spec["enum"]
-        ):
-            raise ModelConfigError(f"{key} 不在允许的枚举中")
-        if kind in ("int", "number") and not spec.get(
-            "min", value
-        ) <= value <= spec.get("max", value):
-            raise ModelConfigError(f"{key} 超出允许范围")
-        result[key] = value
-    return result
-
-
 def model_row(provider, model, *, sources=None, layer="effective"):
-    manual = provider.extra.get("model_profiles", {}).get(model, {})
-    if not isinstance(manual, dict):
-        raise ModelConfigError("模型配置应为对象")
+    entry = provider.models.get(model, {})
+    manual = entry.get("capabilities", {})
+    if "enabled" in entry:
+        manual = {**manual, "enabled": entry["enabled"]}
     remote = next(
         (
             item.get("capabilities", {})
-            for item in provider.extra.get("model_cache", [])
+            for item in provider.model_cache
             if item.get("id") == model
         ),
         {},
@@ -87,19 +43,27 @@ def model_row(provider, model, *, sources=None, layer="effective"):
     logical = manual.get("logical_id") or model
     if not isinstance(logical, str):
         raise ModelConfigError("逻辑模型 ID 应为文本")
-    shared = provider.extra.get("_logical_defaults", {}).get(
-        logical.strip().casefold(), {}
-    )
+    shared = provider.logical_defaults.get(logical.strip().casefold(), {})
     if layer == "provider":
         shared = {}
     if layer != "effective":
         manual = {}
+    remote = {
+        key: value
+        for key, value in remote.items()
+        if key not in ("parameters", "values")
+    }
     row = {**remote, **shared, **manual}
+    row["parameters"] = {
+        **shared.get("parameters", {}),
+        **(entry.get("parameters", {}) if layer == "effective" else {}),
+    }
+    row["specs"] = entry.get("specs", {})
     if sources is not None:
         sources.update({k: "远端发现" for k in remote})
         sources.update({k: "逻辑模型" for k in shared})
         sources.update({k: "本地覆盖" for k in manual})
-    for key in ("enabled", "edit", "gif", "text_to_image"):
+    for key in ("enabled", "edit", "gif", "negative_prompt", "text_to_image"):
         if remote.get(key) is False and key not in manual:
             row[key] = False
             if sources is not None:
@@ -140,16 +104,22 @@ def model_row(provider, model, *, sources=None, layer="effective"):
 def profiles(providers, *, layer="effective"):
     result = {}
     for provider in providers:
-        rows = provider.extra.get("model_profiles", {})
-        if not isinstance(rows, dict):
-            raise ModelConfigError("model_profiles 应为按模型 ID 索引的对象")
-        for model in provider.available_models:
+        for model in provider.models:
             key = f"{provider.name}/{model}" if provider.name else model
             sources = {}
             row = model_row(provider, model, sources=sources, layer=layer)
             if not isinstance(row, dict):
                 raise ModelConfigError(f"{key} 模型配置应为对象")
-            data = {"parameters": list(extension_defaults(row))}
+            definition = REGISTRY[provider.adapter.type]
+            traits = definition.describe(provider.adapter.extra, model)
+            try:
+                data = parameters_for(definition, provider, row)
+                data["policy"] = vars(definition.policy).copy()
+            except (ValueError, TypeError, KeyError) as exc:
+                raise ModelConfigError(f"{key} 参数声明无效: {exc}") from exc
+            data["provider_id"] = provider.id
+            data["_traits"] = traits
+            data["_definition"] = definition
             sizes = row.get("sizes", [])
             if not isinstance(sizes, list) or not all(
                 isinstance(s, str)
@@ -160,7 +130,7 @@ def profiles(providers, *, layer="effective"):
             data["sizes"] = [
                 s.lower().replace("×", "x").replace("*", "x") for s in sizes
             ]
-            native = provider.type in {AdapterType.CUSTOM_HTTP, AdapterType.OPENAI}
+            native = definition.native
             data["native"] = native and row.get("supports_pixels", True)
             default = (
                 str(row.get("default_size") or "")
@@ -216,7 +186,7 @@ def profiles(providers, *, layer="effective"):
             for field in SWITCHES:
                 if field in row and type(row[field]) is not bool:
                     raise ModelConfigError(f"{key} {field} 应为布尔值")
-            caps = provider.capability_options
+            caps = provider.adapter.capability_options
             refs = row.get(
                 "references", "optional" if caps.get("image_to_image") else "none"
             )
@@ -246,21 +216,24 @@ def profiles(providers, *, layer="effective"):
                     "supports_resolution",
                     bool(data["resolutions"] or caps.get("resolution")),
                 ),
-                edit=refs != "none" and row.get("edit", True),
+                edit=refs != "none" and row.get("edit", traits.get("edit", False)),
                 text_to_image=row.get(
                     "text_to_image", caps.get("text_to_image", False)
                 ),
-                enabled=row.get("enabled", True),
-                gif=row.get(
-                    "gif",
-                    provider.type == AdapterType.OPENAI
-                    and (
-                        provider.extra.get("auto_gif") is True
-                        or provider.extra.get("output_format") == "gif"
-                    ),
-                ),
+                enabled=provider.enabled and row.get("enabled", True),
+                gif=row.get("gif", traits.get("gif", False)),
             )
-            manual = rows.get(model, {})
+            for size in [*data["sizes"], *([default] if default and native else [])]:
+                definition.sizes.check(*map(int, size.split("x")))
+            if "max_refs" in traits and refs != "none":
+                limit = traits["max_refs"]
+                if data["max_refs"] > limit or data["min_refs"] > limit:
+                    raise ModelConfigError(f"{key} 最多支持 {limit} 张参考图")
+                data["max_refs"] = data["max_refs"] or limit
+            for flag in ("edit", "gif"):
+                if traits.get(flag) is False and data[flag]:
+                    raise ModelConfigError(f"{key} 当前模式不支持 {flag}")
+            manual = provider.models[model].get("capabilities", {})
             data["capability_sources"] = {
                 field: sources.get(field, "供应商默认")
                 for field in (
@@ -271,6 +244,7 @@ def profiles(providers, *, layer="effective"):
                     "references",
                     "text_to_image",
                     "edit",
+                    "negative_prompt",
                     "gif",
                     "aspect_ratios",
                     "resolutions",
@@ -281,11 +255,7 @@ def profiles(providers, *, layer="effective"):
             if not isinstance(logical, str) or not logical.strip():
                 raise ModelConfigError(f"{key} 逻辑模型 ID 无效")
             data["logical_id"] = logical.strip()
-            if not provider.api_keys and provider.type not in (
-                AdapterType.CODEX_OAUTH,
-                AdapterType.COMFYUI,
-                AdapterType.CUSTOM_HTTP,
-            ):
+            if not provider.adapter.api_keys and definition.requires_key:
                 data["_unavailable"] = "未配置 API Key"
             result[key] = data
     return result
@@ -310,17 +280,38 @@ def dashboard_catalog(providers):
         "supports_resolution",
         "size_policy",
         "capability_sources",
+        "negative_prompt",
+        "parameter_schema",
+        "policy",
     )
 
     def public(row):
-        return {**{k: row[k] for k in fields}, "supports_pixels": row["native"]}
+        return {
+            **{k: row[k] for k in fields},
+            "supports_pixels": row["native"],
+            "dynamic_parameters": row["_definition"].dynamic_parameters,
+            "limits": vars(row["_definition"].sizes).copy(),
+            "defaults": {
+                **row["_defaults"],
+                **(
+                    {"negative_prompt": row["_negative"]}
+                    if row["_negative"] is not None
+                    else {}
+                ),
+            },
+        }
 
+    from .options import merge_parameters
+
+    groups = {}
     result = {}
     for provider in providers:
-        for model in provider.available_models:
-            single = replace(provider, available_models=[model])
+        for model, entry in provider.models.items():
+            single = replace(provider, models={model: entry})
             key = f"{provider.name}/{model}" if provider.name else model
-            layers = {}
+            layers = {
+                "dynamic_parameters": REGISTRY[provider.adapter.type].dynamic_parameters
+            }
             for layer in ("provider", "inherited", "effective"):
                 try:
                     layers[layer] = public(profiles([single], layer=layer)[key])
@@ -329,6 +320,15 @@ def dashboard_catalog(providers):
                     if layer == "effective":
                         layers["error"] = str(exc)
             result[key] = layers
+            logical = entry.get("capabilities", {}).get("logical_id") or model
+            groups.setdefault(logical.strip().casefold(), []).append(layers)
+    for group in groups.values():
+        schemas = [
+            layer.get("effective", {}).get("parameter_schema", {}) for layer in group
+        ]
+        shared = merge_parameters(schemas, shared=True)
+        for layer in group:
+            layer["shared_parameters"] = shared
     return result
 
 
@@ -374,101 +374,21 @@ def route_keys(catalog, choice):
     return _ordered_channels(catalog, {choice.casefold()})
 
 
-def select_size(profile, ratio, resolution, pixels=""):
-    """Return the actual WxH override, or empty to keep adapter defaults."""
-    sizes = profile["sizes"]
-    if not profile["native"]:
-        if pixels:
-            raise ModelConfigError("此适配器不支持直接指定像素尺寸")
-        return ""
-    if not sizes and not pixels:
-        return (
-            profile["default_size"]
-            if profile["size_policy"] == "fixed"
-            or not any(v and v != UNSPECIFIED_OPTION for v in (ratio, resolution))
-            else ""
-        )
-    default = profile["default_size"] or (
-        sizes[0] if sizes and profile["size_policy"] == "fixed" else ""
-    )
-    mode = profile["size_policy"]
-    if pixels:
-        w, h = map(int, pixels.split("x"))
-        if min(w, h) < 16 or max(w, h) > 16384 or w * h > 40000000:
-            raise ModelConfigError("像素尺寸超出允许范围")
-        if mode == "fixed" and pixels != default:
-            raise ModelConfigError("模型固定尺寸：" + default)
-        if not sizes or pixels in sizes:
-            return pixels
-        raise ModelConfigError("模型仅支持尺寸：" + ", ".join(sizes))
-    if mode == "fixed" or (
-        not any(v and v != UNSPECIFIED_OPTION for v in (ratio, resolution))
-        and profile["native"]
-    ):
-        return default
-    w, h = image_size(ratio, resolution)
-    target = f"{w}x{h}"
-    if target in sizes:
-        return target
-    if mode == "strict":
-        raise ModelConfigError("模型仅支持尺寸：" + ", ".join(sizes))
-
-    def distance(size):
-        a, b = map(int, size.split("x"))
-        return (abs(math.log(a * h / (b * w))), abs(math.log(a * b / (w * h))))
-
-    return min(sizes, key=distance)
-
-
-def incompatible(profile, count, gif, ratio, resolution, *, edit=False, pixels=""):
-    if not profile["enabled"]:
-        return "模型已停用"
-    if edit and (not count or not profile["edit"]):
-        return "编辑需要参考图和支持编辑的模型"
-    if count and profile["references"] == "none":
-        return "模型不接受参考图"
-    if (
-        (not count and profile["references"] == "required")
-        or (count and count < profile["min_refs"])
-        or (profile["max_refs"] and count > profile["max_refs"])
-    ):
-        return "参考图数量不满足模型限制"
-    if not count and not profile["text_to_image"]:
-        return "模型不支持文生图"
-    if gif and not profile["gif"]:
-        return "模型不支持 GIF"
-    try:
-        select_size(profile, ratio, resolution, pixels)
-    except ValueError as exc:
-        return str(exc)
-    if pixels or (profile["native"] and profile["size_policy"] == "fixed"):
-        return ""
-    for value, field in ((ratio, "aspect_ratios"), (resolution, "resolutions")):
-        support = (
-            "supports_ratio" if field == "aspect_ratios" else "supports_resolution"
-        )
-        if value and value != UNSPECIFIED_OPTION and not profile[support]:
-            return "模型不支持指定宽高比或分辨率"
-        if (
-            value
-            and value != UNSPECIFIED_OPTION
-            and profile[field]
-            and value not in profile[field]
-        ):
-            return f"尺寸不支持，可用值: {', '.join(profile[field])}"
-    return ""
-
-
 def fallback_plan(catalog, primary, settings):
     """Ordered channel keys shared by preview and the execution plan."""
+    policy = catalog.get(primary, {}).get("policy", {})
     seen = {primary}
     group = catalog[primary]["logical_id"].casefold() if primary in catalog else None
-    if settings.enable_cross_channel_retry and group:
+    if (
+        settings.enable_cross_channel_retry
+        and group
+        and policy.get("cross_channel", True)
+    ):
         for k in route_keys(catalog, group):
-            if k not in seen:
+            if k not in seen and catalog[k]["policy"]["target"]:
                 seen.add(k)
                 yield k, "cross_channel"
-    if settings.enable_fallback_models:
+    if settings.enable_fallback_models and policy.get("fallback", True):
         rules = {k.casefold(): v for k, v in settings.model_fallbacks.items()}
         chain = (
             rules.get(primary.casefold())
@@ -479,7 +399,11 @@ def fallback_plan(catalog, primary, settings):
             keys = route_keys(catalog, choice)
             # Eligibility depends on the request and adapter readiness at execution.
             for k in keys:
-                if k in seen or catalog[k]["logical_id"].casefold() == group:
+                if (
+                    not catalog[k]["policy"]["target"]
+                    or k in seen
+                    or catalog[k]["logical_id"].casefold() == group
+                ):
                     continue
                 seen.add(k)
                 yield k, "fallback"
