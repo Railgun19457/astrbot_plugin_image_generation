@@ -1,0 +1,6 @@
+Source: https://github.com/RhNu/novelai-bridge/tree/main/crates/tokenizer-assets
+Snapshot: crates/tokenizer-assets/assets/tokenizer.json.gz
+SHA-256 (gz): 7b8fc310f9ca10891cb5b598225b443333a309cffa1069baf1876cc7c6d3b094
+Upstream: Qwen/Qwen3.5-35B-A3B tokenizer.json, Apache-2.0
+Note: uncompressed asset is the V5 web-client tokenizer used by novelai-bridge;
+      only used locally to count V5 prompt tokens, never sent to any API.

@@ -24,6 +24,7 @@ from ..shared.constants import UNSPECIFIED_OPTION
 from ..shared.logging import log_prefix, safe_log_error_body, safe_log_text
 from ..shared.types import (
     AdapterRequest,
+    AdapterType,
     GenerationResult,
     ImageCapability,
     ImageData,
@@ -253,6 +254,8 @@ class GenerationExecutor:
 
         used_models: list[str] = []
         if remaining_count > 0:
+            if not await self._prepare_novelai_prompt(record, active_generator, images):
+                return
             converted_images = await active_generator.convert_reference_images(images)
             (
                 new_file_paths,
@@ -296,7 +299,7 @@ class GenerationExecutor:
         )
 
         image_allowed, image_reason = await self.safety_auditor.audit_generated_images(
-            prompt=record.prompt,
+            prompt=record.optimized_prompt or record.prompt,
             image_paths=generated_file_paths,
             unified_msg_origin=unified_msg_origin,
         )
@@ -377,6 +380,82 @@ class GenerationExecutor:
             message=delivery_message,
         )
 
+    async def _prepare_novelai_prompt(self, record, generator, images) -> bool:
+        """Optimize once per NAI task, after routing, before any paid image POST.
+
+        The optional text endpoint receives no image bytes or generation key.
+        Keep existing admission and generated-image audit behavior unchanged.
+        An enabled optimizer never silently falls back to a raw image request.
+        """
+        cfg = generator.adapter_config
+        if not cfg or cfg.type != AdapterType.NOVELAI:
+            return True
+        if cfg.extra.get("prompt_optimizer_enabled") is not True:
+            return True
+
+        from ..shared.nai_artist_pool import recent_artists
+        from .novelai_optimization import optimize_novelai_task
+
+        async def fail(message):
+            record.prompt_optimization_status = "failed"
+            self.settle_generation_task_quota_once(record.task_id)
+            self.task_manager.mark_generation_task_failed(
+                record.task_id,
+                message,
+                error_code="prompt_optimization_failed",
+                retryable=False,
+                billing_status="none",
+            )
+            return False
+
+        if record.prompt_optimization_status == "optimized":
+            return bool(record.optimized_prompt) or await fail(
+                "优化结果缺失，请重新提交任务"
+            )
+        if record.prompt_optimization_status:
+            return await fail("此前优化状态不确定；为防重复计费，请重新提交任务")
+        if record.primary is None:
+            return await fail("缺少已解析的主渠道参数，请重新提交任务")
+        if not cfg.api_keys:
+            return await fail("未配置 NovelAI 生图 API Key")
+        record.prompt_optimization_status = "optimizing"
+        try:
+            self.task_manager.checkpoint_remote(record)
+            optimized = await optimize_novelai_task(
+                record,
+                generator,
+                images,
+                recent=recent_artists(self.task_manager, record),
+            )
+        except Exception:  # noqa: BLE001
+            return await fail("NovelAI 提示词优化失败，未发出付费生图请求")
+        if optimized.error:
+            return await fail(optimized.error)
+        # Reuse the existing configured prompt auditor for an actually changed
+        # prompt. Disabled AI audits stay disabled; no new audit setting.
+        optimized_input = optimized.positive + (
+            "\n负面提示词：" + optimized.negative if optimized.negative else ""
+        )
+        original_input = record.prompt + (
+            "\n负面提示词：" + record.primary.negative_prompt
+            if record.primary.negative_prompt
+            else ""
+        )
+        if optimized_input != original_input:
+            allowed, _ = await self.safety_auditor.audit_prompt(
+                optimized_input, record.unified_msg_origin
+            )
+            if not allowed:
+                return await fail("优化后的提示词未通过现有内容审核")
+        record.optimized_prompt = optimized.positive
+        record.primary = replace(record.primary, negative_prompt=optimized.negative)
+        record.prompt_optimization_status = "optimized"
+        try:
+            self.task_manager.checkpoint_remote(record)
+        except OSError:
+            return await fail("优化结果无法保存，未发出付费生图请求")
+        return True
+
     async def _generate_image_requests_concurrently(
         self,
         *,
@@ -428,7 +507,7 @@ class GenerationExecutor:
             task = asyncio.create_task(
                 self._generate_one_image_request(
                     AdapterRequest(
-                        prompt=record.prompt,
+                        prompt=record.optimized_prompt or record.prompt,
                         images=images,
                         aspect_ratio=aspect_ratio,
                         resolution=resolution,

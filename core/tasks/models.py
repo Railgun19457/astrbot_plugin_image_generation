@@ -215,6 +215,8 @@ class GenerationTask:
     remote_jobs: dict[str, dict] = field(default_factory=dict)
 
     prompt: str = ""
+    optimized_prompt: str = ""
+    prompt_optimization_status: str = ""
     user_prompt: str = ""
     preset: str | None = None
     preset_label: str = "预设"

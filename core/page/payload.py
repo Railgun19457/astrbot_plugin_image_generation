@@ -260,6 +260,8 @@ class PagePayloadMixin:
         }
         if include_detail:
             payload["prompt"] = record.prompt or record.prompt_summary or ""
+            payload["optimized_prompt"] = record.optimized_prompt
+            payload["prompt_optimization_status"] = record.prompt_optimization_status
             effective = record.effective
             payload.update(
                 negative_prompt=record.negative_prompt,

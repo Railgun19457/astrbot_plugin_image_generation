@@ -71,6 +71,77 @@
         "light"
       ],
       "default": "standard"
+    },
+    "prompt_optimizer_enabled": {
+      "type": "bool",
+      "description": "启用 NovelAI 提示词优化器",
+      "hint": "可选独立文本模型；启用时发送文字提示词与画布/参考类型元数据，不发送参考图或生成接口密钥。可能产生额外文本模型费用。",
+      "default": false
+    },
+    "prompt_optimizer_base_url": {
+      "type": "string",
+      "description": "优化器 Chat Completions 接口地址",
+      "format": "url",
+      "required": true,
+      "default": "",
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_model": {
+      "type": "string",
+      "description": "优化器模型",
+      "required": true,
+      "default": "",
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_api_key": {
+      "type": "string",
+      "description": "优化器独立 API Key",
+      "secret": true,
+      "required": true,
+      "default": "",
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_max_tokens": {
+      "type": "int",
+      "description": "优化器最大输出 token",
+      "min": 512,
+      "max": 32768,
+      "default": 8192,
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_timeout": {
+      "type": "int",
+      "description": "优化器超时（秒）",
+      "min": 10,
+      "max": 600,
+      "default": 180,
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_json_mode": {
+      "type": "bool",
+      "description": "请求 JSON Object 模式",
+      "default": true,
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
+    },
+    "prompt_optimizer_reasoning_effort": {
+      "type": "string",
+      "description": "优化器思考强度（可空）",
+      "default": "",
+      "condition": {
+        "prompt_optimizer_enabled": true
+      }
     }
   },
   "parameters": {

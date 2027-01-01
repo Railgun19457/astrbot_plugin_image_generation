@@ -254,6 +254,8 @@ class TaskHistoryMixin:
                         record,
                         conversation_id="",
                         prompt="",
+                        optimized_prompt="",
+                        prompt_optimization_status="",
                         negative_prompt=None,
                         parameters={},
                         primary=None,
